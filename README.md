@@ -67,6 +67,9 @@ The commits tab only lists commits whose message matches the `grep` setting
 an empty value shows all commits.
 Local Git tags through the oldest displayed commit appear as separator lines, even
 when their tagged commits are filtered out. Selection and previews skip the separators.
+Press `r` to review a commit from the checkout, including commits you have yet to
+push. `gsadv review <commit>` also uses the checkout when it can resolve the ref.
+Commit URLs load from the forge.
 
 The Reports tab lists every `REPORT.md` below the `antfind` directory (default
 `ANTFIND` at the project root), skipping any directory named by `attic` (default

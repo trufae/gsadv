@@ -60,6 +60,26 @@ fn (api Repository) source(input string) !Source {
 		provider: api.provider, host: api.host}
 }
 
+fn is_full_commit_sha(sha string) bool {
+	return sha.len in [40, 64] && sha.bytes().all(it.is_hex_digit())
+}
+
+fn local_commit_sha(ref string) ?string {
+	resolved := os.exec(['git', 'rev-parse', '--verify', '--end-of-options', '${ref}^{commit}'])
+	sha := resolved.output.trim_space().all_after_last('\n')
+	if resolved.exit_code == 0 && is_full_commit_sha(sha) { return sha }
+	return none
+}
+
+fn local_commit_text(sha string) !string {
+	show := os.exec(['git', '--no-pager', 'show', '--no-color', sha, '--'])
+	if show.exit_code != 0 {
+		message := show.output.trim_space()
+		return error(if message == '' { 'Could not read commit ${sha}' } else { message })
+	}
+	return show.output
+}
+
 // Commit subject regex for git log; empty lists all commits.
 fn commit_grep() string {
 	return project_setting('grep')
@@ -84,7 +104,7 @@ fn matching_commits(grep string) ![][]string {
 	mut rows := [][]string{}
 	for entry in r.output.split('\x00') {
 		f := entry.trim_left('\n').split_nth('\t', 4)
-		if f.len < 3 || f[0].len !in [40, 64] || !f[0].bytes().all(it.is_hex_digit()) { continue }
+		if f.len < 3 || !is_full_commit_sha(f[0]) { continue }
 		id := ant_id(f[2] + '\n' + f#[3..].join(''))
 		if id != '' && !indexed {
 			finding_dirs(reports_base(), mut findings)

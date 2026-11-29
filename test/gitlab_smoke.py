@@ -93,6 +93,10 @@ def stub():
             print('diff --git a/parser.c b/parser.c\n-old\n+fixed' if '-H' in args
                   else '# Unlabelled pull request\nState: open\nReport body')
             return
+        if path.startswith('repos/owner/repo/commits/'):
+            assert 'Accept: application/vnd.github.patch' in args
+            print('GitHub patch fixture')
+            return
         if '/releases?' in path:
             assert '--paginate' in args and 'per_page=100' in path
             if os.environ.get('FAIL_RELEASES') == 'silent':
@@ -301,8 +305,21 @@ def main():
         assert all(c['method'] == 'GET' for c in calls()[count:])
         run('comment', 'https://github.com/owner/repo/pull/42', stdin='y\n')
         assert all(c['method'] == 'GET' for c in calls()[count:])
+        local_sha = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=root, text=True).strip()
+        count = len(calls())
+        for command in [('review', 'HEAD'), ('-r', 'https://github.com/owner/repo', 'review', local_sha[:12])]:
+            assert 'Review report saved' in run(*command)
+            prompt = (root / 'prompt').read_text()
+            assert f'Source: local commit {local_sha}' in prompt and '+Local commit preview fixture' in prompt
+            assert len(calls()) == count
+        remote_url = f'https://github.com/owner/repo/commit/{local_sha}'
+        assert 'Review report saved' in run('review', remote_url)
+        assert calls()[-1]['path'] == f'repos/owner/repo/commits/{local_sha}'
+        assert 'GitHub patch fixture' in (root / 'prompt').read_text()
         assert 'Review report saved' in run('review', 'a'*40)
-        assert all(c['method'] == 'GET' for c in calls()[count:])
+        assert [c['path'] for c in calls()[count:]] == [f'repos/owner/repo/commits/{local_sha}',
+            f'projects/group%2Fsub%2Frepo/repository/commits/{"a"*40}',
+            f'projects/group%2Fsub%2Frepo/repository/commits/{"a"*40}/diff?per_page=100']
         issue_url = 'https://gitlab.com/group/sub/repo/-/issues/42'
         count = len(calls())
         output = run('issue-fix', issue_url, 'Keep the parser API')
@@ -566,6 +583,16 @@ def tui_smoke(binary, root, env):
         until('+Local commit preview fixture')
         os.write(master, b'q')
         until('local git:')
+        os.write(master, b'r')
+        until('Review source with AI.')
+        os.write(master, b'Check local commit\r')
+        review = until('<path> save')
+        assert 'Verified the supplied diff.' in review, review
+        assert '+Local commit preview fixture' in (root / 'prompt').read_text()
+        os.write(master, b'q')
+        until('review done.')
+        os.write(master, b'\r')
+        until('[commits 2]')
         os.write(master, b'\t')
         issues = until('[issues 1 (opened)]')
         assert 'Reviewed report' in issues and 'Fix parser' not in issues

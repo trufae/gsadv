@@ -230,14 +230,7 @@ fn load_preview(api Repository, view int, ref string, result chan TuiPreviewResu
 fn read_preview(api Repository, view int, ref string) !(string, ViewFormat) {
 	match view {
 		0 { return api.advisory(ref)!, .advisory }
-		1 {
-			show := os.exec(['git', '--no-pager', 'show', '--no-color', ref, '--'])
-			if show.exit_code != 0 {
-				msg := show.output.trim_space()
-				return error(if msg == '' { 'Could not read commit ${ref}' } else { msg })
-			}
-			return show.output, .plain
-		}
+		1 { return local_commit_text(ref)!, .plain }
 		4 { return os.read_file(ref)!, .markdown }
 		else { return api.source_text(api.source(ref)!, false)!, .markdown }
 	}

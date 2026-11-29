@@ -1051,13 +1051,22 @@ fn cmd_review(api Repository, id string, ctx string) ! {
 
 fn cmd_source_review(api Repository, input string, ctx string) ! {
 	s := api.source(input)!
-	evidence := api.source_text(s, true)!
+	sha := if s.kind == 'commit' && input == s.ref { local_commit_sha(s.ref) or { '' } } else { '' }
+	evidence := if sha != '' {
+		local_commit_text(sha)!#[..200000]
+	} else {
+		api.source_text(s, true) or { return error('Could not read ${s.url}: ${err.msg()}') }
+	}
 	prompt := render(prompt_source_review, {
-		'repo':     api.repo
-		'cli':      api.cli()
-		'url':      s.url
-		'ctx':      ctx
-		'evidence': evidence
+		'repo':         if sha != '' { 'the local checkout' } else { api.repo }
+		'inspection':   if sha != '' {
+			'Inspect the diff, callers and tests in the local Git checkout.'
+		} else {
+			'Inspect the diff, callers and tests using ${api.cli()} and git. Verify the checkout matches ${api.repo}.'
+		}
+		'source':       if sha != '' { 'local commit ${sha}' } else { s.url }
+		'ctx':          ctx
+		'evidence':     evidence
 	})
 	resume_edit(start_edit(api, input, 'source-review', evidence, prompt)!, true)!
 }
