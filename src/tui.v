@@ -460,13 +460,11 @@ fn tui_workflow(api Repository, args ...string) ! {
 	if terminal.exit_code != 0 { return error('workflow requires an interactive terminal') }
 	previous := os.signal_opt(.int, wait_for_workflow)!
 	defer { os.signal_opt(.int, previous) or {} }
-	failure := os.join_path(os.temp_dir(), 'gsadv-error-${os.getpid()}.txt')
-	os.rm(failure) or {}
+	dir := create_temp_dir('gsadv-error-')!
+	defer { os.rmdir_all(dir) or {} }
+	failure := os.join_path(dir, 'error.txt')
 	os.setenv('GSADV_ERROR_FILE', failure, true)
-	defer {
-		os.unsetenv('GSADV_ERROR_FILE')
-		os.rm(failure) or {}
-	}
+	defer { os.unsetenv('GSADV_ERROR_FILE') }
 	repo_args := if api.repo == '' { []string{} } else { ['--provider', api.provider, '-r', api.url()] }
 	code := os.system_args([os.executable(), ...repo_args, ...args])
 	// An interrupted editor may leave echo/canonical input disabled.

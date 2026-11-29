@@ -1,12 +1,10 @@
 #!/usr/bin/env python3
 """Offline integration checks: python3 test/gitlab_smoke.py /path/to/gsadv."""
 import json
-from contextlib import ExitStack
 import os
 from pathlib import Path
 import re
 import shlex
-import shutil
 import subprocess
 import sys
 import tempfile
@@ -236,7 +234,7 @@ def local_commit_checks(run, calls, root):
 
 def main():
     binary = str(Path(sys.argv[1]).resolve())
-    with tempfile.TemporaryDirectory(prefix='gsadv-gitlab-smoke-') as directory, ExitStack() as cleanup:
+    with tempfile.TemporaryDirectory(prefix='gsadv-gitlab-smoke-') as directory:
         root = Path(directory)
         version = (Path(__file__).resolve().parents[1] / 'VERSION').read_text().strip()
         for option in ['--version', '-v', 'version']:
@@ -269,7 +267,7 @@ def main():
             assert (p.returncode == 0) == (expected == 0), (args, p.stdout, p.stderr)
             output = p.stdout + p.stderr
             for path in re.findall(r'^Recovery files: (.+)$', output, re.M):
-                cleanup.callback(shutil.rmtree, path, ignore_errors=True)
+                assert Path(path).parent.resolve() == root.resolve(), output
             return output
 
         def calls():
@@ -452,12 +450,7 @@ def main():
         output = run('new', 'a'*40, expected=1, overrides={'FAIL_AI': '1'})
         recovery = re.search(r'Recovery files: (.+)', output).group(1)
         assert json.loads((Path(recovery) / 'session.json').read_text())['provider'] == 'gitlab'
-        try:
-            run('resume', recovery, overrides={'GSADV_PROVIDER': 'github', 'GSADV_REPO': 'wrong/repo', 'FAIL_AI': '1'})
-        finally:
-            # V uses /tmp on macOS even when TMPDIR is set. Remove only this run's session.
-            if Path(recovery).exists():
-                shutil.rmtree(recovery)
+        run('resume', recovery, overrides={'GSADV_PROVIDER': 'github', 'GSADV_REPO': 'wrong/repo', 'FAIL_AI': '1'})
         assert calls()[-1]['client'] == 'glab' and calls()[-1]['host'] == 'gitlab.com'
         # A manual draft can be pasted and saved without fetching a source or running AI.
         manual = root / 'manual.md'
@@ -500,6 +493,24 @@ def main():
         run('ls', overrides={'GSADV_REPO': 'owner/repo', 'GH_HOST': 'code.example'})
         assert calls()[-1]['client'] == 'gh' and calls()[-1]['host'] == 'code.example'
         assert 'https://code[.]example/' in calls()[-1]['args'][-1]
+        report = root / 'save-test' / 'REPORT.md'
+        report.parent.mkdir()
+        report.write_text('```\nANT-2026-QUICKFIX  [high]  CWE-476  dos\nFixture report\n```\n')
+        for command, name, expected in [('fix', 'RESULT.md', 'Verdict: inconclusive'),
+                                        ('similar', 'SIMILAR.md', '## Similar bugs')]:
+            target = report.with_name(name)
+            output = run(command, str(report))
+            recovery = Path(re.search(r'Recovery files: (.+)', output).group(1))
+            assert expected in target.read_text() and not recovery.exists(), output
+
+            target.unlink()
+            target.mkdir()
+            output = run(command, str(report))
+            recovery = Path(re.search(r'Recovery files: (.+)', output).group(1))
+            assert f'Could not save {target.resolve()}' in output, output
+            assert expected in (recovery / 'reply.txt').read_text()
+            if command == 'fix':
+                assert report.with_name('WIP.txt').is_file()
         if os.name == 'posix':
             tui_smoke(binary, root, env)
         print('Passed offline GitLab/GitHub CLI, source, mutation, recovery and local-tag checks.')

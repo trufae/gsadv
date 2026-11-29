@@ -265,6 +265,8 @@ def github_patch_checks(binary, root):
         ui.expect('Test advisory')
         ui.expect('a actions')
         ui.send('n')
+        ui.expect('Choose a key')
+        ui.send('a')
         ui.expect('commit or issue/PR URL')
         ui.send('abcdef1234\n')
         screen = ui.expect('Press Enter to return')
@@ -311,7 +313,7 @@ def tui_checks(binary, root):
         assert payload(root)['description'] == 'Final text'
         ui.send('\n')
         ui.expect('Second review')
-        ui.send('\n')
+        ui.send('v')
         ui.expect('summary: Second review')
         screen = ui.expect('Press Enter to return')
         assert 'summary: Second review' in screen and 'Final text' in screen, screen
@@ -338,6 +340,8 @@ def tui_checks(binary, root):
             ui.send('unfinished context' + cancel)
             ui.expect('a actions')
         ui.send('n')
+        ui.expect('Choose a key')
+        ui.send('a')
         ui.expect('commit or issue/PR URL')
         ui.send('\x03')
         ui.expect('a actions')
@@ -355,7 +359,7 @@ def tui_checks(binary, root):
         ui.send('r')
         ui.expect('extra context (optional):')
         ui.send('\n')
-        screen = ui.expect('Press Enter to return')
+        screen = ui.expect('Enter return')
         assert 'Execution error' in screen
         assert 'No changes saved to the server.' in screen
         assert 'Saved changes to' not in screen
@@ -675,5 +679,5 @@ if __name__ == '__main__':
         checks(binary, Path(tmp))
         tui_checks(binary, Path(tmp))
         github_patch_checks(binary, Path(tmp) / 'patches')
-        manual_checks(binary, Path(tmp) / 'manual')
+        manual_checks(binary, Path(tmp) / 'manual-draft')
     print('Workflow recovery checks passed')

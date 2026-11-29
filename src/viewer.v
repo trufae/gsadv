@@ -20,13 +20,9 @@ enum DocumentAction {
 fn view_text(text string, vf ViewFormat) ! {
 	if pager := os.getenv_opt('PAGER') {
 		if pager.trim_space() != '' {
-			dir := os.join_path(os.temp_dir(), 'gsadv-view-${rand.ulid()}')
-			os.mkdir(dir, mode: 0o700)!
+			dir := create_temp_dir('gsadv-view-')!
+			defer { os.rmdir_all(dir) or {} }
 			path := os.join_path(dir, 'view.md')
-			defer {
-				os.rm(path) or {}
-				os.rmdir(dir) or {}
-			}
 			os.write_file(path, text)!
 			sh('${pager} "\$1"', path)
 			return
@@ -300,8 +296,7 @@ fn (mut doc DocumentView) edit(cooked_state string) {
 }
 
 fn edit_document(text string, cooked_state string) !string {
-	dir := os.join_path(os.temp_dir(), 'gsadv-view-${rand.ulid()}')
-	os.mkdir(dir, mode: 0o700)!
+	dir := create_temp_dir('gsadv-view-')!
 	defer { os.rmdir_all(dir) or {} }
 	path := os.join_path(dir, 'view.md')
 	os.write_file(path, text)!

@@ -185,11 +185,10 @@ fn (api GitHub) update_credits(id string, credits []Credit) ! {
 }
 
 fn (api GitHub) send(method string, path string, payload string, query string) !string {
-	f := os.join_path(os.temp_dir(), 'gsadv-${os.getpid()}.json')
+	dir := create_temp_dir('gsadv-github-')!
+	defer { os.rmdir_all(dir) or {} }
+	f := os.join_path(dir, 'payload.json')
 	os.write_file(f, payload)!
-	defer {
-		os.rm(f) or {}
-	}
 	return api.request('--method', method, path, '--input', f, '--jq', query)
 }
 

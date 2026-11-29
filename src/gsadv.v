@@ -1,6 +1,7 @@
 module main
 
 import os
+import rand
 import term
 
 const version = $embed_file('../VERSION').to_string().trim_space()
@@ -71,6 +72,15 @@ Environment:
 fn issue_label(args []string) string {
 	if args.len > 1 { return args[1] }
 	return project_setting('label')
+}
+
+fn create_temp_dir(prefix string) !string {
+	// V's os.temp_dir ignores TMPDIR on macOS.
+	tmpdir := os.getenv('TMPDIR')
+	root := if tmpdir == '' { os.temp_dir() } else { tmpdir }
+	dir := os.join_path(root, '${prefix}${rand.ulid()}')
+	os.mkdir(dir, mode: 0o700)!
+	return dir
 }
 
 // Report a fatal error. The TUI sets GSADV_ERROR_FILE to repeat it once the

@@ -115,9 +115,10 @@ fn (api GitLab) request(args ...string) !string {
 }
 
 fn (api GitLab) send(method string, path string, payload string) !string {
-	file := os.join_path(os.temp_dir(), 'gsadv-gitlab-${os.getpid()}.json')
+	dir := create_temp_dir('gsadv-gitlab-')!
+	defer { os.rmdir_all(dir) or {} }
+	file := os.join_path(dir, 'payload.json')
 	os.write_file(file, payload)!
-	defer { os.rm(file) or {} }
 	return api.request('--method', method, path, '--input', file)
 }
 

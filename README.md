@@ -114,10 +114,10 @@ directory. Quickfix skips builds, tests and reproducers. If the patch is missing
 or unsuitable, the agent reports an inconclusive result.
 
 While either fix runs, its output is copied to `WIP.txt` next to `REPORT.md`.
-The first line names the fixing process. Press `w` to read it. The summary is
-then saved as `RESULT.md` (replacing
-an earlier one) and `WIP.txt` is removed; after a failed or interrupted run it stays
-for inspection. These files move to the attic with the finding. The STATE column
+The first line names the fixing process. Press `w` to read it. Once the summary is
+saved as `RESULT.md`, gsadv removes `WIP.txt` and cleans up the recovery session
+after viewing. After a failed or interrupted run, `WIP.txt` stays for inspection.
+These files move to the attic with the finding. The STATE column
 refreshes each second and shows every applicable icon.
 
 - 🤖 Agent running or 🛑 run stopped. Press `w` to read `WIP.txt`.
@@ -144,8 +144,9 @@ A local draft awaiting a linked advisory shows `📝 ADVISORY.md`. The link can 
 from the commit hash or a matching `OSS-SCAN - ANT-...` acknowledgement.
 `b`, or `gsadv similar <REPORT.md> [context]`, searches for similar bugs using the
 report as a template (the agent first confirms the report's bug pattern, since it
-may be a false positive) and saves the findings as `SIMILAR.md` next to the report;
-`s` reads it. The default Claude preset runs fixes with
+may be a false positive) and saves the findings as `SIMILAR.md` next to the report.
+After viewing the saved result, gsadv cleans up the recovery session. Press `s`
+to reopen `SIMILAR.md`. The default Claude preset runs fixes with
 `--permission-mode acceptEdits`, and the `claude`, `codex` and `pmai` presets get
 `--add-dir <report directory>` so the agent can read it and write `ADVISORY.md`
 there; a custom `GSADV_AI` command uses its own permissions. The prompts are
@@ -186,7 +187,8 @@ seconds, for example `1h 7m 30s`.
 
 For advisory drafts and reviews, Claude's first completed advisory is kept even if
 background tasks emit later follow-up messages. Waiting messages do not replace it.
-The full conversation remains in the saved transcript. Failures include a copyable
+Recovery sessions and scratch files use `$TMPDIR` when set. The full conversation
+remains in the transcript while a recovery session is kept. Failures include a copyable
 `gsadv resume <directory>` command; resuming automatically restores a completed
 advisory from that transcript if `reply.txt` is missing or contains no advisory.
 `gsadv continue <directory>` reruns the AI of a failed action in the same saved

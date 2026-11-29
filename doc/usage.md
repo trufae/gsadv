@@ -187,10 +187,10 @@ commit or issue/PR when available, and lists existing advisories for duplicate c
 The agent investigates the current checkout and returns a Markdown findings report with
 locations, triggers, evidence and confidence. Optional context narrows the search.
 
-The report opens in the Markdown viewer (`r2`, otherwise `$PAGER`) and is saved as
-`reply.txt` in the printed recovery directory. `gsadv resume <directory>` reopens it
-without calling the AI. No advisory is created or updated. Press `b` in the TUI for
-the same workflow. See [the search prompt](ai-agent.md#finding-similar-bugs).
+The report opens in the Markdown viewer. For a `REPORT.md` input, gsadv saves the
+findings as `SIMILAR.md` beside it and cleans up the recovery session after
+viewing. For advisory and source inputs, `reply.txt` stays in the printed recovery
+directory. Press `b` in the TUI for the same workflow. See [the search prompt](ai-agent.md#finding-similar-bugs).
 
 ### credits
 
@@ -207,8 +207,9 @@ the saved repository and advisory ID, without calling the AI. Review errors offe
 repairing the diff, using the full AI version, manual editing, or quitting while keeping
 the files. See [recovery](advisory-format.md#recovery) for the files and Ctrl+C behavior.
 
-For `similar`, it reopens the saved findings report, including partial output, without
-running the AI or updating GitHub. Reports remain in the recovery directory after viewing.
+For `similar`, it reopens the findings report, including partial output, without
+running the AI. The recovery files stay available for `gsadv continue` after
+viewing a partial reply.
 
 ### recover
 

@@ -2,7 +2,6 @@ module main
 
 import os
 import json2
-import rand
 import time
 
 const agents = ['claude -p', 'codex exec -', 'pmai --progress "\$(cat)"', 'opencode run "\$(cat)"']
@@ -63,12 +62,25 @@ fn start_edit(api Repository, id string, kind string, orig string, prompt string
 }
 
 fn start_session(session EditSession, orig string, prompt string) !string {
-	dir := os.join_path(os.temp_dir(), 'gsadv-${rand.ulid()}')
-	os.mkdir(dir, mode: 0o700)!
+	dir := create_temp_dir('gsadv-')!
+	mut ready := false
+	defer {
+		if !ready { os.rmdir_all(dir) or {} }
+	}
 	os.write_file(os.join_path(dir, 'session.json'), json2.encode(session))!
 	os.write_file(os.join_path(dir, 'original.md'), orig)!
 	os.write_file(os.join_path(dir, 'prompt.txt'), prompt)!
+	ready = true
 	return dir
+}
+
+fn cleanup_session(dir string) {
+	// A resumed session may also contain files the user added.
+	for name in ['session.json', 'prompt.txt', 'prompt.continue.txt', 'reply.txt', 'claude.jsonl', 'notes.txt', 'original.md',
+		'proposed.md', 'review.diff', 'result.md', 'edit.md'] {
+		os.rm(os.join_path(dir, name)) or {}
+	}
+	os.rmdir(dir) or { eprintln('Saved; remaining recovery files kept in ${dir}') }
 }
 
 fn interrupt_edit(_ os.Signal) {
@@ -139,21 +151,23 @@ fn continue_edit(dir string, run_ai bool, resume string) ! {
 		if report.trim_space() == '' {
 			return ai_error(dir, 'empty ${if fix { 'fix summary' } else { 'findings report' }}')
 		}
-		println('${if fix { 'Fix summary' } else { 'Findings report' }} saved in ${path}')
-		mut outcome := ''
-		if fix {
-			// Keep the agent's summary with the finding; it moves to the attic with it.
-			saved := result_path(session.id)
-			os.write_file(saved, report) or { eprintln('Could not save ${saved}: ${err}') }
-			os.rm(wip_path(session.id)) or {}
-			outcome = 'Saved the summary as ${saved}\n' + fix_outcome(session, report)
-		} else if is_report(session.id) {
-			saved := similar_path(session.id)
-			os.write_file(saved, report) or { eprintln('Could not save ${saved}: ${err}') }
-			outcome = 'Saved the findings as ${saved}'
+		mut saved := path
+		if fix || is_report(session.id) {
+			// Keep the result with the finding so it moves to the attic with it.
+			target := if fix { result_path(session.id) } else { similar_path(session.id) }
+			if _ := os.write_file(target, report) {
+				saved = target
+				if fix { os.rm(wip_path(session.id)) or {} }
+			} else {
+				eprintln('Could not save ${target}: ${err}')
+			}
 		}
+		println('${if fix { 'Fix summary' } else { 'Findings report' }} saved in ${saved}')
+		outcome := if fix { fix_outcome(session, report) } else { '' }
 		view_text(report, .markdown)!
 		if outcome != '' { println(outcome) }
+		// Resuming without the agent can display a partial reply from an interrupted run.
+		if run_ai && saved != path { cleanup_session(dir) }
 		return
 	}
 	orig := os.read_file(os.join_path(dir, 'original.md'))!
@@ -219,12 +233,7 @@ fn continue_edit(dir string, run_ai bool, resume string) ! {
 			}
 			println('Saved changes to ${session.id} on ${api.provider}.')
 		}
-		// A resumed directory may also contain files the user added; leave those alone.
-		for name in ['session.json', 'prompt.txt', 'prompt.continue.txt', 'reply.txt', 'claude.jsonl', 'notes.txt', 'original.md',
-			'proposed.md', 'review.diff', 'result.md', 'edit.md'] {
-			os.rm(os.join_path(dir, name)) or {}
-		}
-		os.rmdir(dir) or { eprintln('Saved; remaining recovery files kept in ${dir}') }
+		cleanup_session(dir)
 		return
 	}
 }
@@ -921,14 +930,12 @@ fn saved_ai_reply(dir string) !(string, string) {
 
 // unified diff of the whole text, preceded by free text notes
 fn udiff(notes string, a string, b string) !string {
-	fa := os.join_path(os.temp_dir(), 'gsadv-a-${os.getpid()}')
-	fb := fa.replace('-a-', '-b-')
+	dir := create_temp_dir('gsadv-diff-')!
+	defer { os.rmdir_all(dir) or {} }
+	fa := os.join_path(dir, 'original')
+	fb := os.join_path(dir, 'review')
 	os.write_file(fa, a)!
 	os.write_file(fb, b)!
-	defer {
-		os.rm(fa) or {}
-		os.rm(fb) or {}
-	}
 	d := os.exec(['diff', '-U', '99999', '-L', 'advisory', '-L', 'review', fa, fb])
 	if d.exit_code == 0 { return '' }
 	if d.exit_code != 1 { return error('could not generate review diff: ${d.output}') }
