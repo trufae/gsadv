@@ -27,6 +27,7 @@ fn test_rows_fit_every_width() {
 		'1.2.3; 界 e\u0301 👩🏽‍💻 🟠', 'parser: < 1.2.3', 'mixed', '1.2.3 (released); unknown']
 	for w in 1 .. 201 {
 		for line in [row(a, w), crow(['abcdef0123456789', '2026-11-09', title], [a], w),
+			commit_tag_row('v1.0-界, v2.0 ' + title, w),
 			irow(['url', '123456789', 'issue', 'closed', title], [a], w),
 			irow(['url', '7', 'PR', 'open', title, '12345'], [a], w),
 			row(['error:', title], w), crow(['error:', title], [a], w),

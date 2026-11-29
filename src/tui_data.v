@@ -20,6 +20,7 @@ struct TuiLoad {
 	error string
 	repository Repository = GitHub{}
 	rows [][]string
+	tags []CommitTag
 	partial bool
 	dirs int
 	report_updates map[int][]string
@@ -29,6 +30,7 @@ struct TuiLoad {
 // Workers own their results; only the input loop changes the displayed snapshot.
 fn tui_load(api Repository, kind TuiLoadKind, results chan TuiLoad) {
 	mut rows := [][]string{}
+	mut tags := []CommitTag{}
 	mut text := ''
 	mut failure := ''
 	mut repository := api
@@ -41,6 +43,7 @@ fn tui_load(api Repository, kind TuiLoadKind, results chan TuiLoad) {
 		.commits {
 			text = commit_grep()
 			rows = matching_commits(text) or { failure = err.msg(); [][]string{} }
+			tags = commit_tags(rows, text != '')
 		}
 		.git_status { text = local_git_status() }
 		.reports {
@@ -56,7 +59,7 @@ fn tui_load(api Repository, kind TuiLoadKind, results chan TuiLoad) {
 		.issue_label { text = project_setting('label') }
 		.report_states { return }
 	}
-	results <- TuiLoad{kind: kind, rows: rows, text: text, error: failure, repository: repository}
+	results <- TuiLoad{kind: kind, rows: rows, tags: tags, text: text, error: failure, repository: repository}
 }
 
 fn tui_load_report_states(rows [][]string, revision int, results chan TuiLoad) {
@@ -263,6 +266,11 @@ fn (api Repository) tui_states(view int) []string {
 	return if view == 3 { ['opened', 'closed', 'merged', 'all'] } else { ['opened', 'closed', 'all'] }
 }
 
+struct TuiListEntry {
+	index int = -1
+	tag string
+}
+
 // Search/link work is tied to data changes. Row formatting is lazy and cached at
 // the current width, including the selected variant, so movement only paints it.
 struct TuiList {
@@ -272,6 +280,9 @@ mut:
 	marks []Mark
 	matches []int
 	visible []int
+	tags []CommitTag
+	rows []TuiListEntry
+	positions []int
 	formatted map[int]TuiRow
 	width int
 	query string
@@ -337,6 +348,21 @@ fn (mut list TuiList) filter(entries [][]string, query string, state string) {
 	list.visible << pinned
 	list.visible << rest
 	list.visible << ignored
+	// Selection indexes only items. Place separators in the history section
+	// of the display, before the next visible commit in Git order.
+	list.rows = []TuiListEntry{cap: list.visible.len + list.tags.len}
+	list.positions = []int{cap: list.visible.len}
+	mut tag := 0
+	for i, index in list.visible {
+		if i >= pinned.len && i < pinned.len + rest.len {
+			for tag < list.tags.len && list.tags[tag].before <= index {
+				list.rows << TuiListEntry{tag: list.tags[tag].names}
+				tag++
+			}
+		}
+		list.positions << list.rows.len
+		list.rows << TuiListEntry{index: index}
+	}
 	list.filtered = true
 }
 

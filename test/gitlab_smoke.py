@@ -245,15 +245,23 @@ def main():
         run('--label', 'other', 'issues', overrides={'GSADV_LABEL': 'cve'})
         assert all('labels=other' in c['path'] for c in calls()[-2:])
         subprocess.run(['git', '-C', str(root), 'config', '--unset', 'gsadv.label'], check=True)
-        for subject in ['Ordinary work', 'Fix parser', 'Tagged fix ##security']:
+        for subject in ['Ordinary work', 'Fix parser', 'Prepare fixture release', 'Tagged fix ##security']:
             if subject.startswith('Tagged fix'):
                 (root / 'preview-fixture.txt').write_text('Local commit preview fixture\n')
                 subprocess.run(['git', '-C', str(root), 'add', 'preview-fixture.txt'], check=True)
             subprocess.run(['git', '-C', str(root), '-c', 'user.name=Fixture',
                             '-c', 'user.email=fixture@example.invalid', 'commit', '--allow-empty',
                             '-qm', subject], check=True)
+            if subject == 'Prepare fixture release':
+                subprocess.run(['git', '-C', str(root), 'tag', 'fixture-latest'], check=True)
+                subprocess.run(['git', '-C', str(root), '-c', 'user.name=Fixture',
+                                '-c', 'user.email=fixture@example.invalid', '-c', 'tag.gpgSign=false',
+                                'tag', '-am', 'Fixture release', 'fixture-v1'], check=True)
+            if subject.startswith('Tagged fix'):
+                subprocess.run(['git', '-C', str(root), 'tag', 'fixture-head'], check=True)
         output = run('log')
         assert 'Tagged fix' in output and 'Ordinary work' not in output and 'Fix parser' not in output
+        assert 'fixture-latest' not in output and 'fixture-v1' not in output
         subprocess.run(['git', '-C', str(root), 'config', '--local', 'gsadv.grep', '^Fix'], check=True)
         output = run('log')
         assert 'Fix parser' in output and 'Ordinary work' not in output and 'Tagged fix' not in output
@@ -435,7 +443,8 @@ def tui_smoke(binary, root, env):
 
     master, slave = pty.openpty()
     fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack('HHHH', 30, 140, 0, 0))
-    tui_env = dict(env, TERM='xterm-256color', NO_COLOR='', VCOLORS='', GSADV_GREP='', GSADV_SMOKE_HOLD_REQUESTS='1')
+    tui_env = dict(env, TERM='xterm-256color', NO_COLOR='', VCOLORS='',
+                   GSADV_GREP='^(Ordinary work|Fix parser|Tagged fix)', GSADV_SMOKE_HOLD_REQUESTS='1')
     calls_path = root / 'calls'
     first_tui_call = len(calls_path.read_text().splitlines())
     release_requests = root / 'release-tui-requests'
@@ -465,7 +474,15 @@ def tui_smoke(binary, root, env):
         os.write(master, b'q')
         until('local git:')
         os.write(master, b'Hl')
-        until('[commits 3]')
+        commits = until('[commits 3]')
+        separator = '── fixture-latest, fixture-v1 ─'
+        assert '── fixture-head ─' in commits, commits
+        assert 'Prepare fixture release' not in commits, commits
+        assert re.search(r'Tagged fix ##security[^\r\n]*' + separator + r'[^\r\n]*Fix parser', commits), commits
+        os.write(master, b'j')
+        assert re.search(r'\x1b\[7m[^\x1b]*Fix parser', until('Fix parser'))
+        os.write(master, b'k')
+        assert re.search(r'\x1b\[7m[^\x1b]*Tagged fix', until('Tagged fix'))
         os.write(master, b'H')
         disclosures_loading = until('[disclosures 0 (all) loading...]')
         assert 'FIXED IN' in disclosures_loading and 'RELEASE' in disclosures_loading, disclosures_loading
@@ -536,7 +553,7 @@ def tui_smoke(binary, root, env):
         commit = until('+Local commit preview fixture')
         assert 'Preview ' in commit, commit
         assert 'diff --git a/preview-fixture.txt b/preview-fixture.txt' in commit, commit
-        older = subprocess.check_output(['git', 'rev-parse', 'HEAD~1'], cwd=root, text=True).strip()
+        older = subprocess.check_output(['git', 'rev-parse', 'HEAD~2'], cwd=root, text=True).strip()
         os.write(master, b'n')
         next_commit = until(f'commit {older}')
         assert f'Preview {older}' in next_commit, next_commit

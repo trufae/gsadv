@@ -72,7 +72,8 @@ fn commits() ![][]string {
 }
 
 fn matching_commits(grep string) ![][]string {
-	mut args := ['git', 'log', '-z', '-n', '2000', '--format=%H%x09%as%x09%s%x09%b']
+	// Frame both ends of each record so diagnostics before a commit stay separate.
+	mut args := ['git', 'log', '-z', '-n', '2000', '--format=%x00%H%x09%as%x09%s%x09%b']
 	if grep != '' { args << ['-E', '--grep=${grep}'] }
 	r := os.exec(args)
 	if r.exit_code != 0 {
@@ -83,7 +84,7 @@ fn matching_commits(grep string) ![][]string {
 	mut rows := [][]string{}
 	for entry in r.output.split('\x00') {
 		f := entry.trim_left('\n').split_nth('\t', 4)
-		if f.len < 3 { continue }
+		if f.len < 3 || f[0].len !in [40, 64] || !f[0].bytes().all(it.is_hex_digit()) { continue }
 		id := ant_id(f[2] + '\n' + f#[3..].join(''))
 		if id != '' && !indexed {
 			finding_dirs(reports_base(), mut findings)
@@ -93,6 +94,45 @@ fn matching_commits(grep string) ![][]string {
 		rows << [f[0], f[1], f[2], if id in findings && os.is_file(path) { path } else { '' }, id]
 	}
 	return rows
+}
+
+struct CommitTag {
+	before int
+	names string
+}
+
+// Locate tags in the same HEAD walk, including tags on commits hidden by grep.
+fn commit_tags(rows [][]string, filtered bool) []CommitTag {
+	if rows.len == 0 { return [] }
+	refs := os.exec(['git', 'show-ref', '--tags', '--dereference'])
+	if refs.exit_code != 0 { return [] }
+	mut names := map[string][]string{}
+	for line in refs.output.split_into_lines() {
+		sha, ref := line.all_before(' '), line.all_after(' ')
+		if ref.starts_with('refs/tags/') {
+			names[sha] << ref['refs/tags/'.len..].trim_string_right('^{}')
+		}
+	}
+	history := if filtered {
+		walk := os.exec(['git', 'rev-list', 'HEAD', '--'])
+		if walk.exit_code != 0 { return [] }
+		walk.output.split_into_lines()
+	} else {
+		rows.map(it[0])
+	}
+	mut tags := []CommitTag{}
+	mut next := 0
+	for sha in history {
+		if labels := names[sha] {
+			tags << CommitTag{before: next, names: labels.join(', ')}
+		}
+		if sha == rows[next][0] {
+			next++
+			if next == rows.len { return tags }
+		}
+	}
+	// HEAD may have changed between the two walks.
+	return []
 }
 
 // Porcelain -z keeps filenames opaque, including newlines and rename sources.

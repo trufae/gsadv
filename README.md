@@ -65,6 +65,8 @@ The `gsadv issues` CLI command lists all states.
 The commits tab only lists commits whose message matches the `grep` setting
 (default `##(crash|security|vuln|sandbox)`), a `git log -E --grep` regex;
 an empty value shows all commits.
+Local Git tags through the oldest displayed commit appear as separator lines, even
+when their tagged commits are filtered out. Selection and previews skip the separators.
 
 The Reports tab lists every `REPORT.md` below the `antfind` directory (default
 `ANTFIND` at the project root), skipping any directory named by `attic` (default

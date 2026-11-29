@@ -351,6 +351,14 @@ fn commit_row(c []string, a []string, w int) string {
 	return clip_line(line, line_width(w))
 }
 
+fn commit_tag_row(tags string, w int) string {
+	width := line_width(w)
+	label := clip_line('── ${tags} ', width)
+	mut used := 0
+	for g in label.graphemes() { used += cell_width(g) }
+	return term.dim(label + '─'.repeat(width - used))
+}
+
 fn irow(item []string, advs [][]string, w int) string {
 	i := if item.len > 0 { adv_of(advs, item[0]) } else { -1 }
 	return issue_row(item, if i >= 0 { advs[i] } else { []string{} }, w)
@@ -1075,8 +1083,9 @@ fn tui(label_override ?string) {
 				}
 				.commits {
 					grep = result.text
-					if result.error == '' && result.rows != cms {
+					if result.error == '' && (result.rows != cms || result.tags != lists[1].tags) {
 						cms, changed[1] = result.rows, true
+						lists[1].tags = result.tags
 					} else if result.error != '' && !loaded[1] {
 						cms, changed[1] = [['error:', result.error]], true
 					}
@@ -1196,7 +1205,9 @@ fn tui(label_override ?string) {
 				}
 			}
 		}
-		list_top_row := list_top(top[view], sel[view], n, page)
+		rows := lists[view].rows
+		selected_row := lists[view].positions[sel[view]] or { 0 }
+		list_top_row := list_top(if sel[view] == 0 { 0 } else { top[view] }, selected_row, rows.len, page)
 		if !split { top[view] = list_top_row }
 		input := if view in [1, 2, 3] && selected >= 0 && active_entries[selected].len >= 3 {
 			active_entries[selected][0]
@@ -1266,9 +1277,12 @@ fn tui(label_override ?string) {
 			'${'NUMBER':-8} ${'TYPE':-5} ${'STATE':-7} ${'COMMENTS':8} ${'ADVISORY':-20} TITLE'
 		}
 		mut body := []string{}
-		for i in list_top_row .. int_min(n, list_top_row + page) {
-			index := visible[view][i]
-			body << lists[view].line(index, active_entries, advs, view, w, index == selected)
+		for entry in rows[list_top_row..int_min(rows.len, list_top_row + page)] {
+			if entry.index < 0 {
+				body << commit_tag_row(entry.tag, w)
+			} else {
+				body << lists[view].line(entry.index, active_entries, advs, view, w, entry.index == selected)
+			}
 		}
 		if n == 0 {
 			body << term.dim(if !loaded[view] && view !in [1, 4] && api.repo == '' && !repo_pending {
@@ -1614,6 +1628,7 @@ fn tui(label_override ?string) {
 					grep = live['grep']
 					os.setenv('GSADV_GREP', grep, true)
 					cms, loaded[1], changed[1] = [][]string{}, false, true
+					lists[1].tags = []
 					sel[1], top[1] = 0, 0
 					loader.request(api, .commits, true)
 				}
