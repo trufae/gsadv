@@ -24,8 +24,8 @@ with (root / 'calls').open('a') as f:
 if name == 'git':
     if args[:2] == ['log', '-z']:
         print((root / 'commits').read_text(), end='')
-    elif args[:3] == ['--no-pager', 'show', '--no-color']:
-        print('Selected commit: ' + args[3])
+    elif args[:2] == ['--no-pager', 'show']:
+        print('Selected commit: ' + args[-2])
     else:
         sys.exit(1)
 else:
@@ -158,7 +158,8 @@ def checks(binary, root):
         ui.finish()
     calls = [json.loads(line) for line in (root / 'calls').read_text().splitlines()]
     for number in ['2', '3']:
-        assert ['git', '--no-pager', 'show', '--no-color', number * 40, '--'] in calls
+        assert ['git', '--no-pager', 'show', '--no-color', '--no-relative',
+                '--diff-merges=first-parent', number * 40, '--'] in calls
 
 
 if __name__ == '__main__':

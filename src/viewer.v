@@ -10,6 +10,12 @@ enum ViewFormat {
 	plain
 }
 
+enum DocumentAction {
+	stay
+	close
+	edit
+}
+
 fn view_text(text string, vf ViewFormat) ! {
 	if pager := os.getenv_opt('PAGER') {
 		if pager.trim_space() != '' {
@@ -47,7 +53,14 @@ fn view_text(text string, vf ViewFormat) ! {
 		w, h := terminal_size()
 		screen.draw(doc.frame(w, h, false), w, h)
 		doc.cursor(w, h)
-		if !doc.handle(key(w, h)) { return }
+		match doc.handle(key(w, h)) {
+			.close { return }
+			.edit {
+				doc.edit(state.output.trim_space())
+				screen.width = 0
+			}
+			.stay {}
+		}
 	}
 }
 
@@ -110,6 +123,7 @@ fn wrap_document(lines []string, width int) []DocumentRow {
 struct DocumentView {
 mut:
 	text     string
+	format   ViewFormat
 	lines    []string
 	rows     []DocumentRow
 	width    int
@@ -124,6 +138,7 @@ mut:
 
 fn (mut doc DocumentView) set_text(text string, vf ViewFormat, can_save bool) {
 	doc.text = text
+	doc.format = vf
 	doc.lines = document_lines(text, vf)
 	doc.width = 0
 	doc.anchor = DocumentRow{}
@@ -159,6 +174,7 @@ fn (mut doc DocumentView) frame(w int, h int, split bool) []string {
 			if split { hints << 'n/p next/prev' }
 			if doc.can_save { hints << ':w <path> save' }
 			hints << 'q close'
+			if doc.can_save { hints << ':e edit' }
 			term.dim(pos) + '  ' + key_hints(hints, width - pos.len - 2)
 		}
 	}
@@ -173,16 +189,15 @@ fn (doc DocumentView) cursor(w int, h int) {
 	}
 }
 
-// Return false when the document should close.
-fn (mut doc DocumentView) handle(k string) bool {
-	if k == '' { return true }
+fn (mut doc DocumentView) handle(k string) DocumentAction {
+	if k == '' { return .stay }
 	if doc.entering { return doc.command_key(k) }
 	doc.status = ''
 	previous := doc.top
 	page := int_max(1, doc.page)
 	last := int_max(0, doc.rows.len - page)
 	match k {
-		'q', '\x1b', '\x03', '\x04' { return false }
+		'q', '\x1b', '\x03', '\x04' { return .close }
 		'j', '\x1b[B', '\n', '\r' { doc.top = int_max(doc.top, int_min(last, doc.top + 1)) }
 		'k', '\x1b[A' { doc.top = int_max(0, doc.top - 1) }
 		'J', 'l', ' ', '\x1b[6~', '\x1b[C' {
@@ -199,10 +214,11 @@ fn (mut doc DocumentView) handle(k string) bool {
 		else {}
 	}
 	if doc.top != previous { doc.anchor = doc.rows[doc.top] }
-	return true
+	return .stay
 }
 
-fn (mut doc DocumentView) command_key(k string) bool {
+fn (mut doc DocumentView) command_key(k string) DocumentAction {
+	mut action := DocumentAction.stay
 	match k {
 		'\x1b', '\x03', '\x04' { doc.entering = false }
 		'\n', '\r' {
@@ -210,10 +226,7 @@ fn (mut doc DocumentView) command_key(k string) bool {
 			cmd := doc.cmd.trim_space()
 			verb := cmd.fields()[0] or { '' }
 			match verb {
-				'q' {
-					print('\x1b[?25l\x1b[?1000h\x1b[?1006h')
-					return false
-				}
+				'q' { action = .close }
 				'w' {
 					path := cmd[verb.len..].trim_space()
 					if path == '' {
@@ -225,8 +238,17 @@ fn (mut doc DocumentView) command_key(k string) bool {
 						doc.status = 'No document to save'
 					}
 				}
+				'e' {
+					if cmd != 'e' {
+						doc.status = 'Usage: :e'
+					} else if doc.can_save {
+						action = .edit
+					} else {
+						doc.status = 'No document to edit'
+					}
+				}
 				'' {}
-				else { doc.status = 'Use :w <path> to save or :q to close' }
+				else { doc.status = 'Use :e to edit, :w <path> to save or :q to close' }
 			}
 		}
 		'\x15' { doc.cmd = '' }
@@ -239,7 +261,48 @@ fn (mut doc DocumentView) command_key(k string) bool {
 		}
 	}
 	if !doc.entering { print('\x1b[?25l\x1b[?1000h\x1b[?1006h') }
-	return true
+	return action
+}
+
+fn (mut doc DocumentView) edit(cooked_state string) {
+	text := edit_document(doc.text, cooked_state) or {
+		doc.status = 'Edit failed: ${err}'
+		return
+	}
+	if text != doc.text {
+		doc.text = text
+		doc.lines = document_lines(text, doc.format)
+		doc.width = 0
+		doc.top = 0
+		doc.status = 'Edited document'
+	}
+}
+
+fn edit_document(text string, cooked_state string) !string {
+	dir := os.join_path(os.temp_dir(), 'gsadv-view-${rand.ulid()}')
+	os.mkdir(dir, mode: 0o700)!
+	defer { os.rmdir_all(dir) or {} }
+	path := os.join_path(dir, 'view.md')
+	os.write_file(path, text)!
+
+	raw_state := os.exec(['stty', '-g'])
+	if raw_state.exit_code != 0 { return error('could not read the viewer terminal settings') }
+	previous := os.signal_opt(.int, wait_for_workflow)!
+	defer { os.signal_opt(.int, previous) or {} }
+	print(tui_leave)
+	os.flush()
+	defer {
+		os.system_args(['stty', raw_state.output.trim_space()])
+		print(tui_enter)
+		os.flush()
+	}
+	if os.system_args(['stty', cooked_state]) != 0 {
+		return error('could not restore the terminal for the editor')
+	}
+	editor := os.getenv('EDITOR').trim_space()
+	code := sh('${if editor == '' { 'vim' } else { editor }} "\$1"', path)
+	if code != 0 { return error('editor exited with status ${code}') }
+	return os.read_file(path)
 }
 
 fn save_document(text string, destination string) ! {

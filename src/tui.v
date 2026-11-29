@@ -464,7 +464,8 @@ fn tui_workflow(api Repository, args ...string) ! {
 		os.unsetenv('GSADV_ERROR_FILE')
 		os.rm(failure) or {}
 	}
-	code := os.system_args([os.executable(), '--provider', api.provider, '-r', api.url(), ...args])
+	repo_args := if api.repo == '' { []string{} } else { ['--provider', api.provider, '-r', api.url()] }
+	code := os.system_args([os.executable(), ...repo_args, ...args])
 	// An interrupted editor may leave echo/canonical input disabled.
 	os.system_args(['stty', terminal.output.trim_space()])
 	if code == 130 {
@@ -663,8 +664,8 @@ fn run(k string, api Repository, id string, input string) ! {
 				advisory_tui(api, id, 'v')!
 				return
 			}
-			if input != '' && !input.starts_with('https://') {
-				os.system_args(['git', 'show', input])
+			if !input.starts_with('https://') {
+				view_text(local_commit_text(input)!, .plain)!
 				return
 			}
 			view_text(api.source_text(api.source(input)!, false)!, .markdown)!
@@ -1372,8 +1373,15 @@ fn tui(label_override ?string) {
 					preview = start_preview(api, view, active_entries[visible[view][next]]) or { continue }
 					sel[view] = next
 				}
-			} else if !preview.doc.handle(k) {
-				preview = TuiPreview{}
+			} else {
+				match preview.doc.handle(k) {
+					.close { preview = TuiPreview{} }
+					.edit {
+						preview.doc.edit(saved)
+						screen.width = 0
+					}
+					.stay {}
+				}
 			}
 			continue
 		}
@@ -1693,7 +1701,7 @@ fn tui(label_override ?string) {
 				changed = [true, true, true, true, true]
 			}
 			'v', 'e', 'r', 'b', 'n', 'N', 's', 'C', 'M', 'R', 'S', 'B', '?' {
-				if api.repo == '' && k != '?' && !(view == 1 && k == 'v') {
+				if api.repo == '' && k != '?' && !(view == 1 && k in ['v', 'r']) {
 					status = 'Repository unavailable. Wait for loading or press Ctrl+R to retry.'
 					continue
 				}

@@ -41,17 +41,19 @@ Switch to the next/previous tab with Tab/Shift-Tab, `l`/`h` or the right/left ar
 Press `v` to open the full-screen viewer. It shows Markdown in terminal colors.
 Use Enter to scroll down one line. Use `j`/`k`, the arrows, the mouse wheel or Page Down/Page Up to scroll, and
 `g`/`G` to jump to the beginning/end. Lines wrap to the terminal width and the
-viewer keeps your place when the window resizes. Type `:w <path>` and press Enter
-to save the original text to a new file. Paths can contain spaces and start with
-`~/`. Press `q`, type `:q` or press Esc to close. `NO_COLOR=1` shows the source in
-the viewer. Set `PAGER` to open the original text in an external pager.
+viewer keeps your place when the window resizes. Type `:e` and press Enter to
+open a copy in `$EDITOR` (default `vim`). Save and exit the editor to see your
+edits in the viewer. Type `:w <path>` to save the displayed text to a new file.
+Paths can contain spaces and start with `~/`. Press `q`, type `:q` or press Esc
+to close. `NO_COLOR=1` shows the source in the viewer. Set `PAGER` to open the
+original text in an external pager.
 
 Press Enter on an advisory, commit, issue, pull or merge request, or report to
 preview the selected item. The list stays above and the preview takes roughly
 the lower two thirds of the terminal. Press `n` or `p` to preview the next or
 previous item in the list. Use Enter to scroll down one line, `j`/`k` or Up/Down to scroll by line, and `h`/`l`,
-Left/Right or Page Up/Page Down to scroll by page. Use `:w <path>` to save a copy
-or `q` to close the preview and return to the full list.
+Left/Right or Page Up/Page Down to scroll by page. Use `:e` to edit a copy,
+`:w <path>` to save it, or `q` to close the preview and return to the full list.
 
 The shared issue/PR/MR label filter is the `label` setting (press `,`); an empty
 value shows all labels. The Issues and PRs/MRs tabs load open items by default.
@@ -67,8 +69,11 @@ The commits tab only lists commits whose message matches the `grep` setting
 an empty value shows all commits.
 Local Git tags through the oldest displayed commit appear as separator lines, even
 when their tagged commits are filtered out. Selection and previews skip the separators.
+Commit previews and reviews show the diff against the first parent of a merge.
 Press `r` to review a commit from the checkout, including commits you have yet to
-push. `gsadv review <commit>` also uses the checkout when it can resolve the ref.
+push. `gsadv review <commit>` works without a Git remote. `gsadv new <commit>` and
+`gsadv similar <commit>` also use the local patch when Git can resolve the ref.
+Those two workflows use the configured forge to look up existing advisories.
 Commit URLs load from the forge.
 
 The Reports tab lists every `REPORT.md` below the `antfind` directory (default

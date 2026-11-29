@@ -39,6 +39,9 @@ def stub():
         if prompt.startswith('Review this commit, issue or pull/merge request'):
             print('## Review\nCheck the parser bounds before reading.\nVerified the supplied diff.')
             sys.exit(1 if os.environ.get('FAIL_AI') else 0)
+        if prompt.startswith('Find other bugs in '):
+            print('## Similar bugs\nChecked the supplied diff.')
+            return
         if prompt.startswith('Implement the change requested by '):
             assert 'AGENTS.md' in prompt and 'Follow-up evidence' in prompt
             (root / 'issue-implementation.txt').write_text('Fixture implementation\n')
@@ -183,6 +186,54 @@ def stub():
         print(json.dumps(result))
 
 
+def local_commit_checks(run, calls, root):
+    checkout = root / 'local-only'
+    scope = checkout / 'scope'
+    scope.mkdir(parents=True)
+    git_env = dict(os.environ, GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM='1')
+
+    def git(*args):
+        return subprocess.check_output(['git', *args], cwd=checkout, env=git_env, text=True).strip()
+
+    git('init', '-q', '-b', 'main')
+    git('config', 'user.name', 'Fixture')
+    git('config', 'user.email', 'fixture@example.invalid')
+    git('commit', '--allow-empty', '-qm', 'Base')
+    git('checkout', '-qb', 'side')
+    (scope / 'inside.txt').write_text('Inside the working subdirectory\n')
+    (checkout / 'outside.txt').write_text('Outside the working subdirectory\n')
+    git('add', '.')
+    git('commit', '-qm', 'Local edit')
+    side = git('rev-parse', 'HEAD')
+    git('checkout', '-q', 'main')
+    git('merge', '-q', '--no-ff', '-m', 'Clean merge', 'side')
+    git('config', 'diff.relative', 'true')
+    merge = git('rev-parse', 'HEAD')
+    assert git('remote') == ''
+    count = len(calls())
+    overrides = {key: git_env[key] for key in ['GIT_CONFIG_GLOBAL', 'GIT_CONFIG_NOSYSTEM']}
+    for ref, sha in [('side', side), ('HEAD', merge)]:
+        output = run('review', ref, cwd=scope, overrides=overrides)
+        assert 'Review report saved' in output
+        prompt = (root / 'prompt').read_text()
+        assert f'Source: local commit {sha}' in prompt
+        assert '+Inside the working subdirectory' in prompt and '+Outside the working subdirectory' in prompt
+    recovery = re.search(r'Recovery files: (.+)', output).group(1)
+    assert 'Review report saved' in run('resume', recovery, cwd=scope,
+                                        stdin='y\n', overrides=dict(overrides, GSADV_AI='false'))
+
+    git('config', 'core.warnAmbiguousRefs', 'true')
+    git('branch', 'ambiguous', merge)
+    git('tag', 'ambiguous', side)
+    project = ('-r', 'https://github.com/owner/repo')
+    run(*project, 'invalid', 'ambiguous', 'Resolved despite warning', cwd=scope, overrides=overrides)
+    assert 'Resolved despite warning' in run(*project, 'invalid', side, cwd=scope, overrides=overrides)
+    sha256 = 'A' * 64
+    run(*project, 'invalid', sha256, 'Full SHA-256 mark', cwd=scope, overrides=overrides)
+    assert 'Full SHA-256 mark' in run(*project, 'invalid', sha256.lower(), cwd=scope, overrides=overrides)
+    assert len(calls()) == count
+
+
 def main():
     binary = str(Path(sys.argv[1]).resolve())
     with tempfile.TemporaryDirectory(prefix='gsadv-gitlab-smoke-') as directory, ExitStack() as cleanup:
@@ -212,8 +263,8 @@ def main():
             description='Original details. CVE-2026-12345', confidential=True, state='opened',
             labels=['security-advisory', 'cve'], web_url='https://gitlab.com/group/sub/repo/-/issues/42')}))
 
-        def run(*args, expected=0, stdin='', overrides=None):
-            p = subprocess.run([binary, *args], cwd=root, env=dict(env, **(overrides or {})),
+        def run(*args, expected=0, stdin='', overrides=None, cwd=root):
+            p = subprocess.run([binary, *args], cwd=cwd, env=dict(env, **(overrides or {})),
                                input=stdin, text=True, capture_output=True, timeout=30)
             assert (p.returncode == 0) == (expected == 0), (args, p.stdout, p.stderr)
             output = p.stdout + p.stderr
@@ -312,6 +363,15 @@ def main():
             prompt = (root / 'prompt').read_text()
             assert f'Source: local commit {local_sha}' in prompt and '+Local commit preview fixture' in prompt
             assert len(calls()) == count
+        for command, result in [('new', 'No changes saved to the server'), ('similar', 'Findings report saved')]:
+            assert result in run(command, local_sha[:12], overrides={'EDITOR': ': >'})
+            prompt = (root / 'prompt').read_text()
+            assert f'Source: local commit {local_sha}' in prompt and '+Local commit preview fixture' in prompt
+            requests = calls()[count:]
+            assert requests and all(c['method'] == 'GET' and c['path'].startswith(
+                'projects/group%2Fsub%2Frepo/issues?') for c in requests), requests
+            count = len(calls())
+        local_commit_checks(run, calls, root)
         remote_url = f'https://github.com/owner/repo/commit/{local_sha}'
         assert 'Review report saved' in run('review', remote_url)
         assert calls()[-1]['path'] == f'repos/owner/repo/commits/{local_sha}'
@@ -457,10 +517,32 @@ def tui_smoke(binary, root, env):
               + '\n**' + '界' * 43 + 'wrap tail**\n')
     (finding / 'REPORT.md').write_text(report)
     (finding / 'suggested.patch').write_text('Fixture patch\n')
+    edited_report = report.replace('# Viewer heading', '# Edited viewer heading')
+    editor = root / 'bin' / 'viewer editor'
+    editor.write_text(f'#!{sys.executable}\n' + '''\
+import os
+from pathlib import Path
+import sys
+import termios
+
+flag, filename = sys.argv[1:]
+assert flag == '--fixture'
+path = Path(filename)
+if path.name == 'view.md':
+    flags = termios.tcgetattr(0)[3]
+    cooked = termios.ICANON | termios.ECHO | termios.ISIG
+    assert flags & cooked == cooked
+    assert path.parent.stat().st_mode & 0o777 == 0o700
+    path.write_text(path.read_text().replace('# Viewer heading', '# Edited viewer heading'))
+    if Path('fail-viewer-editor').exists():
+        sys.exit(7)
+''')
+    editor.chmod(0o700)
 
     master, slave = pty.openpty()
     fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack('HHHH', 30, 140, 0, 0))
     tui_env = dict(env, TERM='xterm-256color', NO_COLOR='', VCOLORS='',
+                   EDITOR=f'{shlex.quote(str(editor))} --fixture',
                    GSADV_GREP='^(Ordinary work|Fix parser|Tagged fix)', GSADV_SMOKE_HOLD_REQUESTS='1')
     calls_path = root / 'calls'
     first_tui_call = len(calls_path.read_text().splitlines())
@@ -668,11 +750,20 @@ def tui_smoke(binary, root, env):
         until('Saved split copy.md')
         assert (root / 'split copy.md').read_bytes() == report.encode()
         fcntl.ioctl(master, termios.TIOCSWINSZ, struct.pack('HHHH', 30, 140, 0, 0))
+        os.write(master, b':e\r')
+        edited = until('Edited document')
+        assert 'Preview ANT-2026-QUICKFIX' in edited and f'Scroll line {line:02}' in edited, edited
+        os.write(master, b'g')
+        until('Edited viewer heading')
+        os.write(master, b':w edited split.md\r')
+        until('Saved edited split.md')
+        assert (root / 'edited split.md').read_text() == edited_report
         os.write(master, b'q')
         until('[Reports 1 (all)]')
         os.write(master, b'v')
         rendered = until('<path> save')
         assert '\x1b[1;36mViewer heading' in rendered and '\x1b[0;33m`inline code`' in rendered, rendered
+        assert ':e' in rendered, rendered
         os.write(master, b'\x1b[6~')
         scrolled = until('<path> save')
         position = re.search(r'\x1b\[1;1H\x1b\[0m(Scroll line \d+)', scrolled)
@@ -696,6 +787,21 @@ def tui_smoke(binary, root, env):
         until('Save failed:')
         assert exported.read_bytes() == report.encode()
         fcntl.ioctl(master, termios.TIOCSWINSZ, struct.pack('HHHH', 30, 140, 0, 0))
+        fail_editor = root / 'fail-viewer-editor'
+        fail_editor.touch()
+        os.write(master, b':e\r')
+        until('Edit failed: editor exited with status 7')
+        fail_editor.unlink()
+        os.write(master, b'g')
+        until('Viewer heading')
+        os.write(master, b':e\r')
+        edited = until('Edited document')
+        assert 'Edited viewer heading' in edited, edited
+        os.write(master, b':w edited viewer.md\r')
+        until('Saved edited viewer.md')
+        assert (root / 'edited viewer.md').read_text() == edited_report
+        assert (finding / 'REPORT.md').read_text() == report
+        assert not list(root.glob('gsadv-view-*'))
         os.write(master, b':q\r')
         until('[Reports 1 (all)]')
         os.write(master, b'a')

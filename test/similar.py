@@ -14,8 +14,8 @@ from credits import Terminal
 from workflow import run, saved_dir, setup
 
 
-COMMIT = 'abcdef1234567890abcdef1234567890abcdef1234'
-UNLINKED = '1234567890abcdef1234567890abcdef1234567890'
+COMMIT = 'abcdef1234' * 4
+UNLINKED = '1234567890' * 4
 REPORT = '# Similar bugs\n\nNo additional bugs confirmed. Checked sibling parsers.\n'
 PATCH = 'diff --git a/parser.c b/parser.c\n+if (size > remaining) return false;\n'
 STUB = '''#!/usr/bin/env python3
@@ -24,9 +24,10 @@ from pathlib import Path
 root = Path(os.environ['TEST_ROOT'])
 args = sys.argv[1:]
 if Path(sys.argv[0]).name == 'git':
-    assert args[0] == 'log', args
-    print((root / 'commits').read_text(), end='')
-    sys.exit(0)
+    if args[:2] == ['log', '-z']:
+        print((root / 'commits').read_text(), end='')
+        sys.exit(0)
+    sys.exit(1)
 with (root / 'gh.calls').open('a') as f:
     f.write(json.dumps(args) + '\\n')
 assert args[0] == 'api' and '--method' not in args and '--input' not in args, args
@@ -159,7 +160,7 @@ def tui_checks(binary, root):
         assert (root / 'ai.calls').read_text() == before
 
         ui.send('\t')
-        ui.expect('COMMIT')
+        ui.expect('[commits 2]')
         for commit in [COMMIT, UNLINKED]:
             ui.send('b')
             screen = ui.expect('extra context (optional):')
@@ -224,7 +225,8 @@ if __name__ == '__main__':
         (root / 'advisories').write_text(
             f'GHSA-test\tpublished\tCVE-2026-12345\thigh\tTemplate bounds bug\t{COMMIT}\t\n')
         (root / 'commits').write_text(
-            f'{COMMIT}\t2026-01-01\tLinked fix\n{UNLINKED}\t2026-01-02\tUnlinked fix\n')
+            f'\0{COMMIT}\t2026-01-01\tLinked fix\t\0'
+            f'\0{UNLINKED}\t2026-01-02\tUnlinked fix\t\0')
         (root / 'patch').write_text(PATCH)
         (root / 'reply').write_text(REPORT)
         cli_checks(binary, root)

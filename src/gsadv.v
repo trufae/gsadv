@@ -143,6 +143,12 @@ fn main() {
 	}
 	input := if cmd in ['new', 'review', 'pr-review', 'comment', 'similar', 'invalid', 'unmark', 'issue-fix', 'issue-review', 'issue-related'] { id } else { '' }
 	api := configured_repository(input) or {
+		if cmd == 'review' {
+			if commit := local_commit_source(id) {
+				cmd_local_review(commit, ctx) or { die(err) }
+				return
+			}
+		}
 		eprintln('cannot select repository: ${err}')
 		exit(1)
 	}

@@ -12,6 +12,10 @@ struct Source {
 	host string = 'github.com'
 }
 
+fn (s Source) label() string {
+	return if s.url == '' { 'local commit ${s.ref}' } else { s.url }
+}
+
 // Compatibility helper for callers that only supply a GitHub repository path.
 fn source(repo string, input string) !Source {
 	if repo == '' && input.contains('://') {
@@ -66,18 +70,41 @@ fn is_full_commit_sha(sha string) bool {
 
 fn local_commit_sha(ref string) ?string {
 	resolved := os.exec(['git', 'rev-parse', '--verify', '--end-of-options', '${ref}^{commit}'])
-	sha := resolved.output.trim_space().all_after_last('\n')
-	if resolved.exit_code == 0 && is_full_commit_sha(sha) { return sha }
+	if resolved.exit_code != 0 { return none }
+	for line in resolved.output.split_into_lines() {
+		if is_full_commit_sha(line) { return line }
+	}
 	return none
 }
 
 fn local_commit_text(sha string) !string {
-	show := os.exec(['git', '--no-pager', 'show', '--no-color', sha, '--'])
+	show := os.exec(['git', '--no-pager', 'show', '--no-color', '--no-relative',
+		'--diff-merges=first-parent', sha, '--'])
 	if show.exit_code != 0 {
 		message := show.output.trim_space()
 		return error(if message == '' { 'Could not read commit ${sha}' } else { message })
 	}
 	return show.output
+}
+
+fn local_commit_source(input string) ?Source {
+	if input == '' || input.contains('://') { return none }
+	sha := local_commit_sha(input) or { return none }
+	return Source{kind: 'commit', ref: sha}
+}
+
+fn local_commit_evidence(sha string) !string {
+	patch := local_commit_text(sha)!
+	if patch.len <= 200000 { return patch }
+	return patch[..200000] + '\n[Diff truncated by gsadv; inspect the commit locally.]\n'
+}
+
+fn (api Repository) source_with_patch(input string) !(Source, string) {
+	if commit := local_commit_source(input) {
+		return commit, local_commit_evidence(commit.ref)!
+	}
+	s := api.source(input)!
+	return s, api.source_text(s, true)!
 }
 
 // Commit subject regex for git log; empty lists all commits.

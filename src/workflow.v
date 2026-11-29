@@ -55,9 +55,17 @@ fn C._exit(int)
 
 // Keep each attempt separate, including repeated reviews of the same advisory.
 fn start_edit(api Repository, id string, kind string, orig string, prompt string) !string {
+	session := EditSession{
+		repo: api.repo, id: id, kind: kind, provider: api.provider, host: api.host
+		advisory_label: gitlab_advisory_label()
+	}
+	return start_session(session, orig, prompt)
+}
+
+fn start_session(session EditSession, orig string, prompt string) !string {
 	dir := os.join_path(os.temp_dir(), 'gsadv-${rand.ulid()}')
 	os.mkdir(dir, mode: 0o700)!
-	os.write_file(os.join_path(dir, 'session.json'), json2.encode(EditSession{repo: api.repo, id: id, kind: kind, provider: api.provider, host: api.host, advisory_label: gitlab_advisory_label()}))!
+	os.write_file(os.join_path(dir, 'session.json'), json2.encode(session))!
 	os.write_file(os.join_path(dir, 'original.md'), orig)!
 	os.write_file(os.join_path(dir, 'prompt.txt'), prompt)!
 	return dir
@@ -95,8 +103,10 @@ fn cmd_continue(id string) ! {
 
 fn continue_edit(dir string, run_ai bool, resume string) ! {
 	session := json2.decode[EditSession](os.read_file(os.join_path(dir, 'session.json'))!)!
+	local_review := session.kind == 'local-review'
 	if session.kind !in ['new', 'review', 'edit', 'similar', 'source-review', 'pr-review', 'comment', 'fix', 'quickfix',
-		'issue-fix', 'issue-review', 'issue-related'] || session.repo == ''
+		'issue-fix', 'issue-review', 'issue-related', 'local-review'] || (!local_review && session.repo == '')
+		|| (local_review && !is_full_commit_sha(session.id))
 		|| (session.kind != 'new' && session.id == '') {
 		return error('invalid recovery session: ${dir}')
 	}
@@ -106,7 +116,7 @@ fn continue_edit(dir string, run_ai bool, resume string) ! {
 	defer {
 		os.signal_opt(.int, previous) or {}
 	}
-	if session.kind in ['source-review', 'pr-review', 'issue-review', 'comment'] {
+	if session.kind in ['source-review', 'pr-review', 'issue-review', 'comment', 'local-review'] {
 		resume_comment(dir, session, run_ai, resume)!
 		return
 	}
@@ -992,8 +1002,7 @@ fn cmd_new(api Repository, input string, ctx string) ! {
 		resume_edit(dir, false)!
 		return
 	}
-	s := api.source(input)!
-	evidence := api.source_text(s, true)!
+	s, evidence := api.source_with_patch(input)!
 	existing := api.advisories('')!.map(it.join(' ')).join('\n')
 	finding := finding_context(evidence)
 	if finding != '' { eprintln('Using finding ${ant_id(evidence)} from ${reports_base()}') }
@@ -1002,7 +1011,7 @@ fn cmd_new(api Repository, input string, ctx string) ! {
 		'repo':     api.repo
 		'cli':      api.cli()
 		'reply':    api.reply_instructions()
-		'url':      s.url
+		'source':   s.label()
 		'ctx':      ctx
 		'existing': existing
 		'evidence': evidence
@@ -1049,25 +1058,30 @@ fn cmd_review(api Repository, id string, ctx string) ! {
 	resume_edit(start_edit(api, id, 'review', orig, prompt)!, true)!
 }
 
-fn cmd_source_review(api Repository, input string, ctx string) ! {
-	s := api.source(input)!
-	sha := if s.kind == 'commit' && input == s.ref { local_commit_sha(s.ref) or { '' } } else { '' }
-	evidence := if sha != '' {
-		local_commit_text(sha)!#[..200000]
-	} else {
-		api.source_text(s, true) or { return error('Could not read ${s.url}: ${err.msg()}') }
-	}
-	prompt := render(prompt_source_review, {
-		'repo':         if sha != '' { 'the local checkout' } else { api.repo }
-		'inspection':   if sha != '' {
-			'Inspect the diff, callers and tests in the local Git checkout.'
-		} else {
-			'Inspect the diff, callers and tests using ${api.cli()} and git. Verify the checkout matches ${api.repo}.'
-		}
-		'source':       if sha != '' { 'local commit ${sha}' } else { s.url }
-		'ctx':          ctx
-		'evidence':     evidence
+fn source_review_prompt(s Source, repo string, inspection string, ctx string, evidence string) string {
+	return render(prompt_source_review, {
+		'repo':       repo
+		'inspection': inspection
+		'source':     s.label()
+		'ctx':        ctx
+		'evidence':   evidence
 	})
+}
+
+fn cmd_local_review(commit Source, ctx string) ! {
+	evidence := local_commit_evidence(commit.ref)!
+	prompt := source_review_prompt(commit, 'the local checkout',
+		'Inspect the diff, callers and tests in the local Git checkout.', ctx, evidence)
+	session := EditSession{id: commit.ref, kind: 'local-review'}
+	resume_edit(start_session(session, evidence, prompt)!, true)!
+}
+
+fn cmd_source_review(api Repository, input string, ctx string) ! {
+	if commit := local_commit_source(input) { return cmd_local_review(commit, ctx) }
+	s := api.source(input)!
+	evidence := api.source_text(s, true) or { return error('Could not read ${s.url}: ${err.msg()}') }
+	prompt := source_review_prompt(s, api.repo,
+		'Inspect the diff, callers and tests using ${api.cli()} and git. Verify the checkout matches ${api.repo}.', ctx, evidence)
 	resume_edit(start_edit(api, input, 'source-review', evidence, prompt)!, true)!
 }
 
@@ -1115,24 +1129,26 @@ fn resume_comment(dir string, session EditSession, run_ai bool, resume string) !
 	}
 	body := os.read_file(path)!.trim_space()
 	if body == '' { println('Cancelled; recovery files kept in ${dir}'); return }
-	api := repository_location(session.repo, session.provider, session.host)!
-	s := api.source(session.id)!
-	if s.kind == 'commit' {
-		println('Review report saved in ${path}')
-		view_text(body, .markdown)!
-		return
+	if session.kind != 'local-review' {
+		api := repository_location(session.repo, session.provider, session.host)!
+		s := api.source(session.id)!
+		if s.kind != 'commit' {
+			println('\n${body}\n')
+			if os.input('Post this comment to ${s.url}? [y/N] ') != 'y' {
+				println('Comment saved in ${path}; resume when ready to post.')
+				return
+			}
+			url := api.comment(s, body)!
+			os.write_file(receipt, url) or {
+				println('Comment posted: ${url}\nCould not save the local posting receipt: ${err}')
+				return
+			}
+			println('Comment posted: ${url}')
+			return
+		}
 	}
-	println('\n${body}\n')
-	if os.input('Post this comment to ${s.url}? [y/N] ') != 'y' {
-		println('Comment saved in ${path}; resume when ready to post.')
-		return
-	}
-	url := api.comment(s, body)!
-	os.write_file(receipt, url) or {
-		println('Comment posted: ${url}\nCould not save the local posting receipt: ${err}')
-		return
-	}
-	println('Comment posted: ${url}')
+	println('Review report saved in ${path}')
+	view_text(body, .markdown)!
 }
 
 fn cmd_similar(api Repository, input string, ctx string) ! {
@@ -1145,9 +1161,9 @@ fn cmd_similar(api Repository, input string, ctx string) ! {
 	} else if api.is_advisory(input) {
 		evidence = api.advisory(input)!
 	} else {
-		s := api.source(input)!
-		origin = s.url
-		evidence = api.source_text(s, true)!
+		s, source_evidence := api.source_with_patch(input)!
+		origin = s.label()
+		evidence = source_evidence
 		linked := adv_of(advs, if s.kind == 'commit' { s.ref } else { s.url })
 		if linked >= 0 {
 			evidence += '\nLinked advisory:\n' + api.advisory(advs[linked][0])!

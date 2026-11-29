@@ -55,15 +55,14 @@ fn (api Repository) invalid_target(input string) !string {
 	}
 	s := api.source(input)!
 	if s.kind != 'commit' { return invalid_key(s.url) }
-	if s.ref.len == 40 && s.ref.bytes().all(it.is_hex_digit()) {
+	if is_full_commit_sha(s.ref) {
 		return invalid_key(s.ref)
 	}
 	// Short hashes and refs must resolve to the same full hash used by the list.
-	r := os.exec(['git', 'rev-parse', '--verify', '--end-of-options', '${s.ref}^{commit}'])
-	if r.exit_code != 0 {
+	sha := local_commit_sha(s.ref) or {
 		return error('cannot resolve commit ${s.ref}; use its full SHA or the matching checkout')
 	}
-	return invalid_key(r.output.trim_space())
+	return invalid_key(sha)
 }
 
 fn (api Repository) invalid_path(target string) string {

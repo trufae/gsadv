@@ -14,11 +14,12 @@ If the commit fixes several independent vulnerabilities, describe the most impor
 explain the other verified fixes and scope boundaries in the advisory description where relevant;
 do not combine their impacts, affected versions or severity with the selected vulnerability.
 Check for duplicates of the existing advisories listed below and cite relevant related advisories.
-Include {{url}} and any verified fix commits in the references.
+Include any supplied source URL and verified fix commits in the references.
+For a local commit, use its full SHA and only cite a forge URL if you verify it exists.
 {{finding}}
 {{reply}}
 
-Source: {{url}}
+Source: {{source}}
 Extra context: {{ctx}}
 Existing advisories:
 {{existing}}
