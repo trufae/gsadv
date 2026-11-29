@@ -22,10 +22,11 @@ Views, switched forward with `tab` and backward with `shift-tab`:
 
 | View | Shows |
 | --- | --- |
-| advisories | GHSA id, state, CVE id, severity, summary |
 | commits | commits matching `GSADV_GREP` (empty: all of the latest 2000), date, subject, linked advisory, and non-selectable Git tag separators |
 | issues | issues matching `GSADV_LABEL` (default `cve`, or `gsadv tui <label>`), number, state, linked advisory and title |
 | PRs / MRs | pull/merge requests matching the same label, number, state, linked advisory and title |
+| advisories / disclosures | advisory ID, state, CVE ID, severity and summary |
+| Reports | local findings and their triage state |
 
 The issues and PRs/MRs tabs keep their own state filter, search, selection and scroll
 position. They request open items at startup. Press `f` for closed items or `F` for
@@ -82,7 +83,8 @@ Keys:
 | `?` | show all keys and the active AI agent |
 | `q` / `Ctrl+C` | quit from the main list |
 
-In the split preview, press `n` or `p` to move to the next or previous item in the
+In the split preview, Tab and Shift-Tab switch tabs and preview the selected
+item there. Press `n` or `p` to move to the next or previous item in the
 current filtered list. Enter scrolls down one line in both the split preview and
 the full-screen viewer. Use `j`/`k` to scroll by line or `h`/`l` to scroll by page.
 Press `q` or Escape to return to the full list.

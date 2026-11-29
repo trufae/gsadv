@@ -230,7 +230,7 @@ fn load_preview(api Repository, view int, ref string, result chan TuiPreviewResu
 fn read_preview(api Repository, view int, ref string) !(string, ViewFormat) {
 	match view {
 		0 { return api.advisory(ref)!, .advisory }
-		1 { return local_commit_text(ref)!, .plain }
+		1 { return local_commit_text(ref)!, .diff }
 		4 { return os.read_file(ref)!, .markdown }
 		else { return api.source_text(api.source(ref)!, false)!, .markdown }
 	}

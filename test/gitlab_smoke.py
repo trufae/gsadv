@@ -301,6 +301,9 @@ def main():
         assert all('labels=other' in c['path'] for c in calls()[-2:])
         subprocess.run(['git', '-C', str(root), 'config', '--unset', 'gsadv.label'], check=True)
         for subject in ['Ordinary work', 'Fix parser', 'Prepare fixture release', 'Tagged fix ##security']:
+            if subject == 'Fix parser':
+                (root / 'preview-fixture.txt').write_text('Previous commit preview fixture\n')
+                subprocess.run(['git', '-C', str(root), 'add', 'preview-fixture.txt'], check=True)
             if subject.startswith('Tagged fix'):
                 (root / 'preview-fixture.txt').write_text('Local commit preview fixture\n')
                 subprocess.run(['git', '-C', str(root), 'add', 'preview-fixture.txt'], check=True)
@@ -570,10 +573,20 @@ if path.name == 'view.md':
         os.write(master, b'\r')
         preview = until('Viewer heading')
         assert 'Preview ANT-2026-QUICKFIX' in preview, preview
+        os.write(master, b'\t')
+        until('+Local commit preview fixture')
+        os.write(master, b'\t')
+        waiting = until('Waiting for items...')
+        assert '[issues ' in waiting, waiting
+        os.write(master, b'\x1b[Z')
+        until('+Local commit preview fixture')
+        os.write(master, b'\x1b[Z')
+        until('Viewer heading')
         os.write(master, b'q')
         until('local git:')
-        os.write(master, b'Hl')
+        os.write(master, b'H')
         commits = until('[commits 3]')
+        assert re.search(r'\[commits 3\].*\| issues .*\| MRs .*\| disclosures .*\| Reports ', commits), commits
         separator = '── fixture-latest, fixture-v1 ─'
         assert '── fixture-head ─' in commits, commits
         assert 'Prepare fixture release' not in commits, commits
@@ -582,7 +595,7 @@ if path.name == 'view.md':
         assert re.search(r'\x1b\[7m[^\x1b]*Fix parser', until('Fix parser'))
         os.write(master, b'k')
         assert re.search(r'\x1b\[7m[^\x1b]*Tagged fix', until('Tagged fix'))
-        os.write(master, b'H')
+        os.write(master, b'Lh')
         disclosures_loading = until('[disclosures 0 (all) loading...]')
         assert 'FIXED IN' in disclosures_loading and 'RELEASE' in disclosures_loading, disclosures_loading
 
@@ -642,7 +655,7 @@ if path.name == 'view.md':
         until('! invalid')
         os.write(master, b'I')
         until('Removed local invalid tag')
-        os.write(master, b'\t')
+        os.write(master, b'H')
         until('[commits 3]')
         os.write(master, b'/')
         until('Filter text:')
@@ -652,6 +665,8 @@ if path.name == 'view.md':
         commit = until('+Local commit preview fixture')
         assert 'Preview ' in commit, commit
         assert 'diff --git a/preview-fixture.txt b/preview-fixture.txt' in commit, commit
+        assert '\x1b[31m-Previous commit preview fixture\x1b[0m' in commit, commit
+        assert '\x1b[32m+Local commit preview fixture\x1b[0m' in commit, commit
         older = subprocess.check_output(['git', 'rev-parse', 'HEAD~2'], cwd=root, text=True).strip()
         os.write(master, b'n')
         next_commit = until(f'commit {older}')
@@ -663,8 +678,24 @@ if path.name == 'view.md':
         assert (root / 'next preview.txt').read_text().startswith(f'commit {older}\n')
         os.write(master, b'p')
         until('+Local commit preview fixture')
+        os.write(master, b'\t')
+        issue_preview = until('Confidential: true')
+        assert 'Preview https://gitlab.com/group/sub/repo/-/issues/42' in issue_preview, issue_preview
+        os.write(master, b'\x1b[Z')
+        until('+Local commit preview fixture')
         os.write(master, b'q')
         until('local git:')
+        os.write(master, b'v')
+        commit = until('+Local commit preview fixture')
+        assert '\x1b[31m-Previous commit preview fixture\x1b[0m' in commit, commit
+        assert '\x1b[32m+Local commit preview fixture\x1b[0m' in commit, commit
+        os.write(master, b':w commit copy.patch\r')
+        until('Saved commit copy.patch')
+        saved_patch = (root / 'commit copy.patch').read_text()
+        assert '-Previous commit preview fixture\n+Local commit preview fixture\n' in saved_patch
+        assert '\x1b' not in saved_patch
+        os.write(master, b'q')
+        until('[commits 2]')
         os.write(master, b'r')
         until('Review source with AI.')
         os.write(master, b'Check local commit\r')
@@ -720,7 +751,7 @@ if path.name == 'view.md':
         until('Filter text:')
         os.write(master, b'Fix parser\r')
         until('/Fix parser')
-        os.write(master, b'\t')
+        os.write(master, b'L')
         until('[Reports 1 (all)]')
         os.write(master, b'f')
         until('[Reports 0 (critical)]')
@@ -839,12 +870,12 @@ if path.name == 'view.md':
         assert (finding / 'ADVISORY.md').is_file() and not (finding / 'WIP.txt').exists()
         os.write(master, b'\r')
         until('[Reports 1 (all)]')
-        os.write(master, b'\t')
+        os.write(master, b'\x1b[Z')
         disclosures = until('[disclosures ')
         assert '/released' in disclosures and '/Fix parser' not in disclosures
-        os.write(master, b'\x1b[Z')
+        os.write(master, b'\t')
         until('[Reports ')
-        os.write(master, b'\x1b[Z')
+        os.write(master, b'\x1b[Z\x1b[Z')
         mrs = until('[MRs ')
         assert '/Fix parser' in mrs
         os.write(master, b'\x1b[Z')

@@ -209,7 +209,8 @@ def manual_checks(binary, root):
         ui.expect('Filter text:')
         ui.send('nothing-matches-this\n')
         ui.expect('No matches.')
-        for next_view in ('commits', 'issues', 'PRs', 'advisories'):
+        view = 'advisories'
+        for key, next_view in [('H', 'commits'), ('\t', 'issues'), ('\t', 'PRs'), ('\t', 'advisories')]:
             ui.send('N')
             screen = ui.expect('Press Enter to return')
             assert 'Opening edit.md in editor' in screen, screen
@@ -217,9 +218,10 @@ def manual_checks(binary, root):
             assert 'summary:\n' in (root / 'editor-buffer').read_text()
             shutil.rmtree(saved_dir(screen.replace('\r', '')))
             ui.send('\n')
-            ui.expect('N manual draft')
-            ui.send('\t')
+            ui.expect(f'[{view} ')
+            ui.send(key)
             ui.expect('[' + next_view + ' ')
+            view = next_view
         ui.send('q')
         ui.finish()
     assert not (root / 'ai.calls').exists()

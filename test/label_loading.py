@@ -102,6 +102,7 @@ def checks(binary, root, provider, scenario):
     if scenario == 'late-pull':
         (root / 'late-pull').touch()
     title = 'PRs' if provider == 'github' else 'MRs'
+    records = 'advisories' if provider == 'github' else 'disclosures'
     state = 'open' if provider == 'github' else 'opened'
     env = {'GSADV_PROVIDER': provider, 'GSADV_LABEL': 'security'}
     with Terminal(binary, root, 'tui', size=(200, 30), extra_env=env) as ui:
@@ -109,7 +110,7 @@ def checks(binary, root, provider, scenario):
         assert {c['state'] for c in calls(root)} == {state}
         if provider == 'github':
             assert len(calls(root)) == 1
-        ui.send('\t\t\t')
+        ui.send('\x1b[Z')
         ui.expect('Labelled pull')
         set_label(ui, '')
         if scenario == 'late-pull':
@@ -147,7 +148,7 @@ def checks(binary, root, provider, scenario):
             ui.expect('Other label pull')
             # A full repaint cannot contain rows from the abandoned label.
             ui.send('\t')
-            ui.expect('[Reports ')
+            ui.expect(f'[{records} ')
             ui.send('\x1b[Z')
             screen = ui.expect('Other label pull')
             assert 'Unfiltered pull' not in screen and 'Labelled pull' not in screen
@@ -159,7 +160,7 @@ def checks(binary, root, provider, scenario):
             (root / 'hold-page').unlink()
             ui.expect('HTTP 503: fixture page unavailable')
             ui.send('\t')
-            ui.expect('[Reports ')
+            ui.expect(f'[{records} ')
             ui.send('\x1b[Z')
             ui.expect(f'[{title} 100 ({state})]')
             ui.expect('Unfiltered pull 1')
@@ -179,7 +180,7 @@ def checks(binary, root, provider, scenario):
             ui.send('\x12')
             wait_for_page(ui, root, 2, start=before)
             ui.send('\t')
-            ui.expect('[Reports ')
+            ui.expect(f'[{records} ')
             ui.send('\x1b[Z')
             ui.expect(f'[{title} 1 ({state})]')
             ui.expect('Unfiltered pull 200')
@@ -205,7 +206,7 @@ def checks(binary, root, provider, scenario):
     with Terminal(binary, root, 'tui', size=(200, 30), extra_env=dict(env, GSADV_LABEL='')) as ui:
         ui.expect(f'{title} {count} ({state})')
         wait_for_page(ui, root, 2, start=before)
-        ui.send('\t\t\t')
+        ui.send('\x1b[Z')
         ui.expect(f'[{title} {count} ({state})]')
         ui.send('G')
         ui.expect(f'Unfiltered pull {count}')

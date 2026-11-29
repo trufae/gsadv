@@ -159,7 +159,7 @@ def tui_checks(binary, root):
             ui.expect('a actions')
         assert (root / 'ai.calls').read_text() == before
 
-        ui.send('\t')
+        ui.send('H')
         ui.expect('[commits 2]')
         for commit in [COMMIT, UNLINKED]:
             ui.send('b')

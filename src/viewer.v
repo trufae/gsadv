@@ -8,6 +8,7 @@ enum ViewFormat {
 	markdown
 	advisory
 	plain
+	diff
 }
 
 enum DocumentAction {
@@ -67,6 +68,7 @@ fn view_text(text string, vf ViewFormat) ! {
 fn document_lines(text string, vf ViewFormat) []string {
 	mut content := text.replace('\r\n', '\n').replace('\x1b', r'\x1b')
 	if vf != .plain && term.can_show_color_on_stdout() && os.getenv('NO_COLOR') == '' {
+		if vf == .diff { return color_diff_lines(content.trim_right('\n').split('\n')) }
 		// The editable advisory format uses --- directly after its metadata.
 		if vf == .advisory && content.all_before('\n---\n').split_into_lines().any(it.starts_with('summary:')) {
 			content = content.replace_once('\n---\n', '\n\n---\n')
@@ -76,6 +78,25 @@ fn document_lines(text string, vf ViewFormat) []string {
 	return content.trim_right('\n').split('\n')
 }
 
+fn color_diff_lines(lines []string) []string {
+	mut styled := []string{cap: lines.len}
+	mut in_hunk := false
+	for line in lines {
+		if line.starts_with('diff --git ') { in_hunk = false }
+		if line.starts_with('@@ ') {
+			in_hunk = true
+			styled << term.format(line, '36', '0')
+		} else if in_hunk && line.starts_with('+') {
+			styled << term.format(line, '32', '0')
+		} else if in_hunk && line.starts_with('-') {
+			styled << term.format(line, '31', '0')
+		} else {
+			styled << line
+		}
+	}
+	return styled
+}
+
 struct DocumentRow {
 	line   int
 	offset int
@@ -83,7 +104,7 @@ struct DocumentRow {
 }
 
 // Wrap by terminal cells and track where each row starts in the unwrapped line.
-// The Markdown renderer emits SGR spans with a full reset after each span.
+// Rendered styles use SGR spans with a full reset after each span.
 fn wrap_document(lines []string, width int) []DocumentRow {
 	mut rows := []DocumentRow{cap: lines.len}
 	for number, line in lines {
@@ -175,6 +196,7 @@ fn (mut doc DocumentView) frame(w int, h int, split bool) []string {
 			if doc.can_save { hints << ':w <path> save' }
 			hints << 'q close'
 			if doc.can_save { hints << ':e edit' }
+			if split { hints << 'Tab/Shift-Tab switch tabs' }
 			term.dim(pos) + '  ' + key_hints(hints, width - pos.len - 2)
 		}
 	}

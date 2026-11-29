@@ -37,6 +37,7 @@ Use `J`/`K` or AvPág/RePág (Page Down/Page Up) to move down/up ten rows.
 Use `g`/`G` to jump to the first/last row in the current list. `Ctrl+R` reloads the lists.
 Switch to the next/previous tab with Tab/Shift-Tab, `l`/`h` or the right/left arrows.
 `H`/`L` jump to the first/last tab.
+The tabs are ordered Commits, Issues, PRs/MRs, Advisories/Disclosures, and Reports.
 
 Press `v` to open the full-screen viewer. It shows Markdown in terminal colors.
 Use Enter to scroll down one line. Use `j`/`k`, the arrows, the mouse wheel or Page Down/Page Up to scroll, and
@@ -50,7 +51,8 @@ original text in an external pager.
 
 Press Enter on an advisory, commit, issue, pull or merge request, or report to
 preview the selected item. The list stays above and the preview takes roughly
-the lower two thirds of the terminal. Press `n` or `p` to preview the next or
+the lower two thirds of the terminal. Tab and Shift-Tab switch tabs and preview
+the selected item there. Press `n` or `p` to preview the next or
 previous item in the list. Use Enter to scroll down one line, `j`/`k` or Up/Down to scroll by line, and `h`/`l`,
 Left/Right or Page Up/Page Down to scroll by page. Use `:e` to edit a copy,
 `:w <path>` to save it, or `q` to close the preview and return to the full list.
@@ -70,6 +72,8 @@ an empty value shows all commits.
 Local Git tags through the oldest displayed commit appear as separator lines, even
 when their tagged commits are filtered out. Selection and previews skip the separators.
 Commit previews and reviews show the diff against the first parent of a merge.
+The built-in commit viewer and split preview color added lines green and removed
+lines red.
 Press `r` to review a commit from the checkout, including commits you have yet to
 push. `gsadv review <commit>` works without a Git remote. `gsadv new <commit>` and
 `gsadv similar <commit>` also use the local patch when Git can resolve the ref.

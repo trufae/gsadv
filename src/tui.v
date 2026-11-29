@@ -102,6 +102,9 @@ fn list_frame(layout TuiLayout, headers []string, body []string, footers []strin
 	return lines
 }
 
+// List state is indexed by view. The display and navigation share this order.
+const tui_tab_order = [1, 2, 3, 0, 4]
+
 fn tui_tabs(tabs []string, view int, width int) string {
 	short := tabs.map(it.all_before(' '))
 	mut active := short.clone()
@@ -665,7 +668,7 @@ fn run(k string, api Repository, id string, input string) ! {
 				return
 			}
 			if !input.starts_with('https://') {
-				view_text(local_commit_text(input)!, .plain)!
+				view_text(local_commit_text(input)!, .diff)!
 				return
 			}
 			view_text(api.source_text(api.source(input)!, false)!, .markdown)!
@@ -1017,6 +1020,7 @@ fn tui(label_override ?string) {
 	mut grep := ''
 	mut screen := TuiScreen{}
 	mut preview := TuiPreview{}
+	mut split := false
 	raw()
 	loader.request(api, .reports, false)
 	loader.request(api, .commits, false)
@@ -1169,7 +1173,6 @@ fn tui(label_override ?string) {
 		filters := api.tui_states(view)
 		w, h := terminal_size()
 		width := line_width(w)
-		split := preview.ref != ''
 		list_h := if split { int_min(int_max(1, h / 3), h - 1) } else { h }
 		layout := if list_h == 0 { TuiLayout{} } else if split { tui_layout(list_h, 2, 0) } else { tui_layout(h, 3, 3) }
 		entries_by_view := [advs, cms, items, prs, reports]
@@ -1196,7 +1199,12 @@ fn tui(label_override ?string) {
 		sel[view] = if n == 0 { 0 } else { int_min(int_max(sel[view], 0), n - 1) }
 		active_entries := entries_by_view[view]
 		mut selected := if n > 0 { visible[view][sel[view]] } else { -1 }
-		if split && selected >= 0 && (active_entries[selected][0] or { '' }) != preview.ref {
+		if split && preview.ref == '' && selected >= 0 {
+			if loaded_preview := start_preview(api, view, active_entries[selected]) {
+				preview = loaded_preview
+			}
+		}
+		if split && preview.ref != '' && selected >= 0 && (active_entries[selected][0] or { '' }) != preview.ref {
 			// A refresh or a shared mark can move the item while its preview is open.
 			selected = -1
 			for i, index in visible[view] {
@@ -1263,7 +1271,8 @@ fn tui(label_override ?string) {
 				}
 			}
 		}
-		tab_line := tui_tabs(tabs, view, width)
+		tab := tui_tab_order.index(view)
+		tab_line := tui_tabs(tui_tab_order.map(tabs[it]), tab, width)
 		columns := if view == 0 {
 			advisory_columns(w)
 		} else if view == 4 {
@@ -1350,22 +1359,27 @@ fn tui(label_override ?string) {
 			if mark_note != '' { mark_note } else { key_hints(item_hints, width) },
 			key_hints(['? help', 'q quit', 'hjkl move', '/ text', ', settings', 'f/F state', 'g/G first/last', 'Ctrl+R reload'], width)])
 		if split {
-			preview.poll()
-			if h - frame.len > 2 { frame << term.inverse(' Preview ${preview.title} ') }
+			if preview.ref == '' {
+				message := if loaded[view] { 'No item to preview' } else { 'Waiting for items...' }
+				if preview.doc.text != message { preview.doc.set_text(message, .plain, false) }
+			} else {
+				preview.poll()
+				if h - frame.len > 2 { frame << term.inverse(' Preview ${preview.title} ') }
+			}
 			frame << preview.doc.frame(w, h - frame.len, true)
 		}
 		screen.draw(frame, w, h)
 		if split { preview.doc.cursor(w, h) }
 		mut k := ''
 		for {
-			if loader.results.len > 0 || sources.results.len > 0 || action_results.len > 0 || (split && preview.result.len > 0) { break }
+			if loader.results.len > 0 || sources.results.len > 0 || action_results.len > 0 || (preview.ref != '' && preview.result.len > 0) { break }
 			k = poll_key()
 			nw, nh := terminal_size()
 			if k != '' || nw != w || nh != h || time.since(marks_checked) >= time.second { break }
 		}
 		if k == '' { continue }
 		view_chosen = true
-		if split {
+		if split && (preview.doc.entering || k !in ['\t', '\x1b[Z']) {
 			if !preview.doc.entering && k in ['n', 'p'] {
 				step := if k == 'n' { 1 } else { -1 }
 				next := if selected < 0 { sel[view] } else { sel[view] + step }
@@ -1375,7 +1389,10 @@ fn tui(label_override ?string) {
 				}
 			} else {
 				match preview.doc.handle(k) {
-					.close { preview = TuiPreview{} }
+					.close {
+						preview = TuiPreview{}
+						split = false
+					}
 					.edit {
 						preview.doc.edit(saved)
 						screen.width = 0
@@ -1571,6 +1588,7 @@ fn tui(label_override ?string) {
 					status = 'no item selected to preview'
 					continue
 				}
+				split = true
 			}
 			'j', '\x1b[B' { sel[view]++ }
 			'k', '\x1b[A' { sel[view]-- }
@@ -1581,11 +1599,12 @@ fn tui(label_override ?string) {
 			'\t', '\x1b[Z', 'l', 'h', '\x1b[C', '\x1b[D', 'H', 'L' {
 				// Jump to a linked entry in the destination view when there is one.
 				step := if k in ['\t', 'l', '\x1b[C'] { 1 } else { tabs.len - 1 }
-				next := match k {
+				next_tab := match k {
 					'H' { 0 }
 					'L' { tabs.len - 1 }
-					else { (view + step) % tabs.len }
+					else { (tab + step) % tabs.len }
 				}
+				next := tui_tab_order[next_tab]
 				if next == 0 && ai in advisory_matches {
 					if ai !in visible[0] {
 						state_filters[0] = 0
@@ -1606,6 +1625,7 @@ fn tui(label_override ?string) {
 					}
 				}
 				view = next
+				if split { preview = TuiPreview{} }
 			}
 			'f', 'F' {
 				step := if k == 'f' { 1 } else { filters.len - 1 }

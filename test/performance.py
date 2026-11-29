@@ -97,7 +97,7 @@ def navigation(binary, root):
     with Terminal(binary, root, 'tui', size=(160, 30)) as ui:
         ui.expect('advisories 500 (all)')
         ui.expect('commits 2000')
-        ui.send('\t')
+        ui.send('H')
         ui.expect('[commits 2000]')
         before = (root / 'calls').read_text()
         durations = []
@@ -129,7 +129,7 @@ def background(binary, root):
     with Terminal(binary, root, 'tui', size=(160, 30), repo=None, extra_env={'GSADV_REPO': ''}) as ui:
         wait_for(ui, lambda: 'Loading...' in ui.buffer, timeout=1)
         print(f'First screen with blocked repository/GitHub/Git: {(time.monotonic()-start)*1000:.2f} ms')
-        ui.send('Hl')
+        ui.send('H')
         ui.expect('[commits 2000]')
         ui.send('j')
         selected(ui, 1)
@@ -154,7 +154,7 @@ def background(binary, root):
         selected(ui, 1)
         (root / 'fail-commits').unlink()
         # Status loading remains cancellable; returning must repaint the list.
-        ui.send('\x1b[Z')
+        ui.send('Lh')
         ui.expect('[advisories 500 (all)]')
         (root / 'hold-status').touch()
         ui.send('s')
@@ -204,7 +204,7 @@ def repository_failure(binary, root):
     (root / 'fail-repository').touch()
     with Terminal(binary, root, 'tui', size=(160, 30), repo=None, extra_env={'GSADV_REPO': ''}) as ui:
         ui.expect('Cannot find repository.')
-        ui.send('\t')
+        ui.send('H')
         ui.expect('[commits 2000]')
         ui.send('j')
         selected(ui, 1)
@@ -230,7 +230,7 @@ def reports_progress(binary, root):
             ui.expect('Reading report settings (0s)')
             ui.expect('Reading report settings (1s)')
             ui.expect('advisories 500 (all)')
-            ui.send('Hl')
+            ui.send('H')
             ui.expect('[commits 2000]')
             ui.send('j')
             selected(ui, 1)

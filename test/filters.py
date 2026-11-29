@@ -63,13 +63,14 @@ def checks(binary, root):
             ('three', 'published', 'Gamma'), ('four', 'closed', 'Delta')]
     (root / 'advisories').write_text(''.join(
         f'GHSA-{name}\t{state}\tCVE-2026-100{i}\thigh\t{title} parser\t{str(i) * 40}'
-        f'\thttps://github.com/owner/repo/issues/{i}\n'
+        f'\thttps://github.com/owner/repo/issues/{i},https://github.com/owner/repo/pull/{i}\n'
         for i, (name, state, title) in enumerate(rows, 1)))
     (root / 'commits').write_text(''.join(
         f'{str(i) * 40}\t2026-01-01\t{title} fix\t\0'
         for i, (_, _, title) in enumerate(rows, 1)))
     (root / 'issues').write_text(''.join(
         f'https://github.com/owner/repo/issues/{i}\t{i}\tissue\topen\t{title} report\n'
+        f'https://github.com/owner/repo/pull/{i}\t{i}\tPR\topen\t{title} patch\n'
         for i, (_, _, title) in enumerate(rows, 1)))
     with Terminal(binary, root, 'tui', {'GSADV_LABEL': 'security'}, size=(145, 24)) as ui:
         ui.expect('advisories 4 (all)')
@@ -107,7 +108,7 @@ def checks(binary, root):
 
         # Source selections must use the filtered row's underlying index.
         filter_text(ui, 'bEtA')
-        ui.send('\t')
+        ui.send('H')
         ui.expect('[commits 4]')
         selected_advisory(ui, 'GHSA-two')
         screen = filter_text(ui, 'gamma')
@@ -135,23 +136,23 @@ def checks(binary, root):
         selected_advisory(ui, 'GHSA-three')
 
         # Each tab retains its query; linking cannot select a hidden destination row.
-        ui.send('H')
+        ui.send('\t\t')
         ui.expect('/bEtA |')
         selected_advisory(ui, 'GHSA-two')
         ui.send('f')
         ui.expect('advisories 0 (triage)')
-        ui.send('\t')
+        ui.send('H')
         ui.expect('/ghsa-two |')
         ui.send('\t')
         ui.expect('/gamma |')
-        ui.send('H')
+        ui.send('\t\t')
         ui.expect('advisories 0 (triage)')
-        ui.send('\t')
+        ui.send('H')
         ui.expect('/ghsa-two |')
         ui.send('\t')
         ui.expect('/gamma |')
         filter_text(ui, 'beta')
-        ui.send('H')
+        ui.send('\t\t')
         ui.expect('advisories 1 (all)')
         selected_advisory(ui, 'GHSA-two')
         ui.send('q')
