@@ -52,9 +52,9 @@ original text in an external pager.
 Press Enter on an advisory, commit, issue, pull or merge request, or report to
 preview the selected item. The list stays above and the preview takes roughly
 the lower two thirds of the terminal. Tab and Shift-Tab switch tabs and preview
-the selected item there. Press `n` or `p` to preview the next or
-previous item in the list. Use Enter to scroll down one line, `j`/`k` or Up/Down to scroll by line, and `h`/`l`,
-Left/Right or Page Up/Page Down to scroll by page. Use `:e` to edit a copy,
+the selected item there. Use Down/Up or `j`/`k` to select the next or previous
+item. Enter or `n` scrolls the preview down one line and `p` scrolls up.
+Use `h`/`l`, Left/Right or Page Up/Page Down to scroll by page. Use `:e` to edit a copy,
 `:w <path>` to save it, or `q` to close the preview and return to the full list.
 
 The shared issue/PR/MR label filter is the `label` setting (press `,`); an empty

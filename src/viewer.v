@@ -191,8 +191,7 @@ fn (mut doc DocumentView) frame(w int, h int, split bool) []string {
 			doc.status
 		} else {
 			pos := '${doc.rows[doc.top].line + 1}/${doc.lines.len}'
-			mut hints := ['↑/↓/Enter scroll']
-			if split { hints << 'n/p next/prev' }
+			mut hints := if split { ['↑/↓/j/k select', 'Enter/n/p scroll'] } else { ['↑/↓/Enter scroll'] }
 			if doc.can_save { hints << ':w <path> save' }
 			hints << 'q close'
 			if doc.can_save { hints << ':e edit' }

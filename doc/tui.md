@@ -84,9 +84,9 @@ Keys:
 | `q` / `Ctrl+C` | quit from the main list |
 
 In the split preview, Tab and Shift-Tab switch tabs and preview the selected
-item there. Press `n` or `p` to move to the next or previous item in the
-current filtered list. Enter scrolls down one line in both the split preview and
-the full-screen viewer. Use `j`/`k` to scroll by line or `h`/`l` to scroll by page.
+item there. Down/Up or `j`/`k` select the next or previous item in the filtered
+list. Enter and `n` scroll the preview down one line and `p` scrolls up. Use
+`h`/`l` to scroll by page.
 Press `q` or Escape to return to the full list.
 
 Startup and `Ctrl+R` load advisories/disclosures, commits, issues, PRs/MRs and Git

@@ -168,7 +168,7 @@ fn tui_details(api Repository, id string, cve bool, detail string) {
 		}
 		w, h := terminal_size()
 		screen.draw(['Loading status for ${id}...', 'Esc/Ctrl+C/q: back'], w, h)
-		if poll_key() in ['\x1b', '\x03', 'q', '\n', '\r'] { return }
+		if poll_key(false) in ['\x1b', '\x03', 'q', '\n', '\r'] { return }
 	}
 }
 
@@ -214,7 +214,7 @@ fn tui_download_report(api Repository, entry []string) ![]string {
 		}
 		w, h := terminal_size()
 		screen.draw(['Downloading ${entry[3]}...', 'Esc/Ctrl+C/q: cancel'], w, h)
-		if poll_key() in ['\x1b', '\x03', 'q'] { return error('Report download cancelled') }
+		if poll_key(false) in ['\x1b', '\x03', 'q'] { return error('Report download cancelled') }
 	}
 	return error('Report download cancelled')
 }

@@ -231,7 +231,7 @@ fn input_line(prompt string, text string, width int) string {
 	return label + tail
 }
 
-const tui_help = 'tab/shift-tab, l/h or right/left: next/previous view (advisories/commits/issues/PRs or MRs/Reports)
+const tui_help = 'tab/shift-tab, l/h or right/left: next/previous view (commits/issues/PRs or MRs/advisories/Reports)
 H/L: first/last view
 j/k or mouse wheel: move; J/K or PgDn/PgUp (AvPág/RePág): move ten rows
 g/G jump to the first/last row
@@ -242,7 +242,7 @@ m: mark the selected item for everyone using gsadv on this repository (other ter
    The mark, who set it, when and its note appear below the list.
    Marks are manual triage decisions, separate from advisory and release state.
 Enter: preview the selected item below the list
-   n/p switch items. Enter or j/k scroll by line. h/l scroll by page. q closes the preview.
+   Up/Down or j/k select items. Enter or n/p scroll by line. h/l scroll by page. q closes the preview.
 v: full-screen view; e: edit advisory or report; r: AI review
 n: new advisory: a AI draft, m manual draft, i import the ADVISORY.md of the finding
    referenced by the commit message (ANT-...) or of the selected report;
@@ -721,7 +721,7 @@ fn act(k string, api Repository, id string) !string {
 // Poll one event against the painted size, including resizes during rendering.
 fn key(w int, h int) string {
 	for {
-		s := poll_key()
+		s := poll_key(false)
 		if s != '' { return s }
 		nw, nh := terminal_size()
 		if nw != w || nh != h { return '' }
@@ -730,7 +730,7 @@ fn key(w int, h int) string {
 }
 
 // A terminal read timeout also wakes the list to collect background results.
-fn poll_key() string {
+fn poll_key(split bool) string {
 	for {
 		mut s, _ := os.fd_read(0, 1)
 		if s == '\x1b' {
@@ -767,8 +767,8 @@ fn poll_key() string {
 			}
 			// Ignore clicks, releases and horizontal scrolling; strip Shift/Alt/Ctrl.
 			match button & ~28 {
-				64 { return 'k' }
-				65 { return 'j' }
+				64 { return if split { 'p' } else { 'k' } }
+				65 { return if split { 'n' } else { 'j' } }
 				else { continue }
 			}
 		}
@@ -1373,21 +1373,24 @@ fn tui(label_override ?string) {
 		mut k := ''
 		for {
 			if loader.results.len > 0 || sources.results.len > 0 || action_results.len > 0 || (preview.ref != '' && preview.result.len > 0) { break }
-			k = poll_key()
+			k = poll_key(split)
 			nw, nh := terminal_size()
 			if k != '' || nw != w || nh != h || time.since(marks_checked) >= time.second { break }
 		}
 		if k == '' { continue }
 		view_chosen = true
 		if split && (preview.doc.entering || k !in ['\t', '\x1b[Z']) {
-			if !preview.doc.entering && k in ['n', 'p'] {
-				step := if k == 'n' { 1 } else { -1 }
+			if !preview.doc.entering && k in ['j', 'k', '\x1b[A', '\x1b[B'] {
+				step := if k in ['j', '\x1b[B'] { 1 } else { -1 }
 				next := if selected < 0 { sel[view] } else { sel[view] + step }
 				if next >= 0 && next < n {
 					preview = start_preview(api, view, active_entries[visible[view][next]]) or { continue }
 					sel[view] = next
 				}
 			} else {
+				if !preview.doc.entering && k in ['n', 'p'] {
+					k = if k == 'n' { 'j' } else { 'k' }
+				}
 				match preview.doc.handle(k) {
 					.close {
 						preview = TuiPreview{}
