@@ -110,7 +110,8 @@ def checks(binary, root):
         (root / name).chmod(0o700)
     sizes = [(1, 1), (2, 2), (5, 1), (10, 3), (19, 5), (20, 6), (39, 8),
              (40, 5), (60, 4), (79, 10), (80, 6), (120, 24)]
-    with Terminal(binary, root, 'tui', size=(1, 1)) as ui:
+    with Terminal(binary, root, 'tui', size=(1, 1),
+                  extra_env={'XDG_STATE_HOME': str(root / 'state')}) as ui:
         screen = Screen((1, 1))
         ui.expect('0')
         frame(ui, screen)
@@ -158,6 +159,21 @@ def checks(binary, root):
         assert any('00 Vulnerability' in row for row in screen.rows), screen.rows
         ui.send('k')
         assert not ui.read(0.3)
+
+        ui.send('m')
+        ui.expect('f ✓ fixed')
+        ui.send('f')
+        ui.expect('Note (optional):')
+        ui.send('Patch merged\n')
+        ui.expect('Marked GHSA-test-00 fixed: Patch merged')
+        frame(ui, screen)
+        assert any(row.startswith('✓ ') and 'GHSA-test-00' in row for row in screen.rows), screen.rows
+        ui.send('m')
+        ui.expect('Current: fixed')
+        ui.send('u')
+        ui.expect('Removed the mark from GHSA-test-00')
+        frame(ui, screen)
+        assert any(row.startswith('  ') and 'GHSA-test-00' in row for row in screen.rows), screen.rows
 
         # Every tab remains bounded through narrow and short resizes.
         for _ in range(5):

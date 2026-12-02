@@ -238,7 +238,8 @@ g/G jump to the first/last row
 a: actions for the selected item; the panel lists only what applies to the current tab
 m: mark the selected item for everyone using gsadv on this repository (other terminals
    update within a second): * important, @ work in progress, ^ pin to the top,
-   - ignore (dim, sort last), ! invalid (with a reason); u in the panel removes it.
+   - ignore (dim, sort last), ! invalid (with a reason), ✓ fixed (advisories).
+   In the mark menu, f sets fixed and u removes the mark.
    The mark, who set it, when and its note appear below the list.
    Marks are manual triage decisions, separate from advisory and release state.
 Enter: preview the selected item below the list
@@ -1445,8 +1446,9 @@ fn tui(label_override ?string) {
 					'Advisory ${id}:\nv view\ne edit\ns status details\n' + if input == '' { 'r AI review\nb find similar bugs using it as a template\n' } else { '' } +
 						if api.provider == 'github' { 'C manage credits\n' } else { '' } + actions.map(it + '\n').join('') + '\n'
 				}
+				fixed_mark := if view == 0 { ', fixed' } else { '' }
 				k = tui_dialog('Actions for ${target}\n${hint}' + if mark_note == '' { '' } else { '\n${mark_note}' } + '\n\n' +
-					source_menu + advisory_menu + 'N write a draft manually\nm mark (important, wip, pin, ignore, invalid)\n\nChoose a key; Enter/Esc cancels.')
+					source_menu + advisory_menu + 'N write a draft manually\nm mark (important, wip, pin, ignore, invalid${fixed_mark})\n\nChoose a key; Enter/Esc cancels.')
 				if k == 'v' && id != '' {
 					show_input = ''
 				} else if k !in ['s', 'e', 'r', 'b', 'C', 'M', 'R', 'S', 'B', 'N', 'n', 'm'] && !actions.any(it.starts_with(k + ' ')) {
@@ -1468,17 +1470,20 @@ fn tui(label_override ?string) {
 				continue
 			}
 			screen.width = 0
-			choice := tui_dialog('Mark ${mark_name} for everyone using gsadv on ${api.repo}' +
-				if current.kind == '' { '' } else { '\nCurrent: ${current.describe()}' } +
-				'\n\ni * important\nw @ work in progress (note who and what)\np ^ pin to the top of the list\n' +
-				'x - ignore (dim, sort last)\n! ! invalid (requires a reason)\nu   remove the mark\n\nChoose a key; Enter/Esc cancels.')
-			kinds := {
+			mut kinds := {
 				'i': 'important'
 				'w': 'wip'
 				'p': 'pin'
 				'x': 'ignore'
 				'!': 'invalid'
 			}
+			if view == 0 { kinds['f'] = 'fixed' }
+			choice := tui_dialog('Mark ${mark_name} for everyone using gsadv on ${api.repo}' +
+				if current.kind == '' { '' } else { '\nCurrent: ${current.describe()}' } +
+				'\n\ni * important\nw @ work in progress (note who and what)\np ^ pin to the top of the list\n' +
+				'x - ignore (dim, sort last)\n! ! invalid (requires a reason)\n' +
+				if view == 0 { 'f ✓ fixed\n' } else { '' } +
+				'u   remove the mark\n\nChoose a key; Enter/Esc cancels.')
 			if choice == 'u' {
 				api.unmark_invalid(mark_target) or { status = 'error: ${err}'; continue }
 				status = 'Removed the mark from ${mark_name}'

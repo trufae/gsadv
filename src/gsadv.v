@@ -50,7 +50,7 @@ const help = 'Usage: gsadv [-r namespace/repo|url] [--provider github|gitlab] [-
   close <id>               close the advisory/disclosure
   reopen <id>              reopen a closed advisory/disclosure
   invalid <id|commit|url> [reason] show its local tag, or mark invalid with a reason
-  unmark <id|commit|url>  remove its local mark (invalid, important, wip, pin or ignore)
+  unmark <id|commit|url>  remove its local mark (invalid, important, wip, pin, ignore or fixed)
 GitLab disclosure IDs use GL-<issue number>; publish/draft/credits are GitHub-only.
 Environment:
   GSADV_PROVIDER  github or gitlab (default: detect from Git remote or source URL)

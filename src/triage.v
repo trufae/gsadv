@@ -7,7 +7,7 @@ import time
 
 // Local triage marks are independent of the advisory lifecycle. They live in the
 // shared state directory, so every gsadv process for the repository sees them.
-const mark_kinds = ['important', 'wip', 'pin', 'ignore', 'invalid']
+const mark_kinds = ['important', 'wip', 'pin', 'ignore', 'invalid', 'fixed']
 
 struct Mark {
 	target string
@@ -24,6 +24,7 @@ fn mark_symbol(kind string) string {
 		'wip' { '@' }
 		'pin' { '^' }
 		'ignore' { '-' }
+		'fixed' { '✓' }
 		else { '' }
 	}
 }

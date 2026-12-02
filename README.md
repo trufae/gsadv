@@ -164,6 +164,8 @@ saved), and the file overrides `git config gsadv.*`.
 
 Press `m` to mark the selected item: `*` important, `@` work in progress, `^` pin
 (listed first), `-` ignore (dimmed, listed last) or `!` invalid (requires a reason).
+In Advisories/Disclosures, press `m` then `f` to mark the selected advisory or
+disclosure fixed (`✓`).
 Each item has one mark, with an optional note and the user and time that set it,
 shown below the list when the item is selected. Marks are stored in the local state
 directory per repository and item, and every running `gsadv` for the repository
