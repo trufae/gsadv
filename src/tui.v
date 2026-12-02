@@ -103,7 +103,8 @@ fn list_frame(layout TuiLayout, headers []string, body []string, footers []strin
 }
 
 // List state is indexed by view. The display and navigation share this order.
-const tui_tab_order = [1, 2, 3, 0, 4]
+const tui_follow_ups = 5
+const tui_tab_order = [1, 2, 3, 0, 4, tui_follow_ups]
 
 fn tui_tabs(tabs []string, view int, width int) string {
 	short := tabs.map(it.all_before(' '))
@@ -231,14 +232,14 @@ fn input_line(prompt string, text string, width int) string {
 	return label + tail
 }
 
-const tui_help = 'tab/shift-tab, l/h or right/left: next/previous view (commits/issues/PRs or MRs/advisories/Reports)
+const tui_help = 'tab/shift-tab, l/h or right/left: next/previous view (commits/issues/PRs or MRs/advisories/Reports/Follow-ups)
 H/L: first/last view
 j/k or mouse wheel: move; J/K or PgDn/PgUp (AvPág/RePág): move ten rows
 g/G jump to the first/last row
 a: actions for the selected item; the panel lists only what applies to the current tab
 m: mark the selected item for everyone using gsadv on this repository (other terminals
    update within a second): * important, @ work in progress, ^ pin to the top,
-   - ignore (dim, sort last), ! invalid (with a reason), ✓ fixed (advisories).
+   - ignore (dim, sort last), ! invalid (with a reason), ✓ fixed (advisories and follow-ups).
    In the mark menu, f sets fixed and u removes the mark.
    The mark, who set it, when and its note appear below the list.
    Marks are manual triage decisions, separate from advisory and release state.
@@ -261,7 +262,7 @@ Issues and PRs/MRs start with open items. Each tab remembers its state filter.
 /: filter the current list by text (Enter applies; empty clears; Esc cancels)
 Ctrl+R reloads. A cycles the AI agent.
 ,: project settings saved in .gsadv.ini: issues/PRs/MRs label (empty shows all labels),
-   commits git log -E --grep regex (empty shows all), Reports antfind and attic directories
+   commits git log -E --grep regex (empty shows all), antfind and attic directories
 Reports: REPORT.md files under antfind, skipping attic; Enter previews, e edits, f/F severity,
    a then f confirms with a reproducer, then fixes and commits locally (OSS-SCAN - <id>).
    a then F reviews and applies the suggested patch without building or running it, then drafts
@@ -272,6 +273,9 @@ Reports: REPORT.md files under antfind, skipping attic; Enter previews, e edits,
    STATE: 🤖 agent running, 🛑 stopped, 👍 confirmed, 📝 advisory draft, ❌ invalid or false positive,
    🔧 already fixed, ❓ inconclusive, ✅ finished without a verdict.
    b saves similar bugs to SIMILAR.md (s views it). t moves the report to the attic.
+Follow-ups: items under Left unfixed in RESULT.md files. Enter previews the item,
+   o opens RESULT.md, a then f asks AI for a local fix, and m then f marks it fixed.
+   Use f/F in the list to filter open or fixed items.
 ?: this help; q or Ctrl+C: quit
 
 Severity: 🔴 critical, 🟠 high, 🟡 medium, 🟢 low, ⚪ unknown.
@@ -992,6 +996,7 @@ fn tui(label_override ?string) {
 	mut items := [][]string{}
 	mut prs := [][]string{}
 	mut reports := [][]string{}
+	mut follow_ups := [][]string{}
 	mut reports_dir := ''
 	mut report_dirs := 0
 	mut report_revision := 0
@@ -1001,35 +1006,40 @@ fn tui(label_override ?string) {
 	mut source_revisions := [-1, -1]
 	action_results := chan TuiActionResult{cap: 1}
 	mut pending_action := ''
-	mut loaded := [false, false, false, false, false]
-	mut lists := []TuiList{len: 5}
-	mut changed := [true, true, true, true, true]
+	mut loaded := []bool{len: tui_tab_order.len}
+	mut lists := []TuiList{len: tui_tab_order.len}
+	mut changed := []bool{len: tui_tab_order.len, init: true}
 	mut links := AdvisoryLinks{}
 	mut view := 4 // 0 advisories, 1 git, 2 issues, 3 PRs/MRs, 4 reports
 	mut view_chosen := false
-	mut sel := [0, 0, 0, 0, 0]
-	mut top := [0, 0, 0, 0, 0]
+	mut sel := []int{len: tui_tab_order.len}
+	mut top := []int{len: tui_tab_order.len}
 	mut status := ''
 	mut marks := map[string]Mark{}
 	mut marks_stamp := ''
 	mut marks_checked := time.now()
 	mut states_checked := time.now()
-	mut state_filters := [0, 0, 0, 0, 0]
-	mut queries := ['', '', '', '', '']
+	mut state_filters := []int{len: tui_tab_order.len}
+	mut queries := []string{len: tui_tab_order.len}
 	mut grep := ''
 	mut screen := TuiScreen{}
 	mut preview := TuiPreview{}
 	mut split := false
 	raw()
 	loader.request(api, .reports, false)
+	loader.request(api, .follow_ups, false)
 	loader.request(api, .commits, false)
 	loader.request(api, .git_status, false)
 	loader.request(api, .repository, false)
 	if !label_known { loader.request(api, .issue_label, false) }
 	for {
 		mut reports_reordered := false
+		mut follow_ups_changed := false
 		previous_report := if index := lists[4].visible[sel[4]] {
 			if entry := reports[index] { entry[0] } else { '' }
+		} else { '' }
+		previous_follow_up := if index := lists[tui_follow_ups].visible[sel[tui_follow_ups]] {
+			if entry := follow_ups[index] { entry[0] } else { '' }
 		} else { '' }
 		mut completed := TuiActionResult{}
 		if action_results.try_pop(mut completed) == .success {
@@ -1048,7 +1058,7 @@ fn tui(label_override ?string) {
 						}
 					}
 				}
-				changed = [true, true, true, true, true]
+				changed = []bool{len: tui_tab_order.len, init: true}
 				if status.starts_with('CVE request accepted;') {
 					status = 'CVE request accepted. Assignment is asynchronous. Ctrl+R reload, s status'
 				}
@@ -1071,14 +1081,14 @@ fn tui(label_override ?string) {
 						if label_known { sources.request(api, label, state_filters, false) }
 						marks = api.marks() or { status = 'local marks: ${err}'; map[string]Mark{} }
 						marks_stamp = api.marks_stamp()
-						changed = [true, true, true, true, true]
+						changed = []bool{len: tui_tab_order.len, init: true}
 					}
 				}
 				.advisories {
 					if result.error == '' && result.rows != advs {
 						advs = result.rows
 						links = advisory_links(advs)
-						changed = [true, true, true, true, true]
+						changed = []bool{len: tui_tab_order.len, init: true}
 					} else if result.error != '' && !loaded[0] {
 						advs = [['error:', result.error]]
 						changed[0] = true
@@ -1115,6 +1125,12 @@ fn tui(label_override ?string) {
 					report_dirs = 0
 					report_revision++
 					states_checked = time.now()
+				}
+				.follow_ups {
+					if result.rows != follow_ups {
+						follow_ups, changed[tui_follow_ups], follow_ups_changed = result.rows, true, true
+					}
+					loaded[tui_follow_ups] = true
 				}
 				.report_states {
 					if result.report_revision == report_revision {
@@ -1160,7 +1176,7 @@ fn tui(label_override ?string) {
 				if stamp != marks_stamp {
 					marks_stamp = stamp
 					marks = api.marks() or { status = 'local marks: ${err}'; marks.clone() }
-					changed = [true, true, true, true, true]
+					changed = []bool{len: tui_tab_order.len, init: true}
 				}
 			}
 		}
@@ -1174,7 +1190,7 @@ fn tui(label_override ?string) {
 		width := line_width(w)
 		list_h := if split { int_min(int_max(1, h / 3), h - 1) } else { h }
 		layout := if list_h == 0 { TuiLayout{} } else if split { tui_layout(list_h, 2, 0) } else { tui_layout(h, 3, 3) }
-		entries_by_view := [advs, cms, items, prs, reports]
+		entries_by_view := [advs, cms, items, prs, reports, follow_ups]
 		for v, entries in entries_by_view {
 			if changed[v] {
 				lists[v].rebuild(entries, advs, links, v)
@@ -1188,6 +1204,14 @@ fn tui(label_override ?string) {
 			for i, index in visible[4] {
 				if reports[index][0] == previous_report {
 					sel[4] = i
+					break
+				}
+			}
+		}
+		if follow_ups_changed && previous_follow_up != '' {
+			for i, index in visible[tui_follow_ups] {
+				if follow_ups[index][0] == previous_follow_up {
+					sel[tui_follow_ups] = i
 					break
 				}
 			}
@@ -1224,9 +1248,11 @@ fn tui(label_override ?string) {
 		id := if ai >= 0 && ai < advs.len && advs[ai].len >= 5 { advs[ai][0] } else { '' }
 		target := if input != '' { input } else { id }
 		report := if view == 4 && selected >= 0 && reports[selected].len >= 9 { reports[selected] } else { []string{} }
-		mut mark_target := if report.len > 0 { 'report:' + report[3] } else { target }
-		mut mark_name := if report.len > 0 { report[3] } else { target }
-		mut current := if view == 4 { marks[mark_key(report, 4)] or { Mark{} } } else { marks[invalid_key(target)] or { Mark{} } }
+		follow_up := if view == tui_follow_ups && selected >= 0 { follow_ups[selected] } else { []string{} }
+		follow_up_name := if follow_up.len > 0 { follow_up_title(follow_up) } else { '' }
+		mut mark_target := if report.len > 0 { 'report:' + report[3] } else if follow_up.len > 0 { follow_up[0] } else { target }
+		mut mark_name := if report.len > 0 { report[3] } else if follow_up_name != '' { follow_up_name } else { target }
+		mut current := if view == 4 { marks[mark_key(report, 4)] or { Mark{} } } else { marks[invalid_key(mark_target)] or { Mark{} } }
 		mut reason := if current.kind == 'invalid' { current.reason } else { '' }
 		actions := if id != '' {
 			api.actions(advs[ai])
@@ -1237,10 +1263,11 @@ fn tui(label_override ?string) {
 		prs_title := if api.provider == 'gitlab' { 'MRs' } else { 'PRs' }
 		mut tabs := ['${records_title} ${visible[0].len} (${lists[0].state})', 'commits ${visible[1].len}',
 			'issues ${visible[2].len} (${lists[2].state})', '${prs_title} ${visible[3].len} (${lists[3].state})',
-			'Reports ${visible[4].len} (${lists[4].state})']
+			'Reports ${visible[4].len} (${lists[4].state})',
+			'Follow-ups ${visible[tui_follow_ups].len} (${lists[tui_follow_ups].state})']
 		repo_pending := loader.running(.repository)
 		for v in 0 .. tabs.len {
-			if !loaded[v] { tabs[v] += if v !in [1, 4] && api.repo == '' && !repo_pending { ' unavailable' } else { ' loading...' } }
+			if !loaded[v] { tabs[v] += if v !in [1, 4, tui_follow_ups] && api.repo == '' && !repo_pending { ' unavailable' } else { ' loading...' } }
 		}
 		repo_name := if api.repo != '' { '${api.provider}:${api.host}/${api.repo}' } else if repo_pending {
 			'Detecting Git repository (${loader.seconds(.repository)}s)'
@@ -1253,9 +1280,11 @@ fn tui(label_override ?string) {
 		if view == 4 && loader.running(.reports) {
 			loading = if reports_dir == '' { 'Reading report settings' } else { 'Scanning local reports | ${report_dirs} folders checked' }
 			loading += ' (${loader.seconds(.reports)}s)'
+		} else if view == tui_follow_ups && loader.running(.follow_ups) {
+			loading = 'Scanning RESULT.md files (${loader.seconds(.follow_ups)}s)'
 		} else if view == 1 && loader.running(.commits) {
 			loading = 'Reading Git history (${loader.seconds(.commits)}s)'
-		} else if view !in [1, 4] && repo_pending {
+		} else if view !in [1, 4, tui_follow_ups] && repo_pending {
 			loading = repo_name
 		} else if view == 0 && loader.running(.advisories) {
 			loading = 'Fetching ${records_title} and release status (${loader.seconds(.advisories)}s)'
@@ -1276,6 +1305,8 @@ fn tui(label_override ?string) {
 			advisory_columns(w)
 		} else if view == 4 {
 			report_columns(w)
+		} else if view == tui_follow_ups {
+			if w < 60 { 'ITEM' } else { '${"SOURCE FINDING":-20} ITEM' }
 		} else if w < 40 {
 			if view == 1 { 'SUBJECT' } else { 'NUMBER TITLE' }
 		} else if w < 80 {
@@ -1294,7 +1325,7 @@ fn tui(label_override ?string) {
 			}
 		}
 		if n == 0 {
-			body << term.dim(if !loaded[view] && view !in [1, 4] && api.repo == '' && !repo_pending {
+			body << term.dim(if !loaded[view] && view !in [1, 4, tui_follow_ups] && api.repo == '' && !repo_pending {
 				'Cannot find repository. Use -r owner/repo or GSADV_REPO. Ctrl+R retries.'
 			} else if loading != '' {
 				'Loading... ${loading}'
@@ -1304,6 +1335,8 @@ fn tui(label_override ?string) {
 				'No matches. Press / to change or clear the text filter.'
 			} else if view == 4 {
 				'No REPORT.md files under ${reports_dir}. Press , to change antfind/attic or Ctrl+R to reload.'
+			} else if view == tui_follow_ups {
+				'No follow-up items in this filter. Press f/F to change it or Ctrl+R to reload RESULT.md files.'
 			} else if view == 0 {
 				'No entries. Press f/F to change the filter or Ctrl+R to reload.'
 			} else if view == 1 && grep != '' {
@@ -1325,6 +1358,10 @@ fn tui(label_override ?string) {
 			loading
 		} else if report.len > 0 {
 			report_hint(report)
+		} else if follow_up.len > 0 {
+			'${follow_up_name} | ${follow_up[1]}'
+		} else if view == tui_follow_ups {
+			'Check antfind and attic in settings (,)'
 		} else if id != '' {
 			cve := match advs[ai][2] {
 				'requested*' { 'CVE request recorded locally. Ctrl+R reload, s status' }
@@ -1349,6 +1386,8 @@ fn tui(label_override ?string) {
 		if !split && layout.head == 1 { headers[0] = headers[1] }
 		item_hints := if view == 4 {
 			['a actions', 'm mark', 'Enter preview', 'v view', 'e edit', 'o result', 'd advisory', 'b similar', 's similar.md', 't attic']
+		} else if view == tui_follow_ups {
+			['a actions', 'm mark', 'Enter preview', 'v view', 'o result']
 		} else if view == 2 {
 			['a actions', 'Enter preview', 'M comment', 'S implement', 'R investigate', 'B related issues', 'm mark', 'n new']
 		} else {
@@ -1407,9 +1446,20 @@ fn tui(label_override ?string) {
 		mut show_input := input
 		status = ''
 		mut fix_command := ''
+		mut follow_up_fix := false
 		if k == 'a' {
 			screen.width = 0
-			if view == 4 {
+			if view == tui_follow_ups {
+				if follow_up.len == 0 {
+					status = 'no follow-up selected'
+					continue
+				}
+				k = tui_dialog('Actions for ${follow_up_name}\n${follow_up_row(follow_up, 0)}\n\n' +
+					'v view this item\no view its RESULT.md\nf fix locally with AI (leaves edits for review)\n' +
+					'm mark (including fixed)\n\nChoose a key; Enter/Esc cancels.')
+				if k !in ['v', 'o', 'f', 'm'] { continue }
+				follow_up_fix = k == 'f'
+			} else if view == 4 {
 				if report.len == 0 {
 					status = 'no report selected'
 					continue
@@ -1477,12 +1527,12 @@ fn tui(label_override ?string) {
 				'x': 'ignore'
 				'!': 'invalid'
 			}
-			if view == 0 { kinds['f'] = 'fixed' }
+			if view in [0, tui_follow_ups] { kinds['f'] = 'fixed' }
 			choice := tui_dialog('Mark ${mark_name} for everyone using gsadv on ${api.repo}' +
 				if current.kind == '' { '' } else { '\nCurrent: ${current.describe()}' } +
 				'\n\ni * important\nw @ work in progress (note who and what)\np ^ pin to the top of the list\n' +
 				'x - ignore (dim, sort last)\n! ! invalid (requires a reason)\n' +
-				if view == 0 { 'f ✓ fixed\n' } else { '' } +
+				if 'f' in kinds { 'f ✓ fixed\n' } else { '' } +
 				'u   remove the mark\n\nChoose a key; Enter/Esc cancels.')
 			if choice == 'u' {
 				api.unmark_invalid(mark_target) or { status = 'error: ${err}'; continue }
@@ -1502,10 +1552,31 @@ fn tui(label_override ?string) {
 			}
 			marks = api.marks() or { status = 'error: ${err}'; continue }
 			marks_stamp = api.marks_stamp()
-			changed = [true, true, true, true, true]
+			changed = []bool{len: tui_tab_order.len, init: true}
 			continue
 		}
-		if pending_action != '' && (fix_command != '' || k in ['q', '\x03', 'c', 'd', 'p', 'x', 't', 'e', 'r', 'n', 'N', 'C', 'M', 'R', 'S', 'B', 'b', 'v']) {
+		if pending_action != '' && (fix_command != '' || follow_up_fix || k in ['q', '\x03', 'c', 'd', 'p', 'x', 't', 'e', 'r', 'n', 'N', 'C', 'M', 'R', 'S', 'B', 'b', 'v']) {
+			continue
+		}
+		if view == tui_follow_ups && (follow_up_fix || k in ['v', 'o']) {
+			if follow_up.len == 0 {
+				status = 'no follow-up selected'
+				continue
+			}
+			screen.width = 0
+			cooked()
+			if follow_up_fix {
+				println('Fix ${follow_up_name} with AI. Review the resulting edits in the working tree.')
+				if ctx := action_input('Extra context (optional; Enter starts, Esc cancels): ') {
+					workflow_pause(api, true, 'follow-up', follow_up[1], follow_up_digest(follow_up[3]), ctx) or { status = err.msg() }
+					loader.request(api, .git_status, true)
+					loader.request(api, .follow_ups, true)
+				}
+			} else {
+				shown := if k == 'o' { os.read_file(follow_up[1]) or { 'error: ${err}' } } else { follow_up_text(follow_up) }
+				view_text(shown, .markdown) or { status = 'error: ${err}' }
+			}
+			raw()
 			continue
 		}
 		if view == 4 && (fix_command != '' || k in ['v', 'e', 'o', 'w', 'd', 'b', 's', 't']) {
@@ -1523,6 +1594,7 @@ fn tui(label_override ?string) {
 					}
 					status = 'Moved ${report[3]} to ${dest}'
 					loader.request(api, .reports, true)
+					loader.request(api, .follow_ups, true)
 				}
 				continue
 			}
@@ -1560,6 +1632,7 @@ fn tui(label_override ?string) {
 					workflow_pause(api, true, fix_command, path, ctx) or { status = err.msg() }
 				}
 				loader.request(api, .git_status, true)
+				loader.request(api, .follow_ups, true)
 			} else if k == 'b' {
 				similar_tui(api, path) or { status = err.msg() }
 			} else {
@@ -1676,10 +1749,13 @@ fn tui(label_override ?string) {
 				}
 				if 'antfind' in updated || 'attic' in updated {
 					reports, loaded[4], changed[4] = [][]string{}, false, true
+					follow_ups, loaded[tui_follow_ups], changed[tui_follow_ups] = [][]string{}, false, true
 					reports_dir, report_dirs = '', 0
 					report_revision++
 					sel[4], top[4] = 0, 0
+					sel[tui_follow_ups], top[tui_follow_ups] = 0, 0
 					loader.request(api, .reports, true)
+					loader.request(api, .follow_ups, true)
 				}
 			}
 			'A' {
@@ -1690,10 +1766,11 @@ fn tui(label_override ?string) {
 			}
 			'\x12' {
 				loader.request(api, .reports, false)
+				loader.request(api, .follow_ups, true)
 				if api.repo != '' {
 					marks = api.marks() or { status = 'local marks: ${err}'; marks.clone() }
 					marks_stamp = api.marks_stamp()
-					changed = [true, true, true, true, true]
+					changed = []bool{len: tui_tab_order.len, init: true}
 				}
 				loader.request(api, .commits, false)
 				loader.request(api, .git_status, false)
@@ -1724,9 +1801,10 @@ fn tui(label_override ?string) {
 				}
 				marks = api.marks() or { status = 'error: ${err}'; continue }
 				marks_stamp = api.marks_stamp()
-				changed = [true, true, true, true, true]
+				changed = []bool{len: tui_tab_order.len, init: true}
 			}
 			'v', 'e', 'r', 'b', 'n', 'N', 's', 'C', 'M', 'R', 'S', 'B', '?' {
+				if view == tui_follow_ups && k != '?' { continue }
 				if api.repo == '' && k != '?' && !(view == 1 && k in ['v', 'r']) {
 					status = 'Repository unavailable. Wait for loading or press Ctrl+R to retry.'
 					continue

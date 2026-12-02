@@ -27,10 +27,16 @@ fn cmd_issue_workflow(api Repository, cmd string, input string, ctx string) ! {
 	resume_edit(start_edit(api, s.url, cmd, evidence, prompt)!, true)!
 }
 
-fn resume_issue_fix(dir string, session EditSession, run_ai bool, resume string) ! {
+fn resume_implementation(dir string, session EditSession, run_ai bool, resume string) ! {
 	if run_ai {
-		api := repository_location(session.repo, session.provider, session.host)!
-		verify_issue_checkout(api)!
+		if session.kind == 'follow-up' {
+			if (git_checkout_root() or { '' }) != session.id {
+				return error('run follow-up in the original checkout at ${session.id}')
+			}
+		} else {
+			api := repository_location(session.repo, session.provider, session.host)!
+			verify_issue_checkout(api)!
+		}
 		ask_ai(dir, false, true, '', '', resume) or { return ai_error(dir, err.msg()) }
 	}
 	path := os.join_path(dir, 'reply.txt')

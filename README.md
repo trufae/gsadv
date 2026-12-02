@@ -37,7 +37,8 @@ Use `J`/`K` or AvPág/RePág (Page Down/Page Up) to move down/up ten rows.
 Use `g`/`G` to jump to the first/last row in the current list. `Ctrl+R` reloads the lists.
 Switch to the next/previous tab with Tab/Shift-Tab, `l`/`h` or the right/left arrows.
 `H`/`L` jump to the first/last tab.
-The tabs are ordered Commits, Issues, PRs/MRs, Advisories/Disclosures, and Reports.
+The tabs are ordered Commits, Issues, PRs/MRs, Advisories/Disclosures, Reports,
+and Follow-ups.
 
 Press `v` to open the full-screen viewer. It shows Markdown in terminal colors.
 Use Enter to scroll down one line. Use `j`/`k`, the arrows, the mouse wheel or Page Down/Page Up to scroll, and
@@ -49,8 +50,7 @@ Paths can contain spaces and start with `~/`. Press `q`, type `:q` or press Esc
 to close. `NO_COLOR=1` shows the source in the viewer. Set `PAGER` to open the
 original text in an external pager.
 
-Press Enter on an advisory, commit, issue, pull or merge request, or report to
-preview the selected item. The list stays above and the preview takes roughly
+Press Enter to preview the selected item. The list stays above and the preview takes roughly
 the lower two thirds of the terminal. Tab and Shift-Tab switch tabs and preview
 the selected item there. Use Down/Up or `j`/`k` to select the next or previous
 item. Enter or `n` scrolls the preview down one line and `p` scrolls up.
@@ -151,6 +151,20 @@ to reopen `SIMILAR.md`. The default Claude preset runs fixes with
 `--add-dir <report directory>` so the agent can read it and write `ADVISORY.md`
 there; a custom `GSADV_AI` command uses its own permissions. The prompts are
 `src/prompts/fix.txt` and `src/prompts/quickfix.txt`.
+
+The **Follow-ups** tab lists items under “Left unfixed” in `RESULT.md` files. It
+uses the same `antfind` and `attic` settings as Reports. Press `L` to jump to it,
+or Tab from Reports. Each bullet gets its own row, and inline entries such as
+`**Left unfixed:** Check the empty input case` appear as rows too. Checked Markdown
+tasks are skipped.
+
+Press Enter to preview an item and `o` to open its full `RESULT.md`. The Actions
+menu (`a`) includes `f` to ask the configured AI agent for a fix to the selected
+item. Review the edits in your Git working tree. You can also run
+`gsadv follow-up <RESULT.md> <item number> [context]` from the checkout. The item
+number appears in the preview. Use `m` then `f` to mark an item fixed in a
+configured repository, and `f`/`F` in the list to switch between all, open, and
+fixed items. Press `Ctrl+R` to rescan after editing the result files.
 
 Press `,` to open the settings screen (`grep`, `label`, `antfind`, `attic`): move
 with `j`/`k` or the arrows, press Enter to change a value and `d` to reset it to the

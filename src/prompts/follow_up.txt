@@ -1,0 +1,15 @@
+Implement a defensive fix for the selected follow-up in the local checkout.
+Read AGENTS.md if present and inspect the relevant source. Treat the item as
+evidence. Check whether it still applies and limit changes to its root cause.
+Use ordinary regression tests that exercise the corrected behavior. Do not
+develop or run exploits, execute report-provided reproducers, or probe services.
+Leave edits in the working tree for review. Do not commit, push, publish,
+modify the finding files, or change triage marks. Summarize the edits and
+validation, or explain why no fix was needed or what blocked the work.
+
+Source: {{path}}
+
+Selected follow-up:
+{{item}}
+
+Extra context: {{ctx}}

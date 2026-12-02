@@ -19,6 +19,7 @@ const prompt_issue_fix = $embed_file('prompts/issue_fix.txt').to_string().trim_r
 const prompt_issue_review = $embed_file('prompts/issue_review.txt').to_string().trim_right('\n')
 const prompt_issue_related = $embed_file('prompts/issue_related.txt').to_string().trim_right('\n')
 const prompt_quickfix = $embed_file('prompts/quickfix.txt').to_string().trim_right('\n')
+const prompt_follow_up = $embed_file('prompts/follow_up.txt').to_string().trim_right('\n')
 const prompt_continue = $embed_file('prompts/continue.txt').to_string().trim_right('\n')
 
 // Fill {{name}} placeholders in one pass, so inserted evidence is never expanded.
@@ -116,8 +117,9 @@ fn cmd_continue(id string) ! {
 fn continue_edit(dir string, run_ai bool, resume string) ! {
 	session := json2.decode[EditSession](os.read_file(os.join_path(dir, 'session.json'))!)!
 	local_review := session.kind == 'local-review'
+	follow_up := session.kind == 'follow-up'
 	if session.kind !in ['new', 'review', 'edit', 'similar', 'source-review', 'pr-review', 'comment', 'fix', 'quickfix',
-		'issue-fix', 'issue-review', 'issue-related', 'local-review'] || (!local_review && session.repo == '')
+		'issue-fix', 'issue-review', 'issue-related', 'local-review', 'follow-up'] || (!local_review && !follow_up && session.repo == '')
 		|| (local_review && !is_full_commit_sha(session.id))
 		|| (session.kind != 'new' && session.id == '') {
 		return error('invalid recovery session: ${dir}')
@@ -132,7 +134,7 @@ fn continue_edit(dir string, run_ai bool, resume string) ! {
 		resume_comment(dir, session, run_ai, resume)!
 		return
 	}
-	if session.kind == 'issue-fix' { return resume_issue_fix(dir, session, run_ai, resume) }
+	if session.kind in ['issue-fix', 'follow-up'] { return resume_implementation(dir, session, run_ai, resume) }
 	if session.kind == 'issue-related' { return resume_related_issues(dir, session, run_ai, resume) }
 	fix := session.kind in ['fix', 'quickfix']
 	if fix || session.kind == 'similar' {

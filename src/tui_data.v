@@ -10,6 +10,7 @@ enum TuiLoadKind {
 	commits
 	git_status
 	reports
+	follow_ups
 	issue_label
 	report_states
 }
@@ -56,6 +57,7 @@ fn tui_load(api Repository, kind TuiLoadKind, results chan TuiLoad) {
 			progress(0, [])
 			rows = find_reports(dir, attic, progress)
 		}
+		.follow_ups { rows = find_follow_ups(reports_base(), project_setting('attic')) }
 		.issue_label { text = project_setting('label') }
 		.report_states { return }
 	}
@@ -190,13 +192,22 @@ fn start_preview(api Repository, view int, entry []string) ?TuiPreview {
 	min_fields := match view {
 		0 { 5 }
 		4 { 9 }
+		tui_follow_ups { 5 }
 		else { 3 }
 	}
 	if entry.len < min_fields || entry[0] == '' { return none }
 	ref := entry[0]
-	title := if view == 4 { entry[3] } else { ref }
+	title := match view {
+		4 { entry[3] }
+		tui_follow_ups { follow_up_title(entry) }
+		else { ref }
+	}
 	result := chan TuiPreviewResult{cap: 1}
 	mut preview := TuiPreview{ref: ref, title: title, result: result}
+	if view == tui_follow_ups {
+		preview.doc.set_text(follow_up_text(entry), .markdown, true)
+		return preview
+	}
 	preview.doc.set_text(if view == 4 && report_offloaded(entry) { 'Downloading report...' } else { 'Loading preview...' }, .plain, false)
 	spawn load_preview(api, view, ref, result)
 	return preview
@@ -255,6 +266,7 @@ fn (api Repository) tui_states(view int) []string {
 	if view == 0 { return api.states() }
 	if view == 1 { return ['all'] }
 	if view == 4 { return report_states }
+	if view == tui_follow_ups { return ['all', 'open', 'fixed'] }
 	if api.provider == 'github' { return ['open', 'closed', 'all'] }
 	return if view == 3 { ['opened', 'closed', 'merged', 'all'] } else { ['opened', 'closed', 'all'] }
 }
@@ -285,7 +297,11 @@ mut:
 }
 
 fn (mut list TuiList) rebuild(entries [][]string, advs [][]string, links AdvisoryLinks, view int) {
-	list.state_column = if view in [2, 3] { 3 } else { 1 }
+	list.state_column = match view {
+		2, 3 { 3 }
+		tui_follow_ups { -1 }
+		else { 1 }
+	}
 	list.links = []int{len: entries.len, init: -1}
 	list.search = []string{len: entries.len}
 	list.marks = []Mark{len: entries.len}
@@ -293,7 +309,7 @@ fn (mut list TuiList) rebuild(entries [][]string, advs [][]string, links Advisor
 		linked := match view {
 			0 { i }
 			1 { links.find(entry[0] or { '' }, entry[4] or { '' }) }
-			4 { -1 }
+			4, tui_follow_ups { -1 }
 			else { links.find(entry[0] or { '' }) }
 		}
 		list.links[i] = linked
@@ -327,7 +343,12 @@ fn (mut list TuiList) filter(entries [][]string, query string, state string) {
 	for i, text in list.search {
 		if needle == '' || text.contains(needle) {
 			list.matches << i
-			if state == 'all' || (entries[i].len > list.state_column && entries[i][list.state_column] == state) {
+			item_state := if list.state_column == -1 {
+				if list.marks[i].kind == 'fixed' { 'fixed' } else { 'open' }
+			} else {
+				entries[i][list.state_column] or { '' }
+			}
+			if state == 'all' || item_state == state {
 				// Pinned items lead the list and ignored items trail it.
 				match list.marks[i].kind {
 					'pin' { pinned << i }
@@ -372,6 +393,7 @@ fn (mut list TuiList) line(index int, entries [][]string, advs [][]string, view 
 			0 { row(entries[index], width) }
 			1 { commit_row(entries[index], a, width) }
 			4 { report_row(entries[index], width, kind == 'invalid') }
+			tui_follow_ups { follow_up_row(entries[index], width) }
 			else { issue_row(entries[index], a, width) }
 		}
 		normal := marked_row(if kind == 'ignore' { term.dim(term.strip_ansi(line)) } else { line }, mark_symbol(kind), width)

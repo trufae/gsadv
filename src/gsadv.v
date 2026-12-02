@@ -19,7 +19,7 @@ fn setting(name string) ?string {
 
 const help = 'Usage: gsadv [-r namespace/repo|url] [--provider github|gitlab] [--host hostname] [--remote name] [--label label] [--grep regex] [command] [args]
   --version, -v, version   print the tool version
-  tui [label]              advisory, commit, issue, PR/MR and report tabs (default)
+  tui [label]              advisories, commits, issues, PRs/MRs, reports and follow-ups (default)
   ls [state]               GitHub advisories or GitLab disclosure issues (opened/closed)
   log                     list matching commits and their advisories
   issues [label]           list issues/PRs (default label: GSADV_LABEL or cve)
@@ -40,6 +40,7 @@ const help = 'Usage: gsadv [-r namespace/repo|url] [--provider github|gitlab] [-
   similar <id|commit|url> [context] find similar bugs using the selection as a template
   fix <REPORT.md> [context] ask the AI to fix the reported bug and commit it locally
   quickfix <REPORT.md> [context] review and apply the suggested patch without builds or tests
+  follow-up <RESULT.md> <item number> [context] ask the AI to fix one follow-up locally
   resume <directory>       continue saved work without running the AI again
   continue <directory>     rerun the AI of a failed run in its saved conversation
   recover <log|directory> [opts] turn a saved claude.jsonl into Markdown (partial replies)
@@ -63,7 +64,7 @@ Environment:
   --label and --grep override these settings; use an empty value to disable a filter.
   Per-repository defaults: git config --local gsadv.label security; git config --local gsadv.grep fix
   Per-project settings: .gsadv.ini at the checkout root (key=value; press , in the TUI)
-  GSADV_ANTFIND  directory scanned for REPORT.md files in the Reports tab (default: ANTFIND)
+  GSADV_ANTFIND  directory scanned for REPORT.md and RESULT.md files (default: ANTFIND)
   GSADV_ATTIC    directory name skipped below it (default: Attic)
   GSADV_AI     agent command, prompt is piped to stdin (default: claude -p)
                progress goes to stderr; replies are saved for recovery
@@ -149,6 +150,10 @@ fn main() {
 	}
 	if cmd == 'tui' {
 		tui(if args.len > 1 { ?string(args[1]) } else { none })
+		return
+	}
+	if cmd == 'follow-up' {
+		cmd_follow_up(id, args[2] or { '' }, if args.len > 3 { args[3..].join(' ') } else { '' }) or { die(err) }
 		return
 	}
 	input := if cmd in ['new', 'review', 'pr-review', 'comment', 'similar', 'invalid', 'unmark', 'issue-fix', 'issue-review', 'issue-related'] { id } else { '' }

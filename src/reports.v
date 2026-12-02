@@ -157,6 +157,7 @@ type ReportProgress = fn (int, [][]string) bool
 struct ReportScan {
 	base string
 	attic string
+	filename string = 'REPORT.md'
 	progress ?ReportProgress
 mut:
 	rows [][]string
@@ -178,7 +179,9 @@ fn (mut scan ReportScan) publish(first_report bool) {
 fn (mut scan ReportScan) walk(dir string) {
 	scan.dirs++
 	scan.publish(false)
-	for name in os.ls(dir) or { return } {
+	mut names := os.ls(dir) or { return }
+	if scan.filename == 'RESULT.md' { names.sort() }
+	for name in names {
 		path := os.join_path(dir, name)
 		info := os.stat(path) or { continue }
 		kind := info.get_filetype()
@@ -187,7 +190,12 @@ fn (mut scan ReportScan) walk(dir string) {
 			if os.is_link(path) { continue }
 			if scan.attic != '' && (name == scan.attic || path.trim_string_left(scan.base).trim_left('/') == scan.attic) { continue }
 			scan.walk(path)
-		} else if name == 'REPORT.md' && kind == .regular {
+		} else if name == scan.filename && kind == .regular {
+			if name == 'RESULT.md' {
+				if os.is_link(path) || report_file_offloaded(path) { continue }
+				scan.rows << follow_up_rows(path, scan.base, os.read_file(path) or { continue })
+				continue
+			}
 			// The group is the directory above the finding's own, e.g. wave1.
 			rel := os.dir(path).trim_string_left(scan.base).trim_left('/')
 			group := if rel.contains('/') { os.dir(rel) } else { '.' }

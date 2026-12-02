@@ -47,7 +47,7 @@ fn invalid_target(repo string, input string) !string {
 
 fn (api Repository) invalid_target(input string) !string {
 	// Reports are keyed by their finding ID, which survives moving them to the attic.
-	if input.starts_with('report:') { return invalid_key(input) }
+	if input.starts_with('report:') || input.starts_with('follow-up:') { return invalid_key(input) }
 	if input.to_lower().starts_with('ghsa-') {
 		return invalid_key(input)
 	}

@@ -45,6 +45,12 @@ def stub():
             (root / 'issue-implementation.txt').write_text('Fixture implementation\n')
             print('Implemented the issue locally.')
             return
+        if prompt.startswith('Implement a defensive fix for the selected follow-up'):
+            assert 'Preserve the original label.' in prompt and 'Keep the saved settings.' not in prompt
+            assert 'Extra context: Check empty labels' in prompt
+            (root / 'follow-up-implementation.txt').write_text('Fixture follow-up implementation\n')
+            print('Implemented the follow-up locally.')
+            return
         if prompt.startswith('Investigate https://'):
             assert 'AGENTS.md' in prompt and 'Follow-up evidence' in prompt
             print('Keep the current parser API and handle truncated records at the input boundary.')
@@ -531,6 +537,12 @@ def tui_smoke(binary, root, env):
               + '\n**' + '界' * 43 + 'wrap tail**\n')
     (finding / 'REPORT.md').write_text(report)
     (finding / 'suggested.patch').write_text('Fixture patch\n')
+    result_path = root / 'ANTFIND' / 'ANT-2026-FOLLOWUP' / 'RESULT.md'
+    result_path.parent.mkdir()
+    follow_up_result = ('**Left unfixed:** Preserve the original label.\n\n'
+                        '## Left unfixed (separate issues)\n- Keep the saved settings.\n'
+                        '- Keep empty rows.\n\n## Commit\nFixture result marker.\n')
+    result_path.write_text(follow_up_result)
     edited_report = report.replace('# Viewer heading', '# Edited viewer heading')
     editor = root / 'bin' / 'viewer editor'
     editor.write_text(f'#!{sys.executable}\n' + '''\
@@ -585,6 +597,8 @@ if path.name == 'view.md':
         preview = until('Viewer heading')
         assert 'Preview ANT-2026-QUICKFIX' in preview, preview
         os.write(master, b'\t')
+        until('Preview ANT-2026-FOLLOWUP')
+        os.write(master, b'\t')
         until('+Local commit preview fixture')
         os.write(master, b'\t')
         waiting = until('Waiting for items...')
@@ -592,12 +606,14 @@ if path.name == 'view.md':
         os.write(master, b'\x1b[Z')
         until('+Local commit preview fixture')
         os.write(master, b'\x1b[Z')
+        until('Preview ANT-2026-FOLLOWUP')
+        os.write(master, b'\x1b[Z')
         until('Viewer heading')
         os.write(master, b'q')
         until('local git:')
         os.write(master, b'H')
         commits = until('[commits 3]')
-        assert re.search(r'\[commits 3\].*\| issues .*\| MRs .*\| disclosures .*\| Reports ', commits), commits
+        assert re.search(r'\[commits 3\].*\| issues\b.*\| MRs\b.*\| disclosures\b.*\| Reports\b.*\| Follow-ups\b', commits), commits
         separator = '── fixture-latest, fixture-v1 ─'
         assert '── fixture-head ─' in commits, commits
         assert 'Prepare fixture release' not in commits, commits
@@ -606,7 +622,7 @@ if path.name == 'view.md':
         assert re.search(r'\x1b\[7m[^\x1b]*Fix parser', until('Fix parser'))
         os.write(master, b'k')
         assert re.search(r'\x1b\[7m[^\x1b]*Tagged fix', until('Tagged fix'))
-        os.write(master, b'Lh')
+        os.write(master, b'Lhh')
         disclosures_loading = until('[disclosures 0 (all) loading...]')
         assert 'FIXED IN' in disclosures_loading and 'RELEASE' in disclosures_loading, disclosures_loading
 
@@ -767,6 +783,41 @@ if path.name == 'view.md':
         os.write(master, b'Fix parser\r')
         until('/Fix parser')
         os.write(master, b'L')
+        until('[Follow-ups 3 (all)]')
+        os.write(master, b'\r')
+        preview = until('<path> save')
+        assert 'Preview ANT-2026-FOLLOWUP · Follow-up 1' in preview, preview
+        assert 'Preserve the original label.' in preview, preview
+        os.write(master, b'q')
+        until('[Follow-ups 3 (all)]')
+        os.write(master, b'o')
+        until('Fixture result marker.')
+        os.write(master, b'q')
+        until('[Follow-ups 3 (all)]')
+        os.write(master, b'a')
+        menu = until('Choose a key')
+        assert 'f fix locally with AI' in menu and 'o view its RESULT.md' in menu, menu
+        os.write(master, b'f')
+        until('Extra context')
+        os.write(master, b'Check empty labels\r')
+        until('<path> save')
+        os.write(master, b'q')
+        until('Press Enter to return')
+        assert (root / 'follow-up-implementation.txt').is_file()
+        assert result_path.read_text() == follow_up_result
+        os.write(master, b'\r')
+        until('[Follow-ups 3 (all)]')
+        os.write(master, b'm')
+        until('Choose a key')
+        os.write(master, b'f')
+        until('Note (optional):')
+        os.write(master, b'Reviewed\r')
+        until('✓ fixed')
+        os.write(master, b'f')
+        until('[Follow-ups 2 (open)]')
+        os.write(master, b'f')
+        until('[Follow-ups 1 (fixed)]')
+        os.write(master, b'h')
         until('[Reports 1 (all)]')
         os.write(master, b'f')
         until('[Reports 0 (critical)]')

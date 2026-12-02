@@ -14,15 +14,25 @@ struct ProjectSetting {
 const project_settings = [
 	ProjectSetting{'grep', '##(crash|security|vuln|sandbox)', 'commits tab: git log -E --grep regex; empty shows all commits'},
 	ProjectSetting{'label', 'cve', 'issues and PRs/MRs tabs: label filter; empty shows all labels'},
-	ProjectSetting{'antfind', 'ANTFIND', 'directory searched for REPORT.md files, relative to the project root'},
-	ProjectSetting{'attic', 'Attic', 'directory name (or path below antfind) skipped by the Reports tab; empty skips nothing'},
+	ProjectSetting{'antfind', 'ANTFIND', 'directory searched for REPORT.md and RESULT.md files, relative to the project root'},
+	ProjectSetting{'attic', 'Attic', 'directory name (or path below antfind) skipped by Reports and Follow-ups; empty skips nothing'},
 ]
+
+fn git_checkout_root() ?string {
+	r := os.exec(['git', 'rev-parse', '--show-toplevel'])
+	if r.exit_code != 0 { return none }
+	root := r.output.trim_right('\r\n')
+	if os.is_abs_path(root) && os.is_dir(root) { return root }
+	// os.exec merges stderr into stdout. Ignore warnings from the Git executable.
+	for line in root.split_into_lines().reverse() {
+		if os.is_abs_path(line) && os.is_dir(line) { return line }
+	}
+	return none
+}
 
 // Per-project settings live next to the checkout, or the cwd outside Git.
 fn project_root() string {
-	r := os.exec(['git', 'rev-parse', '--show-toplevel'])
-	root := r.output.trim_space()
-	return if r.exit_code == 0 && root != '' { root } else { os.getwd() }
+	return git_checkout_root() or { os.getwd() }
 }
 
 fn settings_path() string {
