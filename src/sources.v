@@ -29,8 +29,10 @@ fn source_url(input string, provider string, host string) !Source {
 	if u.scheme != 'https' { return error('expected an HTTPS source URL') }
 	parts := u.path.trim('/').split('/')
 	if parts.len < 4 { return error('expected a commit, issue or pull/merge request URL') }
-	kind, ref := parts[parts.len - 2], parts.last()
 	is_gitlab := parts.len >= 5 && parts[parts.len - 3] == '-'
+	// GitLab now links issues as /-/work_items/<iid>; the REST API still serves them as issues.
+	kind := if is_gitlab && parts[parts.len - 2] == 'work_items' { 'issues' } else { parts[parts.len - 2] }
+	ref := parts.last()
 	if (is_gitlab && kind !in ['commit', 'issues', 'merge_requests'])
 		|| (!is_gitlab && kind !in ['commit', 'issues', 'pull']) {
 		return error('unsupported source URL')

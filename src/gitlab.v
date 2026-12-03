@@ -227,12 +227,17 @@ fn (api GitLab) list_advisories(state string) ![][]string {
 	return rows
 }
 
+// Keeps row URLs in the /-/issues/ form that local marks and source() keys use.
+fn gitlab_web_url(url string) string {
+	return url.replace_once('/-/work_items/', '/-/issues/')
+}
+
 fn (api GitLab) issues(label string) ![][]string {
 	filter := if label == '' { '' } else { '&labels=${urllib.query_escape(label)}' }
 	mut rows := [][]string{}
 	for kind in ['issues', 'merge_requests'] {
 		for item in api.list[GitLabIssue]('${api.project()}/${kind}?scope=all&state=all&per_page=100${filter}')! {
-			rows << [item.web_url, item.iid.str(), if kind == 'issues' { 'issue' } else { 'MR' },
+			rows << [gitlab_web_url(item.web_url), item.iid.str(), if kind == 'issues' { 'issue' } else { 'MR' },
 				item.state, item.title, item.user_notes_count.str()]
 		}
 	}
@@ -248,7 +253,7 @@ fn (api GitLab) issue_page(query IssueQuery, page int) !([][]string, bool) {
 	mut rows := [][]string{cap: lines.len}
 	for line in lines {
 		item := json2.decode[GitLabIssue](line)!
-		rows << [item.web_url, item.iid.str(), if query.kind == .pulls { 'MR' } else { 'issue' },
+		rows << [gitlab_web_url(item.web_url), item.iid.str(), if query.kind == .pulls { 'MR' } else { 'issue' },
 			item.state, item.title, item.user_notes_count.str()]
 	}
 	return rows, rows.len == 100

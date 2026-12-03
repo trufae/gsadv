@@ -32,6 +32,11 @@ fn test_gitlab_sources_support_subgroups_and_preserve_identity() ! {
 		assert s.kind == kind && s.ref == ref
 	}
 	assert api.source('abc1234')!.url == 'https://code.example/group/sub/repo/-/commit/abc1234'
+	work_item := api.source('${api.url()}/-/work_items/42#note_2')!
+	assert work_item.kind == 'issues' && work_item.ref == '42'
+	assert work_item.url == '${api.url()}/-/issues/42'
+	assert gitlab_web_url('${api.url()}/-/work_items/42') == work_item.url
+	if _ := Repository(GitHub{repo: 'o/r'}).source('https://github.com/o/r/work_items/42') { assert false }
 	for url in ['https://code.example/other/repo/-/issues/42',
 		'https://elsewhere.example/group/sub/repo/-/issues/42',
 		'https://code.example/group/sub/repo/issues/42',
