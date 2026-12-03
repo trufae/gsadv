@@ -58,7 +58,7 @@ fn clip_line(text string, width int) string {
 		start := i
 		for i < text.len && text[i] != 0x1b { i++ }
 		for g in text[start..i].graphemes() {
-			part := if g.runes().any(it < 0x20 || (it >= 0x7f && it < 0xa0)) { ' ' } else { g }
+			part := if g.runes().any(line_control(it)) { ' ' } else { g }
 			cells := cell_width(part)
 			if used + cells > width {
 				return out + if styled { '\x1b[0m' } else { '' }
@@ -245,23 +245,6 @@ fn tui_dialog(text string) string {
 		}
 	}
 	return ''
-}
-
-fn input_line(prompt string, text string, width int) string {
-	mut text_width := 0
-	for g in text.graphemes() { text_width += cell_width(g) }
-	reserved := int_min(text_width, int_max(1, width / 2))
-	label := clip_line(prompt, int_max(0, width - reserved))
-	available := int_max(0, width - term.printable_len(label))
-	mut tail := ''
-	mut used := 0
-	for g in text.graphemes().reverse() {
-		cells := cell_width(g)
-		if used + cells > available { break }
-		tail = g + tail
-		used += cells
-	}
-	return label + tail
 }
 
 const tui_help = 'tab/shift-tab, l/h or right/left: next/previous view (commits/issues/PRs or MRs/advisories/Reports/Follow-ups)
@@ -624,30 +607,23 @@ fn pause_key(prompt string) string {
 // A cancellable line prompt, with the same key handling as the TUI forms.
 fn action_input(prompt string) ?string {
 	terminal := os.exec(['stty', '-g'])
-	if terminal.exit_code != 0 { return none }
-	os.system_args(['stty', '-icanon', '-echo', '-isig', 'min', '0', 'time', '2'])
+	if terminal.exit_code != 0 || os.system_args(['stty', '-icanon', '-echo', '-isig', 'min', '0', 'time', '2']) != 0 {
+		return none
+	}
 	defer {
 		os.system_args(['stty', terminal.output.trim_space()])
 		println('')
 	}
-	mut text := ''
+	mut input := LineInput{}
 	for {
 		w, h := terminal_size()
-		runes := text.runes()
-		line := input_line(prompt, text, line_width(w))
-		print('\x1b[?7l\r${line}\x1b[K\x1b[?7h')
+		line, column := input.render(prompt, line_width(w))
+		print('\x1b[?7l\r${line}\x1b[K\x1b[${int_min(w, column)}G\x1b[?7h')
 		os.flush()
-		k := key(w, h)
-		match k {
-			'\x1b', '\x03', '\x04' { return none }
-			'\n', '\r' { return text }
-			'\x15' { text = '' }
-			'\x7f', '\x08' {
-				text = runes#[..runes.len - 1].string()
-			}
-			else {
-				if k != '' && k[0] >= 0x20 && k[0] != 0x7f { text += k }
-			}
+		match input.handle(key(w, h)) {
+			.cancel { return none }
+			.accept { return input.text }
+			.editing {}
 		}
 	}
 	return none
@@ -847,29 +823,19 @@ fn tui_input(title string, prompt string, current string, ascii_only bool) ?stri
 	print('\x1b[?25h\x1b[?1000l\x1b[?1006l')
 	defer { print('\x1b[?25l\x1b[?1000h\x1b[?1006h') }
 	mut screen := TuiScreen{}
-	mut text := current
+	mut input := new_line_input(current, ascii_only)
 	for {
 		w, h := terminal_size()
 		layout := tui_layout(h, 1, 1)
-		line := input_line(prompt, text, line_width(w))
+		line, column := input.render(prompt, line_width(w))
 		screen.draw(list_frame(layout, [title], [line],
-			['Enter: next   Esc/Ctrl+C: cancel   Ctrl+U: clear']), w, h)
-		print('\x1b[${layout.head + 1};${int_min(w, term.printable_len(line) + 1)}H')
+			['Enter: next   Esc/Ctrl+C: cancel   Ctrl+W: delete word   Ctrl+U: clear']), w, h)
+		print('\x1b[${layout.head + 1};${int_min(w, column)}H')
 		os.flush()
-		k := key(w, h)
-		match k {
-			'\x1b', '\x03', '\x04' { return none }
-			'\n', '\r' { return text }
-			'\x15' { text = '' }
-			'\x7f', '\x08' {
-				graphemes := text.graphemes()
-				text = graphemes#[..graphemes.len - 1].join('')
-			}
-			else {
-				if k != '' && k[0] >= 0x20 && k[0] != 0x7f {
-					if !ascii_only || (k.len == 1 && k[0] < 0x7f && text.len < 80) { text += k }
-				}
-			}
+		match input.handle(key(w, h)) {
+			.cancel { return none }
+			.accept { return input.text }
+			.editing {}
 		}
 	}
 	return none

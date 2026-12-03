@@ -134,12 +134,92 @@ fn test_render_updates_only_changed_rows_without_scrolling() {
 	assert screen.render([''], 1, 1) != ''
 }
 
-fn test_wrapped_dialogs_and_input_tails() {
+fn test_wrapped_dialogs() {
 	assert wrap_text('abcd\n界x\n', 2) == ['ab', 'cd', '界', 'x', '']
 	assert wrap_text('界x', 1) == ['?', 'x']
-	assert input_line('Username: ', 'abcdefghijkl', 8) == 'Userijkl'
-	assert input_line('Filter: ', 'abc界', 1) == ''
-	assert input_line('Filter: ', 'abc界', 4) == 'Fi界'
+}
+
+fn test_line_input_deletes_previous_word() {
+	line := 'first café\u2003  last'
+	mut input := LineInput{text: line, cursor: line.len}
+	input.handle('\x01') // Ctrl+A
+	input.handle('\x17') // Ctrl+W
+	assert input.text == line
+	input.handle('\x1bOF') // End
+	input.handle('\x17')
+	assert input.text == 'first café\u2003  '
+	input.handle('\x17')
+	assert input.text == 'first '
+	input.handle('\x17')
+	assert input.text == '' && input.cursor == 0
+
+	input = LineInput{text: 'first discard tail', cursor: 'first discard'.len}
+	input.handle('\x17')
+	assert input.text == 'first  tail' && input.cursor == 'first '.len
+}
+
+fn test_line_input_moves_and_edits_by_grapheme() {
+	line := 'a👩🏽‍💻x'
+	mut input := LineInput{text: line, cursor: line.len}
+	input.handle('\x1b[D')
+	input.handle('\x7f')
+	assert input.text == 'ax' && input.cursor == 1
+	input.handle('e')
+	input.handle('\u0301')
+	assert input.text == 'ae\u0301x' && input.cursor == 'ae\u0301'.len
+	input.handle('\x02') // Ctrl+B
+	input.handle('\x1b[3~') // Delete
+	assert input.text == 'ax' && input.cursor == 1
+	input.handle('\x06') // Ctrl+F
+	assert input.cursor == input.text.len
+	input.handle('\x1b[H') // Home
+	input.handle('\x0b') // Ctrl+K
+	assert input.text == ''
+
+	input = LineInput{text: '\u0301界'}
+	input.handle('e')
+	assert input.text == 'e\u0301界' && input.cursor == 'e\u0301'.len
+	input.handle('\x15') // Ctrl+U
+	assert input.text == '' && input.cursor == 0
+}
+
+fn test_line_input_preserves_ascii_limit_and_prompt_actions() {
+	login := 'a'.repeat(80)
+	mut input := new_line_input(login, true)
+	input.handle('b')
+	assert input.text == login
+	input.handle('\x08')
+	input.handle('界')
+	input.handle('\t')
+	assert input.text == login[..79]
+	assert input.handle('\n') == .accept
+	for k in ['\x1b', '\x03', '\x04'] {
+		assert input.handle(k) == .cancel
+	}
+	assert input.text == login[..79]
+}
+
+fn test_line_input_edits_invalid_utf8_in_prefilled_values() {
+	mut input := new_line_input('a\xff', false)
+	input.handle('\x7f')
+	assert input.text == 'a' && input.cursor == 1
+}
+
+fn test_line_input_renders_visible_cursor_in_terminal_cells() {
+	mut input := LineInput{text: 'abcdefghijkl', cursor: 12}
+	line, column := input.render('Username: ', 8)
+	assert line == 'Userijkl' && column == 9
+	input = LineInput{text: 'abc界', cursor: 'abc界'.len}
+	narrow, narrow_column := input.render('Filter: ', 1)
+	assert narrow == '' && narrow_column == 1
+	wide, wide_column := input.render('Filter: ', 4)
+	assert wide == 'Fi界' && wide_column == 5
+	input = LineInput{text: 'ab界de', cursor: 'ab界'.len}
+	scrolled, scrolled_column := input.render(':', 4)
+	assert scrolled == ':界d' && scrolled_column == 4
+	input.handle('\x1b[H')
+	start, start_column := input.render(':', 4)
+	assert start == ':ab' && start_column == 2
 }
 
 fn test_list_cache_refreshes_links_filters_and_row_width() {

@@ -721,7 +721,7 @@ if path.name == 'view.md':
         commit = until('+Local commit preview fixture')
         assert '\x1b[31m-Previous commit preview fixture\x1b[0m' in commit, commit
         assert '\x1b[32m+Local commit preview fixture\x1b[0m' in commit, commit
-        os.write(master, b':w commit copy.patch\r')
+        os.write(master, b':w commit discarded\x17copy.patch\r')
         until('Saved commit copy.patch')
         saved_patch = (root / 'commit copy.patch').read_text()
         assert '-Previous commit preview fixture\n+Local commit preview fixture\n' in saved_patch

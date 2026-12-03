@@ -149,7 +149,7 @@ mut:
 	top      int
 	can_save bool
 	entering bool
-	cmd      string
+	cmd      LineInput
 	status   string
 }
 
@@ -182,7 +182,8 @@ fn (mut doc DocumentView) frame(w int, h int, split bool) []string {
 	}
 	if h > 1 || doc.entering {
 		frame[h - 1] = if doc.entering {
-			input_line(':', doc.cmd, width)
+			line, _ := doc.cmd.render(':', width)
+			line
 		} else if doc.status != '' {
 			doc.status
 		} else {
@@ -200,8 +201,8 @@ fn (mut doc DocumentView) frame(w int, h int, split bool) []string {
 
 fn (doc DocumentView) cursor(w int, h int) {
 	if doc.entering {
-		footer := input_line(':', doc.cmd, doc.width)
-		print('\x1b[${h};${int_min(w, term.printable_len(footer) + 1)}H')
+		_, column := doc.cmd.render(':', doc.width)
+		print('\x1b[${h};${int_min(w, column)}H')
 		os.flush()
 	}
 }
@@ -224,7 +225,7 @@ fn (mut doc DocumentView) handle(k string) DocumentAction {
 		'g', '\x1b[H', '\x1bOH', '\x1b[1~' { doc.top = 0 }
 		'G', '\x1b[F', '\x1bOF', '\x1b[4~' { doc.top = last }
 		':' {
-			doc.cmd = ''
+			doc.cmd = LineInput{}
 			doc.entering = true
 			print('\x1b[?25h\x1b[?1000l\x1b[?1006l')
 		}
@@ -236,11 +237,11 @@ fn (mut doc DocumentView) handle(k string) DocumentAction {
 
 fn (mut doc DocumentView) command_key(k string) DocumentAction {
 	mut action := DocumentAction.stay
-	match k {
-		'\x1b', '\x03', '\x04' { doc.entering = false }
-		'\n', '\r' {
-			doc.entering = false
-			cmd := doc.cmd.trim_space()
+	match doc.cmd.handle(k) {
+		.editing { return .stay }
+		.cancel {}
+		.accept {
+			cmd := doc.cmd.text.trim_space()
 			verb := cmd.fields()[0] or { '' }
 			match verb {
 				'q' { action = .close }
@@ -268,16 +269,9 @@ fn (mut doc DocumentView) command_key(k string) DocumentAction {
 				else { doc.status = 'Use :e to edit, :w <path> to save or :q to close' }
 			}
 		}
-		'\x15' { doc.cmd = '' }
-		'\x7f', '\x08' {
-			chars := doc.cmd.graphemes()
-			doc.cmd = chars#[..chars.len - 1].join('')
-		}
-		else {
-			if k[0] >= 0x20 { doc.cmd += k }
-		}
 	}
-	if !doc.entering { print('\x1b[?25l\x1b[?1000h\x1b[?1006h') }
+	doc.entering = false
+	print('\x1b[?25l\x1b[?1000h\x1b[?1006h')
 	return action
 }
 

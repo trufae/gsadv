@@ -41,6 +41,11 @@ Switch to the next/previous tab with Tab/Shift-Tab, `l`/`h` or the right/left ar
 The tabs are ordered Commits, Issues, PRs/MRs, Advisories/Disclosures, Reports,
 and Follow-ups.
 
+In extra-context prompts, forms, and viewer commands, use Left/Right to move and
+Home/End or `Ctrl+A`/`Ctrl+E` to jump to either end. Backspace and Delete remove a
+character, `Ctrl+W` deletes the previous word, `Ctrl+K` deletes to the end of the
+line, and `Ctrl+U` clears the line. Enter accepts and Esc or `Ctrl+C` cancels.
+
 Press `v` to open the full-screen viewer. It shows Markdown in terminal colors.
 Use Enter to scroll down one line. Use `j`/`k`, the arrows, the mouse wheel or Page Down/Page Up to scroll, and
 `g`/`G` to jump to the beginning/end. Lines wrap to the terminal width and the

@@ -83,7 +83,7 @@ def checks(binary, root):
         # Filtering resets the selected row, combines with state, and ignores case.
         ui.send('J')
         ui.expect('GHSA-four | closed')
-        screen = filter_text(ui, 'bEtA')
+        screen = filter_text(ui, 'bEtX\x1b[D\x1b[3~A')
         assert 'advisories 1 (all)' in screen and '/bEtA |' in screen
         selected_advisory(ui, 'GHSA-two')
         ui.send('f')

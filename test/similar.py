@@ -137,7 +137,7 @@ def tui_checks(binary, root):
         ui.expect('b find similar bugs')
         ui.send('b')
         ui.expect('extra context (optional):')
-        ui.send('Check parser callers\n')
+        ui.send('Check parser discarded  \x17callers\n')
         screen = ui.expect('Press Enter to return')
         assert REPORT.strip() in screen.replace('\r', '')
         assert 'Extra context: Check parser callers' in last_prompt(root)
