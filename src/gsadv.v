@@ -97,6 +97,11 @@ fn die(err IError) {
 }
 
 fn main() {
+	if os.is_atty(0) > 0 {
+		state := os.exec(['stty', '-g'])
+		os.setenv('_GSADV_TERMINAL_STATE', if state.exit_code == 0 { state.output.trim_space() } else { '' }, true)
+	}
+	os.setenv('_GSADV_ALT_SCREEN', '0', true)
 	mut args := os.args[1..].clone()
 	for args.len > 0 && args[0] in ['-r', '--provider', '--host', '--remote', '--label', '--grep'] {
 		if args.len < 2 { eprintln('missing value for ${args[0]}'); exit(1) }

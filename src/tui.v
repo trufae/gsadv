@@ -5,6 +5,8 @@ import term
 import time
 import encoding.utf8.east_asian
 
+#include <signal.h>
+
 // Count terminal cells, keeping combining characters and emoji sequences together.
 fn cell_width(grapheme string) int {
 	if grapheme.len == 1 && grapheme[0] < 0x80 { return 1 }
@@ -167,6 +169,36 @@ fn (mut screen TuiScreen) draw(lines []string, w int, h int) {
 
 const tui_enter = '\x1b[?1049h\x1b[?25l\x1b[?1000h\x1b[?1006h'
 const tui_leave = '\x1b[0m\x1b[?7h\x1b[?1000l\x1b[?1006l\x1b[?25h\x1b[?1049l'
+
+fn enter_tui_screen() {
+	os.setenv('_GSADV_ALT_SCREEN', '1', true)
+	print(tui_enter)
+}
+
+fn leave_tui_screen() {
+	os.setenv('_GSADV_ALT_SCREEN', '0', true)
+	print(tui_leave)
+}
+
+// Temporarily restore the invoking terminal before stopping for shell job control.
+fn suspend_tui() {
+	cooked := os.getenv('_GSADV_TERMINAL_STATE')
+	raw := os.exec(['stty', '-g'])
+	if cooked == '' || raw.exit_code != 0 { return }
+	alt := os.getenv('_GSADV_ALT_SCREEN') == '1'
+	if alt {
+		// Mode 47 switches buffers without clearing the cached alternate screen.
+		print('\x1b[?25s\x1b[?1000s\x1b[?1006s\x1b[?1000l\x1b[?1006l\x1b[?25h\x1b[?47l')
+		os.flush()
+	}
+	os.system_args(['stty', cooked])
+	C.kill(C.getpid(), C.SIGSTOP)
+	os.system_args(['stty', raw.output.trim_space()])
+	if alt {
+		print('\x1b[?47h\x1b[?25r\x1b[?1000r\x1b[?1006r')
+		os.flush()
+	}
+}
 
 fn wrap_text(text string, width int) []string {
 	mut lines := []string{}
@@ -736,6 +768,10 @@ fn key(w int, h int) string {
 fn poll_key(split bool) string {
 	for {
 		mut s, _ := os.fd_read(0, 1)
+		if s == '\x1a' {
+			suspend_tui()
+			return ''
+		}
 		if s == '\x1b' {
 			// Read one complete escape sequence, leaving queued events for the next call.
 			for s.len < 64 {
@@ -872,9 +908,9 @@ fn credits_tui(api Repository, id string) ! {
 	mut saved := credits.clone()
 	// Read Ctrl+C as a key so exiting with unsaved changes offers save/discard/cancel.
 	os.system_args(['stty', '-icanon', '-echo', '-isig', 'min', '0', 'time', '2'])
-	print(tui_enter)
+	enter_tui_screen()
 	defer {
-		print(tui_leave)
+		leave_tui_screen()
 		os.flush()
 		os.system_args(['stty', terminal.output.trim_space()])
 	}
@@ -983,10 +1019,10 @@ fn tui(label_override ?string) {
 	saved := os.exec(['stty', '-g']).output.trim_space()
 	raw := fn () {
 		os.system_args(['stty', '-icanon', '-echo', '-isig', 'min', '0', 'time', '1'])
-		print(tui_enter)
+		enter_tui_screen()
 	}
 	cooked := fn [saved] () {
-		print(tui_leave)
+		leave_tui_screen()
 		os.flush()
 		os.system_args(['stty', saved])
 	}

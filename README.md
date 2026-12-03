@@ -35,6 +35,7 @@ approach and follow-ups, written as a short comment. You edit it in `$EDITOR` an
 confirm before gsadv posts it (`gsadv pr-review <PR URL|number> [context]`).
 Use `J`/`K` or AvPág/RePág (Page Down/Page Up) to move down/up ten rows.
 Use `g`/`G` to jump to the first/last row in the current list. `Ctrl+R` reloads the lists.
+Press `Ctrl+Z` to suspend the interface and return to the shell; use `fg` to resume.
 Switch to the next/previous tab with Tab/Shift-Tab, `l`/`h` or the right/left arrows.
 `H`/`L` jump to the first/last tab.
 The tabs are ordered Commits, Issues, PRs/MRs, Advisories/Disclosures, Reports,

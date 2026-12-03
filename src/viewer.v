@@ -37,9 +37,9 @@ fn view_text(text string, vf ViewFormat) ! {
 		'time', '1']) != 0 {
 		return error('could not open the document viewer terminal')
 	}
-	print(tui_enter)
+	enter_tui_screen()
 	defer {
-		print(tui_leave)
+		leave_tui_screen()
 		os.flush()
 		os.system_args(['stty', state.output.trim_space()])
 	}
@@ -305,11 +305,11 @@ fn edit_document(text string, cooked_state string) !string {
 	if raw_state.exit_code != 0 { return error('could not read the viewer terminal settings') }
 	previous := os.signal_opt(.int, wait_for_workflow)!
 	defer { os.signal_opt(.int, previous) or {} }
-	print(tui_leave)
+	leave_tui_screen()
 	os.flush()
 	defer {
 		os.system_args(['stty', raw_state.output.trim_space()])
-		print(tui_enter)
+		enter_tui_screen()
 		os.flush()
 	}
 	if os.system_args(['stty', cooked_state]) != 0 {
