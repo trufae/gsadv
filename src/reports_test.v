@@ -183,9 +183,11 @@ fn test_commit_advisory() ! {
 	os.mkdir_all(dir)!
 	old := os.getwd()
 	os.setenv('GSADV_ANTFIND', os.join_path(base, 'antfind'), true)
+	os.setenv('GSADV_GREP', '##(crash|security|vuln|sandbox)', true)
 	defer {
 		os.chdir(old) or {}
 		os.unsetenv('GSADV_ANTFIND')
+		os.unsetenv('GSADV_GREP')
 		os.rmdir_all(base) or {}
 	}
 	os.chdir(repo)!
@@ -199,7 +201,7 @@ fn test_commit_advisory() ! {
 	assert commit_advisory('HEAD~1') == os.join_path(dir, 'ADVISORY.md')
 	assert commit_advisory('HEAD') == ''
 	assert commit_advisory('nonexistent') == ''
-	// The default grep keeps only the fix commit.
+	// The grep keeps only the fix commits.
 	os.exec([...git, 'commit', '-q', '--allow-empty', '-m', 'Other fix ##crash'])
 	rows := commits()!
 	assert rows.len == 2 && rows[0][3] == '' && rows[1][3] == os.join_path(dir, 'ADVISORY.md')

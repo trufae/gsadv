@@ -321,7 +321,8 @@ def main():
                                 'tag', '-am', 'Fixture release', 'fixture-v1'], check=True)
             if subject.startswith('Tagged fix'):
                 subprocess.run(['git', '-C', str(root), 'tag', 'fixture-head'], check=True)
-        output = run('log')
+        assert all(subject in run('log') for subject in ['Ordinary work', 'Fix parser', 'Tagged fix'])
+        output = run('--grep', '##(crash|security|vuln|sandbox)', 'log')
         assert 'Tagged fix' in output and 'Ordinary work' not in output and 'Fix parser' not in output
         assert 'fixture-latest' not in output and 'fixture-v1' not in output
         subprocess.run(['git', '-C', str(root), 'config', '--local', 'gsadv.grep', '^Fix'], check=True)
@@ -569,7 +570,7 @@ if path.name == 'view.md':
     fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack('HHHH', 30, 140, 0, 0))
     tui_env = dict(env, TERM='xterm-256color', NO_COLOR='', VCOLORS='',
                    EDITOR=f'{shlex.quote(str(editor))} --fixture',
-                   GSADV_GREP='^(Ordinary work|Fix parser|Tagged fix)', GSADV_SMOKE_HOLD_REQUESTS='1')
+                   GSADV_GREP='^(Ordinary work|Fix parser|Tagged fix)', GSADV_LABEL='cve', GSADV_SMOKE_HOLD_REQUESTS='1')
     calls_path = root / 'calls'
     first_tui_call = len(calls_path.read_text().splitlines())
     release_requests = root / 'release-tui-requests'

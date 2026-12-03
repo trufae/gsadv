@@ -58,8 +58,8 @@ item. Enter or `n` scrolls the preview down one line and `p` scrolls up.
 Use `h`/`l`, Left/Right or Page Up/Page Down to scroll by page. Use `:e` to edit a copy,
 `:w <path>` to save it, or `q` to close the preview and return to the full list.
 
-The shared issue/PR/MR label filter is the `label` setting (press `,`); an empty
-value shows all labels. The Issues and PRs/MRs tabs load open items by default.
+The shared issue/PR/MR label filter is the `label` setting (press `,`); it is empty
+by default, which shows all labels. The Issues and PRs/MRs tabs load open items by default.
 Press `f` for closed items or `F` for all states from the default view. GitLab MRs
 also have a merged filter. Each tab remembers its state and text filters.
 Results load in the background. The last complete result for each repository,
@@ -67,9 +67,9 @@ label and state appears immediately on later runs while gsadv refreshes it.
 The cache lives under `$XDG_CACHE_HOME/gsadv/` or `~/.cache/gsadv/` by default.
 The `gsadv issues` CLI command lists all states.
 
-The commits tab only lists commits whose message matches the `grep` setting
-(default `##(crash|security|vuln|sandbox)`), a `git log -E --grep` regex;
-an empty value shows all commits.
+The commits tab only lists commits whose message matches the `grep` setting,
+a `git log -E --grep` regex such as `##(crash|security|vuln|sandbox)`;
+it is empty by default, which shows all commits.
 Local Git tags through the oldest displayed commit appear as separator lines, even
 when their tagged commits are filtered out. Selection and previews skip the separators.
 Commit previews and reviews show the diff against the first parent of a merge.

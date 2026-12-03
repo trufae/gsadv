@@ -22,7 +22,7 @@ const help = 'Usage: gsadv [-r namespace/repo|url] [--provider github|gitlab] [-
   tui [label]              advisories, commits, issues, PRs/MRs, reports and follow-ups (default)
   ls [state]               GitHub advisories or GitLab disclosure issues (opened/closed)
   log                     list matching commits and their advisories
-  issues [label]           list issues/PRs (default label: GSADV_LABEL or cve)
+  issues [label]           list issues/PRs (default label: GSADV_LABEL; empty: all)
   new                     write a draft by hand in \$EDITOR from a template
   new <commit|url> [context] analyze a commit, issue or PR/MR with AI and create a draft
   import <commit|ADVISORY.md|REPORT.md> edit the ADVISORY.md of a finding, found by
@@ -59,8 +59,8 @@ Environment:
   GSADV_REMOTE    Git remote to use instead of upstream/origin
   GSADV_ADVISORY_LABEL  GitLab disclosure label (default: security-advisory)
   GSADV_REPO   default repository (otherwise taken from the cwd checkout)
-  GSADV_GREP   git log -E --grep (default: ##(crash|security|vuln|sandbox); empty: all commits)
-  GSADV_LABEL  issues/PRs label (default: cve; empty: all labels)
+  GSADV_GREP   git log -E --grep (default: empty, all commits)
+  GSADV_LABEL  issues/PRs label (default: empty, all labels)
   --label and --grep override these settings; use an empty value to disable a filter.
   Per-repository defaults: git config --local gsadv.label security; git config --local gsadv.grep fix
   Per-project settings: .gsadv.ini at the checkout root (key=value; press , in the TUI)

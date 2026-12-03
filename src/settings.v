@@ -12,8 +12,8 @@ struct ProjectSetting {
 }
 
 const project_settings = [
-	ProjectSetting{'grep', '##(crash|security|vuln|sandbox)', 'commits tab: git log -E --grep regex; empty shows all commits'},
-	ProjectSetting{'label', 'cve', 'issues and PRs/MRs tabs: label filter; empty shows all labels'},
+	ProjectSetting{'grep', '', 'commits tab: git log -E --grep regex; empty shows all commits'},
+	ProjectSetting{'label', '', 'issues and PRs/MRs tabs: label filter; empty shows all labels'},
 	ProjectSetting{'antfind', 'ANTFIND', 'directory searched for REPORT.md and RESULT.md files, relative to the project root'},
 	ProjectSetting{'attic', 'Attic', 'directory name (or path below antfind) skipped by Reports and Follow-ups; empty skips nothing'},
 ]
