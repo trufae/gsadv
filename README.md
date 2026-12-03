@@ -46,7 +46,9 @@ Home/End or `Ctrl+A`/`Ctrl+E` to jump to either end. Backspace and Delete remove
 character, `Ctrl+W` deletes the previous word, `Ctrl+K` deletes to the end of the
 line, and `Ctrl+U` clears the line. Enter accepts and Esc or `Ctrl+C` cancels.
 
-Press `v` to open the full-screen viewer. It shows Markdown in terminal colors.
+Press `v` to open the full-screen viewer. In PRs/MRs, `v` opens the colored diff
+from the list or preview. Press Enter in the list to preview the description and
+conversation.
 Use Enter to scroll down one line. Use `j`/`k`, the arrows, the mouse wheel or Page Down/Page Up to scroll, and
 `g`/`G` to jump to the beginning/end. Lines wrap to the terminal width and the
 viewer keeps your place when the window resizes. Type `:e` and press Enter to
@@ -70,9 +72,10 @@ also have a merged filter. Each tab remembers its state and text filters.
 Results load in the background. The last complete result for each repository,
 label and state appears immediately on later runs while gsadv refreshes it.
 The cache lives under `$XDG_CACHE_HOME/gsadv/` or `~/.cache/gsadv/` by default.
-Viewing an issue, PR or MR with `v` records its update time and comment count there;
-when it changes later its title turns bold and a red badge shows the new comments
-(`❶`..`❿`, `❿+`), or `●` for other updates. Items never viewed are not badged.
+Viewing an issue with `v` or opening a PR/MR conversation preview records its
+update time and comment count there. When it changes later, its title turns bold
+and a red badge shows the new comments (`❶`..`❿`, `❿+`), or `●` for other updates.
+Items never viewed are not badged.
 The `gsadv issues` CLI command lists all states.
 
 The commits tab only lists commits whose message matches the `grep` setting,

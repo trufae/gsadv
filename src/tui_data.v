@@ -184,6 +184,7 @@ struct TuiPreview {
 	ref string
 	title string
 	result chan TuiPreviewResult
+	seen_row []string
 mut:
 	doc DocumentView
 }
@@ -203,7 +204,8 @@ fn start_preview(api Repository, view int, entry []string) ?TuiPreview {
 		else { ref }
 	}
 	result := chan TuiPreviewResult{cap: 1}
-	mut preview := TuiPreview{ref: ref, title: title, result: result}
+	mut preview := TuiPreview{ref: ref, title: title, result: result,
+		seen_row: if view == 3 { entry.clone() } else { []string{} }}
 	if view == tui_follow_ups {
 		preview.doc.set_text(follow_up_text(entry), .markdown, true)
 		return preview
@@ -247,14 +249,15 @@ fn read_preview(api Repository, view int, ref string) !(string, ViewFormat) {
 	}
 }
 
-fn (mut preview TuiPreview) poll() {
+fn (mut preview TuiPreview) poll() bool {
 	mut result := TuiPreviewResult{}
-	if preview.result.try_pop(mut result) != .success { return }
+	if preview.result.try_pop(mut result) != .success { return false }
 	if result.err != '' {
 		preview.doc.set_text('Could not load preview\n${result.err}', .plain, false)
-	} else {
-		preview.doc.set_text(result.text, result.vf, true)
+		return false
 	}
+	preview.doc.set_text(result.text, result.vf, true)
+	return true
 }
 
 struct TuiRow {

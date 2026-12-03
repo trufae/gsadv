@@ -270,7 +270,7 @@ fn (api GitLab) source_text(s Source, with_patch bool) !string {
 	if s.kind == 'commit' {
 		path := '${api.project()}/repository/commits/${urllib.path_escape(s.ref)}'
 		commit := json2.decode[GitLabCommit](api.request(path)!)!
-		return '# ${commit.id}\nAuthor: ${commit.author_name}\nURL: ${commit.web_url}\n\n${commit.message}\n\n' + api.diff('${path}/diff?per_page=100')!
+		return '# ${commit.id}\nAuthor: ${commit.author_name}\nURL: ${commit.web_url}\n\n${commit.message}\n\n' + diff_evidence(api.diff('${path}/diff?per_page=100')!)
 	}
 	path := '${api.project()}/${s.kind}/${s.ref}'
 	item := json2.decode[GitLabIssue](api.request(path)!)!
@@ -282,8 +282,12 @@ fn (api GitLab) source_text(s Source, with_patch bool) !string {
 	for note in api.list[GitLabNote]('${path}/notes?per_page=100&sort=asc')! {
 		text += '\n### @${note.author.username}\n${item.web_url}#note_${note.id}\n\n${note.body}\n'
 	}
-	if s.kind == 'merge_requests' && with_patch { text += '\nMR patch:\n' + api.diff('${path}/diffs?per_page=100')! }
+	if s.kind == 'merge_requests' && with_patch { text += '\nMR patch:\n' + diff_evidence(api.pr_diff(s.ref)!) }
 	return text
+}
+
+fn (api GitLab) pr_diff(ref string) !string {
+	return api.diff('${api.project()}/merge_requests/${ref}/diffs?per_page=100')
 }
 
 fn (api GitLab) diff(path string) !string {
@@ -292,7 +296,6 @@ fn (api GitLab) diff(path string) !string {
 		text += 'diff --git a/${diff.old_path} b/${diff.new_path}\n--- a/${diff.old_path}\n+++ b/${diff.new_path}\n${diff.diff}\n'
 		if diff.too_large || diff.collapsed || diff.diff == '' { text += '[GitLab omitted this diff; inspect the commit locally.]\n' }
 	}
-	if text.len > 200000 { return text[..200000] + '\n[Diff truncated by gsadv; inspect the commit locally.]\n' }
 	return text
 }
 

@@ -161,7 +161,8 @@ def stub():
         mr = dict(iid=42, title='Fix parser', description='Merge request report', state='merged',
                   web_url=f'https://{host}/group/sub/repo/-/merge_requests/42',
                   author={'username': 'alice'}, merge_commit_sha='a'*40,
-                  source_branch='fix', target_branch='main')
+                  source_branch='fix', target_branch='main', user_notes_count=2,
+                  updated_at='2026-12-01T10:00:00Z')
         if endpoint == 'merge_requests':
             result = [mr] if (query['state'][0] in ['all', 'merged']
                               and ('labels' not in query or query['labels'][0] == 'cve')) else []
@@ -769,6 +770,27 @@ if path.name == 'view.md':
         os.write(master, b'\t')
         until('[MRs 1 (merged)]')
         os.write(master, b'f')
+        until('[MRs 1 (all)]')
+        os.write(master, b'v')
+        diff = until('+fixed')
+        assert 'diff --git a/parser.c b/parser.c' in diff, diff
+        assert '\x1b[32m+fixed\x1b[0m' in diff and 'Merge request report' not in diff, diff
+        seen_dir = root / 'cache' / 'gsadv' / 'seen-v1'
+        assert not list(seen_dir.glob('*.json'))
+        os.write(master, b'q')
+        until('[MRs 1 (all)]')
+        os.write(master, b'\r')
+        preview = until('Merge request report')
+        assert '+fixed' not in preview, preview
+        os.write(master, b'l')
+        until('Follow-up evidence')
+        seen, = [item for path in seen_dir.glob('*.json') for item in json.loads(path.read_text())]
+        assert seen['url'].endswith('/-/merge_requests/42') and seen['comments'] == 2, seen
+        os.write(master, b'v')
+        until('+fixed')
+        os.write(master, b'q')
+        until('Follow-up evidence')
+        os.write(master, b'q')
         until('[MRs 1 (all)]')
         os.write(master, b'r')
         until('Review source with AI.')

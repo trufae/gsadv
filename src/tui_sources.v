@@ -38,7 +38,7 @@ fn save_cache(path string, content string) ! {
 	os.rename(tmp, path)!
 }
 
-// Last issue/PR/MR state viewed with v, used to badge rows updated since.
+// Last viewed issue/PR/MR conversation, used to badge rows updated since.
 struct Seen {
 	url string
 	updated string

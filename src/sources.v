@@ -96,7 +96,10 @@ fn local_commit_source(input string) ?Source {
 }
 
 fn local_commit_evidence(sha string) !string {
-	patch := local_commit_text(sha)!
+	return diff_evidence(local_commit_text(sha)!)
+}
+
+fn diff_evidence(patch string) string {
 	if patch.len <= 200000 { return patch }
 	return patch[..200000] + '\n[Diff truncated by gsadv; inspect the commit locally.]\n'
 }

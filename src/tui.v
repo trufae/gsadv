@@ -261,6 +261,7 @@ m: mark the selected item for everyone using gsadv on this repository (other ter
 Enter: preview the selected item below the list
    Up/Down or j/k select items. Enter or n/p scroll by line. h/l scroll by page. q closes the preview.
 v: full-screen view; e: edit advisory or report; r: AI review
+In the pull/merge requests tab, Enter previews the conversation and v opens the diff.
 n: new advisory: a AI draft, m manual draft, i import the ADVISORY.md of the finding
    referenced by the commit message (ANT-...) or of the selected report;
    the commits tab shows 📝 for a local draft, followed by the linked advisory ID when available
@@ -697,7 +698,13 @@ fn run(k string, api Repository, id string, input string) ! {
 				view_text(local_commit_text(input)!, .diff)!
 				return
 			}
-			view_text(api.source_text(api.source(input)!, false)!, .markdown)!
+			s := api.source(input)!
+			if s.kind in ['pull', 'merge_requests'] {
+				diff := api.pr_diff(s.ref)!
+				view_text(if diff.trim_space() == '' { 'No changes in this diff.' } else { diff }, .diff)!
+			} else {
+				view_text(api.source_text(s, false)!, .markdown)!
+			}
 		}
 	}
 }
@@ -1408,6 +1415,8 @@ fn tui(label_override ?string) {
 			['a actions', 'm mark', 'Enter preview', 'v view', 'o result']
 		} else if view == 2 {
 			['a actions', 'Enter preview', 'M comment', 'S implement', 'R investigate', 'B related issues', 'm mark', 'n new']
+		} else if view == 3 {
+			['a actions', 'm mark', 'Enter conversation', 'v diff', 'e edit', 'r review', 'n new', 'N manual draft', 'A agent']
 		} else {
 			['a actions', 'm mark', 'Enter preview', 'v view', 'e edit', 'r review', 'n new', 'N manual draft', 'A agent']
 		}
@@ -1419,7 +1428,11 @@ fn tui(label_override ?string) {
 				message := if loaded[view] { 'No item to preview' } else { 'Waiting for items...' }
 				if preview.doc.text != message { preview.doc.set_text(message, .plain, false) }
 			} else {
-				preview.poll()
+				if preview.poll() && view == 3 {
+					api.mark_seen(preview.seen_row) or { status = 'seen state: ${err}' }
+					changed[2], changed[3] = true, true
+					continue
+				}
 				if h - frame.len > 2 { frame << term.inverse(' Preview ${preview.title} ') }
 			}
 			frame << preview.doc.frame(w, h - frame.len, true)
@@ -1435,7 +1448,8 @@ fn tui(label_override ?string) {
 		}
 		if k == '' { continue }
 		view_chosen = true
-		if split && (preview.doc.entering || k !in ['\t', '\x1b[Z']) {
+		diff_key := k == 'v' && view == 3 && selected >= 0
+		if split && (preview.doc.entering || (!diff_key && k !in ['\t', '\x1b[Z'])) {
 			if !preview.doc.entering && k in ['j', 'k', '\x1b[A', '\x1b[B'] {
 				step := if k in ['j', '\x1b[B'] { 1 } else { -1 }
 				next := if selected < 0 { sel[view] } else { sel[view] + step }
@@ -1867,7 +1881,7 @@ fn tui(label_override ?string) {
 					continue
 				}
 				cooked()
-				mut viewed := k == 'v' && view in [2, 3] && selected >= 0 && show_input != ''
+				mut viewed := k == 'v' && view == 2 && selected >= 0 && show_input != ''
 				run(k, api, id, if k in ['e', 's', 'C'] { '' } else { show_input }) or {
 					viewed = false
 					if err.code() in [130, shown_failure] {
