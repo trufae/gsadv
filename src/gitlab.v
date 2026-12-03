@@ -272,7 +272,7 @@ fn (api GitLab) source_text(s Source, with_patch bool) !string {
 		commit := json2.decode[GitLabCommit](api.request(path)!)!
 		return '# ${commit.id}\nAuthor: ${commit.author_name}\nURL: ${commit.web_url}\n\n${commit.message}\n\n' + diff_evidence(api.diff('${path}/diff?per_page=100')!)
 	}
-	path := '${api.project()}/${s.kind}/${s.ref}'
+	path := api.source_path(s)
 	item := json2.decode[GitLabIssue](api.request(path)!)!
 	mut text := '# ${item.title}\n\nURL: ${item.web_url}\nAuthor: @${item.author.username}\nState: ${item.state}\nConfidential: ${item.confidential}\n'
 	if s.kind == 'merge_requests' {
@@ -284,6 +284,19 @@ fn (api GitLab) source_text(s Source, with_patch bool) !string {
 	}
 	if s.kind == 'merge_requests' && with_patch { text += '\nMR patch:\n' + diff_evidence(api.pr_diff(s.ref)!) }
 	return text
+}
+
+fn (api GitLab) source_path(s Source) string {
+	return '${api.project()}/${s.kind}/${s.ref}'
+}
+
+fn (api GitLab) source_field(s Source, field SourceField) !string {
+	item := json2.decode[GitLabIssue](api.request(api.source_path(s))!)!
+	return if field == .title { item.title } else { item.description }
+}
+
+fn (api GitLab) update_source_field(s Source, field SourceField, value string) ! {
+	api.send('PUT', api.source_path(s), json2.encode({field.str(): value}))!
 }
 
 fn (api GitLab) pr_diff(ref string) !string {

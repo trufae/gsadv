@@ -140,14 +140,13 @@ def stub():
                            confidential=True, state='opened', labels=payload['labels'].split(','),
                            web_url=f'https://{host}/group/sub/repo/-/issues/{iid}')
         result = issues[iid]
-    elif method == 'PUT':
-        assert endpoint.startswith('issues/')
+    elif method == 'PUT' and endpoint.startswith('issues/'):
         result = issues[endpoint.split('/')[1]]
         if 'state_event' in payload:
             assert set(payload) == {'state_event'}
             result['state'] = 'closed' if payload['state_event'] == 'close' else 'opened'
         else:
-            assert set(payload) == {'title', 'description'}
+            assert payload and set(payload) <= {'title', 'description'}, payload
             result.update(payload)
     elif endpoint == 'releases':
         if os.environ.get('FAIL_RELEASES'):
@@ -163,6 +162,13 @@ def stub():
                   author={'username': 'alice'}, merge_commit_sha='a'*40,
                   source_branch='fix', target_branch='main', user_notes_count=2,
                   updated_at='2026-12-01T10:00:00Z')
+        mr_path = root / 'merge-request.json'
+        if mr_path.exists():
+            mr = json.loads(mr_path.read_text())
+        if method == 'PUT':
+            assert endpoint == 'merge_requests/42' and set(payload) in ({'title'}, {'description'}), payload
+            mr.update(payload)
+            mr_path.write_text(json.dumps(mr))
         if endpoint == 'merge_requests':
             result = [mr] if (query['state'][0] in ['all', 'merged']
                               and ('labels' not in query or query['labels'][0] == 'cve')) else []
@@ -548,6 +554,7 @@ def tui_smoke(binary, root, env):
     edited_report = report.replace('# Viewer heading', '# Edited viewer heading')
     editor = root / 'bin' / 'viewer editor'
     editor.write_text(f'#!{sys.executable}\n' + '''\
+import json
 import os
 from pathlib import Path
 import sys
@@ -561,6 +568,12 @@ if path.name == 'view.md':
     cooked = termios.ICANON | termios.ECHO | termios.ISIG
     assert flags & cooked == cooked
     assert path.parent.stat().st_mode & 0o777 == 0o700
+    source_edit = Path('source-edit.json')
+    if source_edit.exists():
+        edit = json.loads(source_edit.read_text())
+        assert path.read_text() == edit['original']
+        path.write_text(edit['updated'])
+        sys.exit(0)
     path.write_text(path.read_text().replace('# Viewer heading', '# Edited viewer heading'))
     if Path('fail-viewer-editor').exists():
         sys.exit(7)
@@ -1026,6 +1039,37 @@ if path.name == 'view.md':
         os.write(master, b'\x1b[Z')
         issues = until('[issues ')
         assert 'Reviewed report' in issues and 'Fix parser' not in issues
+        original_issue = json.loads((root / 'issues.json').read_text())['42']
+        description = original_issue['description'] + '\n\nUpdated with "quotes" and café.\n'
+        (root / 'source-edit.json').write_text(json.dumps(dict(original=original_issue['description'], updated=description)))
+        os.write(master, b'a')
+        menu = until('Choose a key')
+        assert 't change title' in menu and 'E edit description in $EDITOR' in menu
+        os.write(master, b'E')
+        until('Save description for https://gitlab.com/group/sub/repo/-/issues/42?')
+        os.write(master, b'n')
+        until('Edit cancelled.')
+        assert json.loads((root / 'issues.json').read_text())['42'] == original_issue
+        os.write(master, b'E')
+        until('Save description for https://gitlab.com/group/sub/repo/-/issues/42?')
+        os.write(master, b'y')
+        until('Updated description.')
+        assert json.loads((root / 'issues.json').read_text())['42'] == dict(original_issue, description=description)
+        os.write(master, b'\t')
+        until('[MRs 1 (all)]')
+        os.write(master, b'a')
+        until('Choose a key')
+        os.write(master, b't')
+        until('Title: Fix parser')
+        os.write(master, b'\x15Fix parser on empty input\r')
+        until('Save title for https://gitlab.com/group/sub/repo/-/merge_requests/42?')
+        os.write(master, b'y')
+        until('Fix parser on empty input')
+        mutations = [json.loads(line) for line in calls_path.read_text().splitlines()]
+        assert [c['payload'] for c in mutations[count:] if c['method'] == 'PUT'] == [
+            {'description': description}, {'title': 'Fix parser on empty input'}]
+        mr = json.loads((root / 'merge-request.json').read_text())
+        assert mr['description'] == 'Merge request report' and mr['state'] == 'merged', mr
         os.write(master, b'q')
         assert process.wait(timeout=10) == 0
     finally:

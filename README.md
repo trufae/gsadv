@@ -24,6 +24,9 @@ and `i` imports an `ADVISORY.md` when one is available (see the Reports tab belo
 Press `a` for the actions that apply to the selected item in the current tab
 (similar bugs, credits, CVE and state changes, comments, ...); each still has its
 direct key, listed in `?` help.
+In Issues and PRs/MRs, choose `t` to change the title or `E` to edit the
+description in `$EDITOR`. Both actions start with the current text and ask for
+confirmation before saving.
 In Issues, `M` writes a comment, `S` asks the agent to implement the issue in the
 local checkout, `R` investigates requirements against `AGENTS.md` and drafts a
 recommendation, and `B` searches for related issues and drafts useful cross-references.

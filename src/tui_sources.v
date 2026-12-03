@@ -97,9 +97,18 @@ mut:
 	started time.Time = time.now()
 	done bool
 	retain bool
+	reload bool
 	rows [][]string
 	incoming [][]string
 	revision int
+}
+
+fn (mut list TuiIssueList) restart() {
+	list.page = 1
+	list.done, list.reload = false, false
+	list.started = time.now()
+	list.retain = list.retain || list.rows.len > 0
+	list.incoming = [][]string{}
 }
 
 struct TuiSourceLoader {
@@ -132,10 +141,8 @@ fn (mut loader TuiSourceLoader) request(api Repository, label string, filters []
 			}
 			cached
 		}
-		if reload && list.done {
-			list.page, list.done = 1, false
-			list.started = time.now()
-			list.retain = list.retain || list.rows.len > 0
+		if reload {
+			if query in loader.pending { list.reload = true } else { list.restart() }
 		}
 		lists << list
 	}
@@ -168,6 +175,7 @@ fn (mut loader TuiSourceLoader) poll(api Repository) string {
 			// A superseded query stops after its current page. A query selected
 			// again while its old page is pending starts over at page one.
 			if list.query != result.query || list.page != result.page { continue }
+			if list.reload { list.restart(); continue }
 			if result.error == '' {
 				if list.retain {
 					list.incoming << result.rows

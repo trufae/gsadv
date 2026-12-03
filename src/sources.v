@@ -12,6 +12,11 @@ struct Source {
 	host string = 'github.com'
 }
 
+enum SourceField {
+	title
+	description
+}
+
 fn (s Source) label() string {
 	return if s.url == '' { 'local commit ${s.ref}' } else { s.url }
 }

@@ -267,6 +267,8 @@ n: new advisory: a AI draft, m manual draft, i import the ADVISORY.md of the fin
    the commits tab shows 📝 for a local draft, followed by the linked advisory ID when available
 N: write a draft manually from a template in \$EDITOR
 M: edit and post a discussion comment on the selected issue/PR/MR
+t: change the selected issue or pull/merge request title
+E: edit its description in \$EDITOR
 In Issues, S implements locally, R investigates requirements and B finds related issues.
 R and B draft comments for review. In PRs/MRs, R drafts a review for the contributor.
 b: find similar bugs using the selected advisory or source as a template
@@ -846,6 +848,36 @@ fn tui_input(title string, prompt string, current string, ascii_only bool) ?stri
 		}
 	}
 	return none
+}
+
+fn tui_edit_source(api Repository, input string, field SourceField, cooked_state string) !bool {
+	s := api.source(input)!
+	current := api.source_field(s, field)!
+	value := if field == .title {
+		title := tui_input('Edit title for ${s.url}', 'Title: ', current, false) or { return false }
+		if title == current { return false }
+		trimmed := title.trim_space()
+		if trimmed == '' { return error('Title cannot be empty.') }
+		trimmed
+	} else {
+		edit_document(current, cooked_state)!
+	}
+	if value == current { return false }
+	mut confirmation := match field {
+		.title { 'Save title for ${s.url}? [y/N]\n\n${value}' }
+		.description {
+			verb := if value.trim_space() == '' { 'Clear' } else { 'Save' }
+			'${verb} description for ${s.url}? [y/N]'
+		}
+	}
+	for tui_dialog(confirmation) == 'y' {
+		api.update_source_field(s, field, value) or {
+			confirmation = 'Could not save ${field}. Press y to retry or Esc to cancel.\n\n${err}'
+			continue
+		}
+		return true
+	}
+	return false
 }
 
 fn credit_login(current string) ?string {
@@ -1519,7 +1551,7 @@ fn tui(label_override ?string) {
 				what := ['', 'commit', 'issue', if api.provider == 'gitlab' { 'MR' } else { 'PR' }][view]
 				source_menu := if input == '' { '' } else {
 					'Selected ${what}:\n' +
-						if view >= 2 { 'M post a discussion comment\n' } else { '' } +
+						if view >= 2 { 'M post a discussion comment\nt change title\nE edit description in \$EDITOR\n' } else { '' } +
 						if view == 2 { 'S implement the issue locally with AI\nR investigate requirements and draft a comment\nB find related issues and draft cross-references\n' } else { '' } +
 						if view == 3 { 'R review it and draft a comment for the contributor\n' } else { '' } +
 						'r AI review\nn draft an advisory from it with AI\nb find similar bugs using it as a template\n\n'
@@ -1533,7 +1565,7 @@ fn tui(label_override ?string) {
 					source_menu + advisory_menu + 'N write a draft manually\nm mark (important, wip, pin, ignore, invalid${fixed_mark})\n\nChoose a key; Enter/Esc cancels.')
 				if k == 'v' && id != '' {
 					show_input = ''
-				} else if k !in ['s', 'e', 'r', 'b', 'C', 'M', 'R', 'S', 'B', 'N', 'n', 'm'] && !actions.any(it.starts_with(k + ' ')) {
+				} else if k !in ['s', 'e', 'r', 'b', 'C', 'M', 'R', 'S', 'B', 'N', 'n', 'm', 't', 'E'] && !actions.any(it.starts_with(k + ' ')) {
 					continue
 				}
 			}
@@ -1587,7 +1619,7 @@ fn tui(label_override ?string) {
 			changed = []bool{len: tui_tab_order.len, init: true}
 			continue
 		}
-		if pending_action != '' && (fix_command != '' || follow_up_fix || k in ['q', '\x03', 'c', 'd', 'p', 'x', 't', 'e', 'r', 'n', 'N', 'C', 'M', 'R', 'S', 'B', 'b', 'v']) {
+		if pending_action != '' && (fix_command != '' || follow_up_fix || k in ['q', '\x03', 'c', 'd', 'p', 'x', 't', 'E', 'e', 'r', 'n', 'N', 'C', 'M', 'R', 'S', 'B', 'b', 'v']) {
 			continue
 		}
 		if view == tui_follow_ups && (follow_up_fix || k in ['v', 'o']) {
@@ -1834,6 +1866,21 @@ fn tui(label_override ?string) {
 				marks = api.marks() or { status = 'error: ${err}'; continue }
 				marks_stamp = api.marks_stamp()
 				changed = []bool{len: tui_tab_order.len, init: true}
+			}
+			't', 'E' {
+				if view !in [2, 3] { continue }
+				if api.repo == '' || input == '' {
+					status = 'select an issue or PR/MR to edit'
+					continue
+				}
+				screen.width = 0
+				field := if k == 't' { SourceField.title } else { SourceField.description }
+				updated := tui_edit_source(api, input, field, saved) or { status = err.msg(); continue }
+				status = if updated { 'Updated ${field}.' } else { 'Edit cancelled.' }
+				if updated {
+					sources.request(api, label, state_filters, true)
+					if api.provider == 'gitlab' && view == 2 { loader.request(api, .advisories, true) }
+				}
 			}
 			'v', 'e', 'r', 'b', 'n', 'N', 's', 'C', 'M', 'R', 'S', 'B', '?' {
 				if view == tui_follow_ups && k != '?' { continue }

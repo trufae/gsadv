@@ -56,8 +56,7 @@ fn (api GitHub) source_text(s Source, with_patch bool) !string {
 		patch := api.request_diff('repos/${api.repo}/commits/${s.ref}', 'patch')!
 		return patch#[..200000]
 	}
-	endpoint := if s.kind == 'pull' { 'pulls' } else { 'issues' }
-	mut text := api.request('repos/${api.repo}/${endpoint}/${s.ref}', '--jq', jq_source)!
+	mut text := api.request(api.source_path(s), '--jq', jq_source)!
 	comments := api.request('--paginate', 'repos/${api.repo}/issues/${s.ref}/comments?per_page=100',
 		'--jq', '.[] | "### @\\(.user.login)\n\\(.html_url)\n\n\\(.body // "")\n"')!
 	text += '\n## Discussion\n${comments}'
@@ -66,6 +65,26 @@ fn (api GitHub) source_text(s Source, with_patch bool) !string {
 		text += '\nPR patch:\n${patch#[..200000]}'
 	}
 	return text
+}
+
+fn (api GitHub) source_path(s Source) string {
+	endpoint := if s.kind == 'pull' { 'pulls' } else { 'issues' }
+	return 'repos/${api.repo}/${endpoint}/${s.ref}'
+}
+
+struct GitHubSourceText {
+	title string
+	body ?string
+}
+
+fn (api GitHub) source_field(s Source, field SourceField) !string {
+	item := json2.decode[GitHubSourceText](api.request(api.source_path(s))!)!
+	return if field == .title { item.title } else { item.body or { '' } }
+}
+
+fn (api GitHub) update_source_field(s Source, field SourceField, value string) ! {
+	payload_field := if field == .title { 'title' } else { 'body' }
+	api.send('PATCH', api.source_path(s), json2.encode({payload_field: value}), '.number')!
 }
 
 fn (api GitHub) pr_diff(ref string) !string {
