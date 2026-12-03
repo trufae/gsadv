@@ -185,8 +185,9 @@ embedded at build time. `GSADV_*` environment variables and the `--label`/
 `--grep` flags override the file for that run (the screen marks such values as not
 saved), and the file overrides `git config gsadv.*`.
 
-Press `m` to mark the selected item: `*` important, `@` work in progress, `^` pin
-(listed first), `-` ignore (dimmed, listed last) or `!` invalid (requires a reason).
+Press `m` to mark the selected item. Use `p` to pin it to the top of the list (📌).
+Other marks are `*` important, `@` work in progress, `-` ignore (dimmed, listed
+last) and `!` invalid (requires a reason).
 In Advisories/Disclosures, press `m` then `f` to mark the selected advisory or
 disclosure fixed (`✓`).
 Each item has one mark, with an optional note and the user and time that set it,

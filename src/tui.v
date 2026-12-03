@@ -253,7 +253,7 @@ j/k or mouse wheel: move; J/K or PgDn/PgUp (AvPág/RePág): move ten rows
 g/G jump to the first/last row
 a: actions for the selected item; the panel lists only what applies to the current tab
 m: mark the selected item for everyone using gsadv on this repository (other terminals
-   update within a second): * important, @ work in progress, ^ pin to the top,
+   update within a second): * important, @ work in progress, 📌 pin to the top,
    - ignore (dim, sort last), ! invalid (with a reason), ✓ fixed (advisories and follow-ups).
    In the mark menu, f sets fixed and u removes the mark.
    The mark, who set it, when and its note appear below the list.
@@ -1548,7 +1548,7 @@ fn tui(label_override ?string) {
 			if view in [0, tui_follow_ups] { kinds['f'] = 'fixed' }
 			choice := tui_dialog('Mark ${mark_name} for everyone using gsadv on ${api.repo}' +
 				if current.kind == '' { '' } else { '\nCurrent: ${current.describe()}' } +
-				'\n\ni * important\nw @ work in progress (note who and what)\np ^ pin to the top of the list\n' +
+				'\n\ni * important\nw @ work in progress (note who and what)\np 📌 pin to the top of the list\n' +
 				'x - ignore (dim, sort last)\n! ! invalid (requires a reason)\n' +
 				if 'f' in kinds { 'f ✓ fixed\n' } else { '' } +
 				'u   remove the mark\n\nChoose a key; Enter/Esc cancels.')

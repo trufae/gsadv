@@ -92,10 +92,10 @@ fn test_local_invalid_tags_preserve_columns_in_every_view_and_width() {
 			unmarked := term.strip_ansi(list.line(0, entries, advs, view, width, false))
 			list.mark_invalid(entries, {invalid_key(entry[0]): 'No released version affected'})
 			marked := term.strip_ansi(list.line(1, entries, advs, view, width, false))
-			if width < 4 {
+			if width < 5 {
 				assert marked == unmarked
 			} else {
-				assert unmarked.starts_with('  ')
+				assert unmarked.starts_with('   ')
 				assert marked == '!' + unmarked[1..]
 			}
 			mut cells := 0
@@ -128,7 +128,9 @@ fn test_marks_order_and_symbols() ! {
 	}, 0)
 	list.filter(advs, '', 'all')
 	assert list.visible == [2, 1, 0]
-	assert term.strip_ansi(list.line(2, advs, advs, 0, 120, false)).starts_with('^ ')
+	pinned_row := term.strip_ansi(list.line(2, advs, advs, 0, 120, false))
+	assert pinned_row.starts_with('📌 🟢 GHSA-three')
+	assert term.strip_ansi(list.line(1, advs, advs, 0, 120, false)).starts_with('   🟢 GHSA-two')
 	assert term.strip_ansi(list.line(0, advs, advs, 0, 120, false)).starts_with('- ')
 	list.filter(advs, 'triage first', 'all')
 	assert list.visible == [2]

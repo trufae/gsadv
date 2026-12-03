@@ -22,7 +22,7 @@ fn mark_symbol(kind string) string {
 		'invalid' { '!' }
 		'important' { '*' }
 		'wip' { '@' }
-		'pin' { '^' }
+		'pin' { '📌' }
 		'ignore' { '-' }
 		'fixed' { '✓' }
 		else { '' }
@@ -137,8 +137,8 @@ fn (api Repository) unmark_invalid(target string) ! {
 }
 
 fn marked_row(line string, symbol string, width int) string {
-	if width < 4 { return clip_line(line, line_width(width)) }
-	// Reserve the same two cells on every row so local marks cannot shift columns.
-	mark := if symbol == '' { '  ' } else { symbol + ' ' }
+	if width < 5 { return clip_line(line, line_width(width)) }
+	// Reserve two cells for the mark and one for the gap on every row.
+	mark := symbol + ' '.repeat(3 - cell_width(symbol))
 	return clip_line(mark + line, line_width(width))
 }
