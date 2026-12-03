@@ -11,24 +11,67 @@ fn (api Repository) issue_query(label string, view int, filter int) IssueQuery {
 	return IssueQuery{label, api.tui_states(view)[filter], kind}
 }
 
-fn (api Repository) issue_cache_path(query IssueQuery) string {
+fn cache_path(dir string, identity []string) string {
 	configured := os.getenv('XDG_CACHE_HOME')
 	base := if configured != '' { configured } else { os.join_path(os.home_dir(), '.cache') }
-	identity := json2.encode([api.provider, api.host, api.repo, query.label, query.state, query.kind.str()])
-	return os.join_path(base, 'gsadv', 'issues-v1', sha256.hexhash(identity) + '.json')
+	return os.join_path(base, 'gsadv', dir, sha256.hexhash(json2.encode(identity)) + '.json')
+}
+
+fn (api Repository) issue_cache_path(query IssueQuery) string {
+	return cache_path('issues-v1', [api.provider, api.host, api.repo, query.label, query.state, query.kind.str()])
 }
 
 fn save_issue_cache(path string, rows [][]string) ! {
+	save_cache(path, json2.encode(rows))!
+}
+
+fn save_cache(path string, content string) ! {
 	os.mkdir_all(os.dir(path), mode: 0o700)!
 	tmp := '${path}.${rand.ulid()}.tmp'
 	mut file := os.open_file(tmp, 'wb', 0o600)!
 	defer { os.rm(tmp) or {} }
-	file.write_string(json2.encode(rows)) or {
+	file.write_string(content) or {
 		file.close()
 		return err
 	}
 	file.close()
 	os.rename(tmp, path)!
+}
+
+// Last issue/PR/MR state viewed with v, used to badge rows updated since.
+struct Seen {
+	url string
+	updated string
+	comments int
+}
+
+fn (api Repository) seen_path() string {
+	return cache_path('seen-v1', [api.provider, api.host, api.repo])
+}
+
+fn (api Repository) seen() map[string]Seen {
+	mut seen := map[string]Seen{}
+	content := os.read_file(api.seen_path()) or { return seen }
+	for item in json2.decode[[]Seen](content) or { []Seen{} } {
+		seen[item.url] = item
+	}
+	return seen
+}
+
+fn (api Repository) mark_seen(row []string) ! {
+	if row.len < 7 { return }
+	mut seen := api.seen()
+	seen[row[0]] = Seen{row[0], row[6], row[5].int()}
+	save_cache(api.seen_path(), json2.encode(seen.values()))!
+}
+
+// 0: nothing new or never viewed; -1: updated without new comments; n: new comments.
+fn unread(row []string, seen map[string]Seen) int {
+	if row.len < 7 { return 0 }
+	last := seen[row[0]] or { return 0 }
+	if row[6] <= last.updated { return 0 }
+	added := row[5].int() - last.comments
+	return if added > 0 { added } else { -1 }
 }
 
 struct TuiIssuePage {

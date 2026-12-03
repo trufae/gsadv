@@ -238,7 +238,7 @@ fn (api GitLab) issues(label string) ![][]string {
 	for kind in ['issues', 'merge_requests'] {
 		for item in api.list[GitLabIssue]('${api.project()}/${kind}?scope=all&state=all&per_page=100${filter}')! {
 			rows << [gitlab_web_url(item.web_url), item.iid.str(), if kind == 'issues' { 'issue' } else { 'MR' },
-				item.state, item.title, item.user_notes_count.str()]
+				item.state, item.title, item.user_notes_count.str(), item.updated_at]
 		}
 	}
 	return rows
@@ -254,7 +254,7 @@ fn (api GitLab) issue_page(query IssueQuery, page int) !([][]string, bool) {
 	for line in lines {
 		item := json2.decode[GitLabIssue](line)!
 		rows << [gitlab_web_url(item.web_url), item.iid.str(), if query.kind == .pulls { 'MR' } else { 'issue' },
-			item.state, item.title, item.user_notes_count.str()]
+			item.state, item.title, item.user_notes_count.str(), item.updated_at]
 	}
 	return rows, rows.len == 100
 }

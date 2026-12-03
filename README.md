@@ -65,6 +65,9 @@ also have a merged filter. Each tab remembers its state and text filters.
 Results load in the background. The last complete result for each repository,
 label and state appears immediately on later runs while gsadv refreshes it.
 The cache lives under `$XDG_CACHE_HOME/gsadv/` or `~/.cache/gsadv/` by default.
+Viewing an issue, PR or MR with `v` records its update time and comment count there;
+when it changes later its title turns bold and a red badge shows the new comments
+(`❶`..`❿`, `❿+`), or `●` for other updates. Items never viewed are not badged.
 The `gsadv issues` CLI command lists all states.
 
 The commits tab only lists commits whose message matches the `grep` setting,

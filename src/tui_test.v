@@ -30,6 +30,8 @@ fn test_rows_fit_every_width() {
 			commit_tag_row('v1.0-界, v2.0 ' + title, w),
 			irow(['url', '123456789', 'issue', 'closed', title], [a], w),
 			irow(['url', '7', 'PR', 'open', title, '12345'], [a], w),
+			issue_row(['url', '7', 'PR', 'open', title, '12345'], a, w, 42),
+			issue_row(['url', '7', 'PR', 'open', title, '3'], a, w, -1),
 			row(['error:', title], w), crow(['error:', title], [a], w),
 			irow(['error:', title], [a], w)] {
 			plain := term.strip_ansi(line)
@@ -44,6 +46,31 @@ fn test_rows_fit_every_width() {
 	assert crow(['short', 'date', title], [a], 80).contains('short')
 	assert irow(['url', '7', 'PR', 'open', 'Fix', '3'], [][]string{}, 100).starts_with('#7       PR    open           3 ')
 	assert irow(['url', '7', 'PR', 'open', 'Fix', '3'], [][]string{}, 60) == '#7 PR open 3 Fix'
+	assert term.strip_ansi(issue_row(['url', '7', 'PR', 'open', 'Fix', '3'], []string{}, 100, 2)).starts_with('#7       PR    open         3 ❷ ')
+	assert term.strip_ansi(issue_row(['url', '7', 'PR', 'open', 'Fix', '3'], []string{}, 60, -1)) == '#7 PR open 3 ● Fix'
+}
+
+fn test_unread_counts_changes_since_last_view() {
+	old := os.getenv('XDG_CACHE_HOME')
+	dir := os.join_path(os.temp_dir(), 'gsadv-seen-${os.getpid()}')
+	os.setenv('XDG_CACHE_HOME', dir, true)
+	defer {
+		if old == '' { os.unsetenv('XDG_CACHE_HOME') } else { os.setenv('XDG_CACHE_HOME', old, true) }
+		os.rmdir_all(dir) or {}
+	}
+	api := Repository(GitLab{repo: 'group/repo', host: 'gitlab.com'})
+	row := ['https://gitlab.com/group/repo/-/issues/1', '1', 'issue', 'opened', 'Bug', '2', '2026-12-01T10:00:00.000Z']
+	assert unread(row, api.seen()) == 0
+	api.mark_seen(row)!
+	assert unread(row, api.seen()) == 0
+	mut newer := row.clone()
+	newer[6] = '2026-12-02T10:00:00.000Z'
+	assert unread(newer, api.seen()) == -1
+	newer[5] = '5'
+	assert unread(newer, api.seen()) == 3
+	assert unread(row[..6], api.seen()) == 0
+	assert unread_badge(3) == '❸' && unread_badge(10) == '❿' && unread_badge(11) == '❿+'
+	assert Repository(GitHub{repo: 'group/repo'}).seen().len == 0
 }
 
 fn test_small_layouts_and_scroll_limits() {

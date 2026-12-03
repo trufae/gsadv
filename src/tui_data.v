@@ -283,6 +283,7 @@ mut:
 	links []int
 	search []string
 	marks []Mark
+	unread []int
 	matches []int
 	visible []int
 	tags []CommitTag
@@ -332,6 +333,11 @@ fn (mut list TuiList) mark(entries [][]string, marks map[string]Mark, view int) 
 	}
 	list.formatted.clear()
 	list.filtered = false
+}
+
+fn (mut list TuiList) mark_unread(entries [][]string, seen map[string]Seen) {
+	list.unread = entries.map(unread(it, seen))
+	list.formatted.clear()
 }
 
 fn (mut list TuiList) filter(entries [][]string, query string, state string) {
@@ -394,7 +400,7 @@ fn (mut list TuiList) line(index int, entries [][]string, advs [][]string, view 
 			1 { commit_row(entries[index], a, width) }
 			4 { report_row(entries[index], width, kind == 'invalid') }
 			tui_follow_ups { follow_up_row(entries[index], width) }
-			else { issue_row(entries[index], a, width) }
+			else { issue_row(entries[index], a, width, list.unread[index] or { 0 }) }
 		}
 		normal := marked_row(if kind == 'ignore' { term.dim(term.strip_ansi(line)) } else { line }, mark_symbol(kind), width)
 		list.formatted[index] = TuiRow{normal, term.inverse(term.strip_ansi(normal))}

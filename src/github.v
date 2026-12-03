@@ -157,7 +157,7 @@ fn (api GitHub) issues_path(label string, state string) string {
 	return 'repos/${api.repo}/issues?state=${state}&per_page=100${filter}'
 }
 
-const jq_issues = '.[] | [(.pull_request.html_url // .html_url), .number, (if .pull_request then "PR" else "issue" end), .state, .title, .comments] | @tsv'
+const jq_issues = '.[] | [(.pull_request.html_url // .html_url), .number, (if .pull_request then "PR" else "issue" end), .state, .title, .comments, .updated_at] | @tsv'
 
 fn (api GitHub) issues(label string) ![][]string {
 	out := api.request('--paginate', api.issues_path(label, 'all'), '--jq', jq_issues)!

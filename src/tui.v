@@ -401,18 +401,33 @@ fn commit_tag_row(tags string, w int) string {
 
 fn irow(item []string, advs [][]string, w int) string {
 	i := if item.len > 0 { adv_of(advs, item[0]) } else { -1 }
-	return issue_row(item, if i >= 0 { advs[i] } else { []string{} }, w)
+	return issue_row(item, if i >= 0 { advs[i] } else { []string{} }, w, 0)
 }
 
-fn issue_row(item []string, a []string, w int) string {
+// ❶..❿ new comments since the last v, ● for other updates.
+fn unread_badge(n int) string {
+	return match true {
+		n < 0 { '●' }
+		n == 0 { '' }
+		n <= 10 { rune(0x2775 + n).str() }
+		else { '❿+' }
+	}
+}
+
+fn issue_row(item []string, a []string, w int, unread int) string {
 	if item.len < 5 {
 		return clip_line(item.join(' '), line_width(w))
 	}
 	mark := if a.len < 5 { term.dim('${'-':-20}') } else { color(a[1], '${a[0]:-20}') }
 	comments := if item.len > 5 { item[5] } else { '-' }
-	line := if w < 40 { '#${item[1]} ${item[4]}' } else if w < 80 {
-		'#${item[1]} ${item[2]} ${item[3]} ${comments} ${item[4]}'
-	} else { '${'#' + item[1]:-8} ${item[2]:-5} ${item[3]:-7} ${comments:8} ${mark} ${item[4]}' }
+	badge := unread_badge(unread)
+	styled := term.can_show_color_on_stdout() && badge != ''
+	title := if styled { term.bold(item[4]) } else { item[4] }
+	news := if badge == '' { '' } else if styled { ' ' + term.red(badge) } else { ' ' + badge }
+	pad := ' '.repeat(int_max(0, 8 - comments.len - if badge == '' { 0 } else { 1 + badge.runes().len }))
+	line := if w < 40 { '#${item[1]}${news} ${title}' } else if w < 80 {
+		'#${item[1]} ${item[2]} ${item[3]} ${comments}${news} ${title}'
+	} else { '${'#' + item[1]:-8} ${item[2]:-5} ${item[3]:-7} ${pad}${comments}${news} ${mark} ${title}' }
 	return clip_line(line, line_width(w))
 }
 
@@ -1231,6 +1246,7 @@ fn tui(label_override ?string) {
 			if changed[v] {
 				lists[v].rebuild(entries, advs, links, v)
 				lists[v].mark(entries, marks, v)
+				if v in [2, 3] && api.repo != '' { lists[v].mark_unread(entries, api.seen()) }
 				changed[v] = false
 			}
 			lists[v].filter(entries, queries[v], api.tui_states(v)[state_filters[v]])
@@ -1885,7 +1901,9 @@ fn tui(label_override ?string) {
 					continue
 				}
 				cooked()
+				mut viewed := k == 'v' && view in [2, 3] && selected >= 0 && show_input != ''
 				run(k, api, id, if k in ['e', 's', 'C'] { '' } else { show_input }) or {
+					viewed = false
 					if err.code() in [130, shown_failure] {
 						status = err.msg()
 					} else {
@@ -1894,6 +1912,10 @@ fn tui(label_override ?string) {
 					}
 				}
 				raw()
+				if viewed {
+					api.mark_seen(active_entries[selected]) or { status = 'seen state: ${err}' }
+					changed[2], changed[3] = true, true
+				}
 				if api.repo != '' { loader.request(api, .advisories, true) }
 				loader.request(api, .git_status, true)
 			}
