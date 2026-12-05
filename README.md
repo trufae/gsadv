@@ -36,6 +36,21 @@ from the current `HEAD`. Set `worktree_dir` in the TUI settings or
 `GSADV_WORKTREE_DIR` to choose where to create it. The default is `/tmp`.
 gsadv prints the path and branch and keeps them for you to review the changes.
 
+Add `--detach` to run the agent in a separate process and return before it
+finishes. Use `--json` to capture its run ID in a script.
+
+```sh
+gsadv issue-fix 42 --worktree --detach --json
+gsadv agents --json
+gsadv agent-show <id>
+gsadv agent-log <id> --follow
+gsadv agent-stop <id>
+gsadv agent-delete <id> --yes
+```
+
+Detached drafts and comments are saved for review. Use `gsadv resume <directory>`
+with the recovery path from `agent-show` to open them. See [agent runs](doc/ai-agent.md#agent-runs).
+
 ## Terminal UI
 
 Run `gsadv` inside a repository to open the terminal UI. Reports is selected while
@@ -144,10 +159,9 @@ On macOS, offloaded reports appear by directory name as soon as they are found.
 Opening one downloads it and makes its title, severity and other fields available.
 
 Press `a` to open the Actions menu. `f` in that menu, or
-`gsadv fix <REPORT.md> [context]`, asks the AI agent to confirm the bug first:
-reports may be false positives, so it must reproduce the crash or bug with a real
-reproducer against code built from the checkout before changing anything. Only a
-confirmed bug is fixed, with a regression test, and committed locally (never
+`gsadv fix <REPORT.md> [context]`, asks the AI agent to confirm the bug from
+source and existing evidence. A confirmed bug is fixed, checked with ordinary
+builds and regression tests, and committed locally (never
 pushed) with a subject tagged `##crash`, `##sandbox`, `##security` or `##vuln` and
 the report referenced on the third line as `* OSS-SCAN - <report id>`. The reply
 starts with a verdict (confirmed, false positive, already fixed or inconclusive)

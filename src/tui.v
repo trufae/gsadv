@@ -285,7 +285,7 @@ Ctrl+R reloads. A cycles the AI agent.
 ,: project settings saved in .gsadv.ini: issues/PRs/MRs label (empty shows all labels),
    commits git log -E --grep regex (empty shows all), antfind and attic directories
 Reports: REPORT.md files under antfind, skipping attic; Enter previews, e edits, f/F severity,
-   a then f confirms with a reproducer, then fixes and commits locally (OSS-SCAN - <id>).
+   a then f confirms the bug, then fixes and commits locally (OSS-SCAN - <id>).
    a then F reviews and applies the suggested patch without building or running it, then drafts
    the advisory from the files already in the report directory.
    a false positive is marked invalid. w views agent output (WIP.txt), o views the result (RESULT.md),
@@ -491,7 +491,7 @@ fn action_input(prompt string) ?string {
 }
 
 // Interactive actions start in cooked mode; input is a commit or URL.
-fn run(k string, api Repository, id string, input string) ! {
+fn run_tui_action(k string, api Repository, id string, input string) ! {
 	match k {
 		'C' {
 			credits_tui(api, id)!
@@ -1419,7 +1419,7 @@ fn tui(label_override ?string) {
 					continue
 				}
 				k = tui_dialog('Actions for ${report[3]}\n${hint}' + if mark_note == '' { '' } else { '\n${mark_note}' } +
-					'\n\nv view REPORT.md\ne edit REPORT.md in \$EDITOR\nf fix with AI after reproducing the bug (commits locally)\n' +
+					'\n\nv view REPORT.md\ne edit REPORT.md in \$EDITOR\nf fix with AI after confirming the bug (commits locally)\n' +
 					'F quickfix with AI using the suggested patch (no builds or tests)\n' +
 					if os.exists(wip_path(report[0])) { 'w view WIP.txt\n' } else { '' } +
 					if os.exists(result_path(report[0])) { 'o view RESULT.md\n' } else { '' } +
@@ -1828,7 +1828,7 @@ fn tui(label_override ?string) {
 				}
 				cooked()
 				mut viewed := k == 'v' && view == 2 && selected >= 0 && show_input != ''
-				run(k, api, id, if k in ['e', 's', 'C'] { '' } else { show_input }) or {
+				run_tui_action(k, api, id, if k in ['e', 's', 'C'] { '' } else { show_input }) or {
 					viewed = false
 					if err.code() in [130, shown_failure] {
 						status = err.msg()

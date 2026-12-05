@@ -40,6 +40,12 @@ const help = 'Usage: gsadv [-r namespace/repo|url] [--provider github|gitlab] [-
   quickfix <REPORT.md> [context] review and apply the suggested patch without builds or tests
   follow-up <RESULT.md> <item number> [context] ask the AI to fix one follow-up locally
   --worktree               run an AI task in a new Git worktree and branch from HEAD
+  --detach                 start an AI task in a separate process and return immediately
+  agents [--json]          list local AI runs from all projects
+  agent-show <id>          show status, task, checkout and recovery path for a run
+  agent-log <id> [--follow] [--stdout]  read progress or raw agent stdout
+  agent-stop <id>          interrupt a running agent
+  agent-delete <id> [--yes]  delete logs and detached recovery for a stopped run
   resume <directory> [--batch] continue saved work without running the AI again
   continue <directory>     rerun the AI of a failed run in its saved conversation
   recover <log|directory> [opts] turn a saved claude.jsonl into Markdown (partial replies)
@@ -84,7 +90,7 @@ const cli_globals = {
 	'--grep': 'GSADV_GREP'
 }
 
-const cli_flags = ['json', 'batch', 'yes', 'diff', 'include-existing', 'new-only', 'worktree']
+const cli_flags = ['json', 'batch', 'yes', 'diff', 'include-existing', 'new-only', 'worktree', 'detach', 'follow', 'stdout']
 const cli_values = ['kind', 'state', 'name', 'file', 'mark']
 
 struct Cli {
@@ -105,13 +111,16 @@ fn cli_options(command string) []string {
 		'mark', 'marks', 'unmark', 'ls', 'show', 'review-drafts' { ['json', 'batch'] }
 		'status', 'log', 'invalid', 'cve', 'approve' { ['batch'] }
 		'draft', 'publish', 'close', 'reopen' { ['json', 'batch', 'yes'] }
-		'review', 'pr-review', 'issue-review' { ['json', 'batch', 'worktree'] }
+		'review', 'pr-review', 'issue-review' { ['json', 'batch', 'worktree', 'detach'] }
 		'resume', 'apply-review' { ['json', 'batch'] }
-		'issue-fix', 'issue-related', 'similar', 'fix', 'quickfix', 'follow-up' { ['worktree'] }
+		'issue-fix', 'issue-related', 'similar', 'fix', 'quickfix', 'follow-up' { ['json', 'batch', 'worktree', 'detach'] }
 		'post-review' { ['json', 'batch', 'yes'] }
 		'comment' { ['file', 'batch', 'yes', 'json'] }
-		'new' { ['file', 'batch', 'json', 'worktree'] }
+		'new' { ['file', 'batch', 'json', 'worktree', 'detach'] }
 		'edit' { ['file', 'batch', 'json'] }
+		'agents', 'agent-show', 'agent-stop' { ['json', 'batch'] }
+		'agent-log' { ['follow', 'stdout'] }
+		'agent-delete' { ['yes', 'json', 'batch'] }
 		else { []string{} }
 	}
 }
@@ -157,9 +166,10 @@ fn parse_cli(args []string) !Cli {
 	}
 	min_args, max_args := match cli.command {
 		'tui', 'ls', 'issues' { 0, 1 }
-		'log', 'prs', 'watch', 'marks', 'review-drafts' { 0, 0 }
+		'log', 'prs', 'watch', 'marks', 'review-drafts', 'agents' { 0, 0 }
 		'issue', 'pr', 'show', 'status', 'credits', 'edit', 'import', 'continue', 'resume',
-		'apply-review', 'post-review', 'unmark', 'cve', 'approve', 'draft', 'publish', 'close', 'reopen' { 1, 1 }
+		'apply-review', 'post-review', 'unmark', 'cve', 'approve', 'draft', 'publish', 'close', 'reopen',
+		'agent-show', 'agent-log', 'agent-stop', 'agent-delete' { 1, 1 }
 		'mark', 'invalid', 'comment', 'review', 'pr-review', 'issue-fix', 'issue-review', 'issue-related',
 		'similar', 'fix', 'quickfix' { 1, -1 }
 		'follow-up' { 2, -1 }
@@ -176,11 +186,18 @@ fn parse_cli(args []string) !Cli {
 		if cli.command == 'comment' && (cli.args.len != 1 || 'yes' !in cli.options) {
 			return error('use comment <URL> --file <path|-> --yes')
 		}
-	} else if cli.command in ['new', 'edit', 'comment'] && cli.has('batch', 'json', 'yes') {
+	} else if cli.command in ['new', 'edit', 'comment'] && cli.has('batch', 'json', 'yes') && !cli.has('detach') {
 		return error('gsadv ${cli.command} requires --file for batch or JSON use')
 	}
-	if cli.command == 'new' && cli.args.len == 0 && cli.has('worktree') {
-		return error('new --worktree requires an AI source argument')
+	if cli.command == 'new' && cli.args.len == 0 && cli.has('worktree', 'detach') {
+		return error('new --worktree or --detach requires an AI source argument')
+	}
+	if cli.command in ['issue-fix', 'issue-related', 'similar', 'fix', 'quickfix', 'follow-up']
+		&& cli.has('batch', 'json') && !cli.has('detach') {
+		return error('gsadv ${cli.command} requires --detach for batch or JSON use')
+	}
+	if cli.command == 'agent-delete' && cli.has('batch', 'json') && !cli.has('yes') {
+		return error('agent-delete requires --yes for batch or JSON use')
 	}
 	if cli.command == 'post-review' && !cli.has('yes') { return error('post-review requires --yes') }
 	if cli.command in ['draft', 'publish', 'close', 'reopen'] && cli.has('batch', 'json') && !cli.has('yes') {
@@ -215,6 +232,7 @@ fn run_cli(cli Cli) ! {
 		'help' { println(help); return }
 		'version' { println('gsadv ${version}'); return }
 		'recover' { return cmd_recover(cli.args) }
+		'agents', 'agent-show', 'agent-log', 'agent-stop', 'agent-delete' { return cli_agents(cli) }
 		'continue' { return cmd_continue(os.real_path(id)) }
 		'resume' {
 			if cli.has('batch', 'json') { return cli_review(os.real_path(id), false, cli.has('json')) }
@@ -234,7 +252,7 @@ fn run_cli(cli Cli) ! {
 	input := if cli.command in ['new', 'review', 'pr-review', 'comment', 'similar', 'invalid', 'mark', 'unmark',
 		'issue', 'pr', 'issue-fix', 'issue-review', 'issue-related'] { id } else { '' }
 	api := configured_repository(input) or {
-		if cli.command == 'review' && !cli.has('batch', 'json') {
+		if cli.command == 'review' && (!cli.has('batch', 'json') || cli.has('detach')) {
 			if commit := local_commit_source(id) { return cmd_local_review(commit, cli.context(), cli) }
 		}
 		return error('cannot select repository: ${err}')

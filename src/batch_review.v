@@ -50,6 +50,10 @@ fn prepare_batch_review(dir string, run_ai bool) !BatchReview {
 	if run_ai { enter_worktree(session)! }
 	previous := os.signal_opt(.int, interrupt_edit)!
 	defer { os.signal_opt(.int, previous) or {} }
+	return finish_batch_review(dir, session, run_ai)
+}
+
+fn finish_batch_review(dir string, session EditSession, run_ai bool) !BatchReview {
 	if session.kind == 'review' {
 		original := os.read_file(os.join_path(dir, 'original.md'))!
 		prepare_advisory_edit(dir, session, original, run_ai, '')!

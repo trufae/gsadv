@@ -127,5 +127,7 @@ fn cmd_follow_up(path string, selector string, ctx string, cli Cli) ! {
 	}
 	if item == '' { return error('follow-up item missing or changed in ${full}; reload the list') }
 	prompt := render(prompt_follow_up, {'path': full, 'item': item, 'ctx': ctx})
-	start_ai_workflow(start_session(EditSession{id: root, kind: 'follow-up'}, item, prompt)!, cli)!
+	number := items.index(item) + 1
+	session := EditSession{id: root, kind: 'follow-up', target: '${full}#item=${number}'}
+	start_ai_workflow(start_session(session, item, prompt)!, cli)!
 }

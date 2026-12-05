@@ -66,14 +66,14 @@ fn dispatch_cli(cli Cli, api Repository) ! {
 		'status' { println(api.status(id)!) }
 		'credits' { return credits_tui(api, id) }
 		'review' {
-			if api.is_advisory(id) || batch {
+			if api.is_advisory(id) || (batch && !cli.has('detach')) {
 				api.check_advisory_id(id)!
-				return start_ai_workflow(start_advisory_review(api, id, ctx, batch)!, cli)
+				return start_ai_workflow(start_advisory_review(api, id, ctx, batch || cli.has('detach'))!, cli)
 			}
 			return cmd_source_review(api, id, ctx, cli)
 		}
 		'review-drafts' { return cli_json(api.review_drafts()!) }
-		'pr-review' { return start_ai_workflow(start_pr_review(api, id, ctx, batch)!, cli) }
+		'pr-review' { return start_ai_workflow(start_pr_review(api, id, ctx, batch || cli.has('detach'))!, cli) }
 		'comment' {
 			if file := cli.options['file'] {
 				target := api.discussion_source(id, .mixed)!
@@ -87,7 +87,7 @@ fn dispatch_cli(cli Cli, api Repository) ! {
 			}
 		}
 		'issue-review', 'issue-fix', 'issue-related' {
-			return start_ai_workflow(start_issue_workflow(api, cli.command, id, ctx, batch)!, cli)
+			return start_ai_workflow(start_issue_workflow(api, cli.command, id, ctx, cli.command == 'issue-review' && (batch || cli.has('detach')))!, cli)
 		}
 		'similar' { return cmd_similar(api, id, ctx, cli) }
 		'fix', 'quickfix' { return cmd_fix(api, id, ctx, cli.command == 'quickfix', cli) }

@@ -13,7 +13,7 @@
 | `GSADV_WORKTREE_DIR` | `/tmp` | parent of AI worktrees. Set `worktree_dir` in project settings or `gsadv.worktree-dir` in Git config. Relative paths start at the main checkout. |
 | `EDITOR` | `vi` | editor for drafts and reviews |
 | `PAGER` | `less` | advisory and issue/PR viewer when `r2` is not on `PATH` |
-| `XDG_STATE_HOME` | `~/.local/state` | base directory for persistent CVE request records and invalid tags |
+| `XDG_STATE_HOME` | `~/.local/state` | base directory for persistent CVE request records, invalid tags and agent runs |
 | `XDG_CACHE_HOME` | `~/.cache` | base directory for cached TUI issue and PR/MR list results under `gsadv/issues-v1/` |
 
 The tool was renamed from `ghadv` to `gsadv`. Each `GSADV_*` variable takes precedence

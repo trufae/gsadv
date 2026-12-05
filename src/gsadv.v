@@ -39,5 +39,9 @@ fn die(err IError) {
 }
 
 fn main() {
+	if os.args.len == 3 && os.args[1] == '--agent-worker' {
+		agent_worker(os.args[2]) or { die(err) }
+		return
+	}
 	run_cli(parse_cli(os.args[1..]) or { die(err) }) or { die(err) }
 }

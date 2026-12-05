@@ -73,14 +73,40 @@ export GSADV_AI='pmai --progress "$(cat)"'
 ```
 
 Other custom commands run exactly as configured, with stdout saved as plain text
-in `reply.txt` and stderr inherited. Use their progress/verbose options when needed;
+in `reply.txt` and stderr streamed through the progress log. Use their progress/verbose options when needed;
 keep diagnostic output on stderr and the final advisory on stdout. In particular,
 custom Claude commands with extra flags are not automatically converted to JSON mode.
 
+## Agent runs
+
+Every AI run records its command, task, checkout, PID, progress and raw stdout in
+its own directory under `$XDG_STATE_HOME/gsadv/agents/` (default
+`~/.local/state/gsadv/agents/`). `gsadv agents --json` lists runs across projects.
+`gsadv agent-show <id>` displays the run details. Read progress with
+`gsadv agent-log <id>`. Add `--follow` to wait for new output or `--stdout`
+to read the raw agent output, including Claude events.
+
+`--detach` starts the AI without an editor or viewer and lets the CLI exit
+while the worker continues. The launch accepts `--json` for scripts.
+Runs show as starting, running, interrupting, completed, failed, interrupted or
+lost if the worker vanishes without recording an outcome. `gsadv agent-stop <id>`
+asks the worker to signal its agent process group. `gsadv agent-delete <id> --yes`
+removes a stopped run's log and detached recovery directory. Git worktrees and
+branches remain available for review.
+
+Use `gsadv resume <directory>` with the recovery path to open a saved draft,
+comment or result. Detached advisory reviews also support
+`gsadv resume <directory> --batch --json` and `gsadv apply-review <directory>`.
+
+Pair `--detach` with `--worktree` to leave the initiating checkout available
+while the agent uses a fresh branch from its committed `HEAD`. Configure the
+parent directory with `worktree_dir` (see [configuration](configuration.md)).
+
 ## What the agent sees
 
-The agent runs in the current directory, so it can inspect the checkout, `git log`, tags and
-`gh` or `glab` for the selected provider, and build and run reproducers against vulnerable and patched revisions.
+The agent runs in the current directory or the selected worktree. It can inspect
+the checkout, Git history and tags, existing validation evidence, and `gh` or
+`glab` for the selected provider.
 For a GitHub issue/PR or GitLab issue/MR URL, the prompt includes its title, body and discussion comments.
 PRs/MRs also include their patch and merge metadata. The agent is told to verify the checkout
 matches the source repository, follow linked fixes, treat source content as evidence rather
@@ -103,7 +129,7 @@ is the same as GitHub; saving a GitLab edit does not alter confidentiality.
 
 - whether the patch is actually a security fix
 - root cause, attack surface, CWE and CVSS
-- reproduction steps and results, distinguishing tests actually run from suggested tests,
+- defensive validation, distinguishing tests actually run from suggested tests,
   impact limits, mitigations and unresolved uncertainty in the advisory description
 - first affected and first fixed release — never assume every release before the fix is
   vulnerable; check tags and backports
@@ -132,11 +158,10 @@ The agent verifies the checkout and revision, reconstructs the original root cau
 fix, then searches sibling implementations, callers and alternative paths for variants
 that remain reachable in current code. It must check guards and data flow, not just syntax.
 
-The reply is a Markdown findings report with locations, triggers, impact, confidence,
-evidence and reproduction steps. Confirmed findings, unverified leads and limitations
-are separated; tests actually run must be distinguished from suggested tests. No findings
-is a valid result. The prompt instructs the agent to preserve tracked files and remote
-state and keep local reproduction work in an isolated temporary directory.
+The reply is a Markdown findings report with locations, preconditions, impact, confidence,
+evidence and defensive verification. It identifies confirmed findings, unverified leads
+and limitations. No findings is a valid result. The agent preserves tracked files and
+remote state.
 
 The report opens in the usual Markdown viewer. Source evidence, prompt and raw reply
 remain in the private recovery directory, including after success. `gsadv resume <directory>`

@@ -13,12 +13,13 @@ matching syntax alone is not evidence of a bug. Look for incomplete fixes and va
 reachable in the current revision, not just the already fixed original vulnerability.
 Check the existing advisories below for duplicates and explain how each new finding differs.
 Investigate and report only: do not modify tracked files, commit changes, or create or update remote
-advisories, issues or PRs/MRs. Any local reproduction work must use an isolated temporary directory.
+advisories, issues or PRs/MRs. Use defensive source inspection and ordinary regression coverage.
+Do not develop or reproduce exploits, probe targets or generate attack instructions.
 
 Return a Markdown findings report, not a rewritten advisory. Start with the original bug pattern
 and search scope. For each high-confidence finding include the file and line, function, relevant
 code, root cause, relationship to the template, reachable trigger and preconditions, impact,
-confidence and supporting evidence. Include a minimal reproducer or verification steps when possible,
+confidence and supporting evidence. Describe defensive verification when possible,
 clearly distinguishing tests actually run from suggested tests. Separate unverified leads and
 limitations from confirmed findings. Do not invent vulnerabilities or claim unrun tests passed.
 If no additional bugs are confirmed, say so explicitly and summarize what was checked.

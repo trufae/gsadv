@@ -53,6 +53,7 @@ struct EditSession {
 	draft_id string
 	worktree string
 	branch string
+	target string
 }
 
 fn C._exit(int)
@@ -103,6 +104,7 @@ fn interrupt_edit(_ os.Signal) {
 
 fn start_ai_workflow(dir string, cli Cli) ! {
 	if cli.has('worktree') { prepare_worktree(dir)! }
+	if cli.has('detach') { return launch_detached_agent(dir, cli.has('json')) }
 	if cli.has('batch', 'json') { return cli_review(dir, true, cli.has('json')) }
 	return resume_edit(dir, true)
 }
@@ -132,6 +134,9 @@ fn cmd_continue(id string) ! {
 }
 
 fn continue_edit(dir string, run_ai bool, resume string) ! {
+	mut guard := filelock.new_file(os.join_path(dir, 'session.json'))
+	if !guard.try_acquire() { return error('recovery session is unavailable or in use: ${dir}') }
+	defer { guard.release() }
 	session := read_edit_session(dir)!
 	local_review := session.kind == 'local-review'
 	follow_up := session.kind == 'follow-up'
@@ -156,6 +161,8 @@ fn continue_edit(dir string, run_ai bool, resume string) ! {
 	if session.kind == 'issue-related' { return resume_related_issues(dir, session, run_ai, resume) }
 	fix := session.kind in ['fix', 'quickfix']
 	if fix || session.kind == 'similar' {
+		mut report_guard := if fix { lock_report_fix(session.id)! } else { filelock.FileLock{} }
+		defer { if fix { report_guard.release() } }
 		if run_ai {
 			// WIP.txt next to the report shows every gsadv that a fix is running and
 			// keeps its log; it stays behind if the run fails or is interrupted.
@@ -166,28 +173,12 @@ fn continue_edit(dir string, run_ai bool, resume string) ! {
 			}
 			if fix { recover_advisory(session.id, started) }
 		}
-		path := os.join_path(dir, 'reply.txt')
-		report := os.read_file(path)!
-		if report.trim_space() == '' {
-			return ai_error(dir, 'empty ${if fix { 'fix summary' } else { 'findings report' }}')
-		}
-		mut saved := path
-		if fix || is_report(session.id) {
-			// Keep the result with the finding so it moves to the attic with it.
-			target := if fix { result_path(session.id) } else { similar_path(session.id) }
-			if _ := os.write_file(target, report) {
-				saved = target
-				if fix { os.rm(wip_path(session.id)) or {} }
-			} else {
-				eprintln('Could not save ${target}: ${err}')
-			}
-		}
-		println('${if fix { 'Fix summary' } else { 'Findings report' }} saved in ${saved}')
+		report, saved := save_workflow_report(dir, session)!
 		outcome := if fix { fix_outcome(session, report) } else { '' }
 		view_text(report, .markdown)!
 		if outcome != '' { println(outcome) }
 		// Resuming without the agent can display a partial reply from an interrupted run.
-		if run_ai && saved != path { cleanup_session(dir) }
+		if run_ai && saved != os.join_path(dir, 'reply.txt') { cleanup_session(dir) }
 		return
 	}
 	orig := os.read_file(os.join_path(dir, 'original.md'))!
@@ -226,6 +217,28 @@ fn continue_edit(dir string, run_ai bool, resume string) ! {
 		cleanup_session(dir)
 		return
 	}
+}
+
+fn save_workflow_report(dir string, session EditSession) !(string, string) {
+	fix := session.kind in ['fix', 'quickfix']
+	path := os.join_path(dir, 'reply.txt')
+	report := os.read_file(path)!
+	if report.trim_space() == '' {
+		return ai_error(dir, 'empty ${if fix { 'fix summary' } else { 'findings report' }}')
+	}
+	mut saved := path
+	if fix || is_report(session.id) {
+		// Keep the result with the finding so it moves to the attic with it.
+		target := if fix { result_path(session.id) } else { similar_path(session.id) }
+		if _ := os.write_file(target, report) {
+			saved = target
+			if fix { os.rm(wip_path(session.id)) or {} }
+		} else {
+			eprintln('Could not save ${target}: ${err}')
+		}
+	}
+	println('${if fix { 'Fix summary' } else { 'Findings report' }} saved in ${saved}')
+	return report, saved
 }
 
 fn prepare_advisory_edit(dir string, session EditSession, orig string, run_ai bool, resume string) !string {
@@ -380,19 +393,15 @@ fn agent_command(ai string, edits bool, add_dir string, resume string) string {
 	return ai
 }
 
-// Keep stdout on disk from the start so interruption cannot discard pipe buffers.
-// stderr is inherited; Claude's structured stdout needs a separate progress reader.
-// edits lets the default Claude preset change files; custom GSADV_AI commands set their own permissions.
-// add_dir gives the claude, codex and pmai presets access to another directory.
-// tee, when set, receives a copy of the agent's progress and output as it streams.
-// resume continues the conversation saved in the directory: the agent keeps the
-// context and the work of the interrupted run, and appends to the same transcript.
-fn ask_ai(dir string, advisory bool, edits bool, tee string, add_dir string, resume string) ! {
+// The worker owns the process group. Only the worker signals it, so an interrupt
+// requested from another session can never target a recycled PID from metadata.
+fn run_agent(path string, run AgentRun, invocation AgentInvocation) ! {
+	dir, resume := run.recovery, invocation.resume
 	pf := os.join_path(dir, if resume == '' { 'prompt.txt' } else { 'prompt.continue.txt' })
 	of := os.join_path(dir, 'reply.txt')
-	ai := setting('AI') or { agents[0] }
+	ai := run.agent
 	claude := ai == agents[0]
-	command := agent_command(ai, edits, add_dir, resume)
+	command := agent_command(ai, invocation.edits, invocation.add_dir, resume)
 	log := if claude { os.join_path(dir, 'claude.jsonl') } else { of }
 	if resume == '' {
 		os.write_file(of, '')!
@@ -400,50 +409,69 @@ fn ask_ai(dir string, advisory bool, edits bool, tee string, add_dir string, res
 	}
 	mut input := os.open(log)!
 	defer { input.close() }
+	mut archive := os.open_append(os.join_path(path, agent_stdout))!
+	defer { archive.close() }
 	mut process := os.new_process('sh')
-	process.set_args(['-c', '{ ${command}\n} < "\$1" >> "\$2"', 'sh', pf, log, add_dir])
-	mut stream := ClaudeStream{advisory: advisory, tee: tee}
+	process.set_args(['-c', '{ ${command}\n} < "\$1" >> "\$2"', 'sh', pf, log, invocation.add_dir])
+	process.use_pgroup = true
+	mut stream := ClaudeStream{advisory: invocation.advisory, tee: invocation.tee}
 	stream.say('running ${ai} ...')
 	// A resumed transcript keeps its earlier events, so only the new ones are read.
 	mut offset := u64(os.file_size(log))
 	mut stopwatch := time.new_stopwatch()
+	if run.stop_requested(path) { return error_with_code('Agent interrupted', 130) }
 	process.run()
 	defer { process.close() }
+	if process.pid <= 1 { return error('could not start agent command') }
 	mut next_update := 10
+	mut stopping := -1
+	mut stop_signal := 0
 	for {
 		alive := process.is_alive()
-		if claude {
-			for {
-				data := input.read_bytes_at(8192, offset)
-				if data.len == 0 { break }
-				offset += u64(data.len)
+		// Limit each live read so a busy agent cannot starve the interrupt check.
+		for _ in 0 .. 64 {
+			data := input.read_bytes_at(8192, offset)
+			if data.len == 0 { break }
+			offset += u64(data.len)
+			archive.write(data) or { eprintln('Could not save a chunk of agent stdout: ${err}') }
+			if claude {
 				stream.feed(data.bytestr(), of, false)
-			}
-		} else if tee != '' {
-			// Other agents write their reply straight to reply.txt; mirror it.
-			for {
-				data := input.read_bytes_at(8192, offset)
-				if data.len == 0 { break }
-				offset += u64(data.len)
-				append_text(tee, data.bytestr())
+			} else {
+				append_text(invocation.tee, data.bytestr())
 			}
 		}
-		if !alive { break }
+		archive.flush()
+		if alive && stopping < 0 && run.stop_requested(path) {
+			stopping = int(stopwatch.elapsed().milliseconds())
+			stream.say('[gsadv] interrupt requested')
+		}
+		if stopping >= 0 {
+			elapsed := int(stopwatch.elapsed().milliseconds()) - stopping
+			signal := if elapsed >= 2000 { int(os.Signal.kill) } else if elapsed >= 1000 { int(os.Signal.term) } else { int(os.Signal.int) }
+			if signal != stop_signal {
+				C.kill(-process.pid, signal)
+				stop_signal = signal
+			}
+			if !alive && (signal == int(os.Signal.kill) || C.kill(-process.pid, 0) != 0) { break }
+		} else if !alive && offset >= u64(os.file_size(log)) {
+			break
+		}
 		seconds := int(stopwatch.elapsed().seconds())
 		if seconds >= next_update {
 			stream.say('[gsadv] agent still running (${format_elapsed(seconds)} elapsed)')
 			next_update = seconds + 10
 		}
-		time.sleep(100 * time.millisecond)
+		time.sleep(agent_poll)
 	}
 	process.wait()
 	if claude { stream.feed('', of, true) }
+	if stopping >= 0 { return error_with_code('Agent interrupted', 130) }
 	if process.code != 0 {
 		detail := if stream.failure == '' { '' } else { '; ${stream.failure}' }
-		return error('agent exited with status ${process.code}${detail}; output saved in ${log}')
+		return error_with_code('agent exited with status ${process.code}${detail}; output saved in ${log}', process.code)
 	}
 	if claude && (stream.failure != '' || !stream.finished) {
-		reason := if stream.failure != '' { stream.failure } else if advisory {
+		reason := if stream.failure != '' { stream.failure } else if invocation.advisory {
 			'Claude exited without a final advisory'
 		} else { 'Claude exited without a final result' }
 		return error('${reason}; event log saved in ${log}')
@@ -1049,7 +1077,11 @@ fn cmd_new(api Repository, input string, ctx string, cli Cli) ! {
 		'evidence': evidence
 		'finding':  finding
 	})
-	start_ai_workflow(start_edit(api, '', 'new', '', prompt)!, cli)!
+	session := EditSession{
+		repo: api.repo, kind: 'new', provider: api.provider, host: api.host
+		advisory_label: gitlab_advisory_label(), target: if s.url == '' { s.ref } else { s.url }
+	}
+	start_ai_workflow(start_session(session, '', prompt)!, cli)!
 }
 
 // Create a draft from a finding's ADVISORY.md: given directly, next to a REPORT.md, in a

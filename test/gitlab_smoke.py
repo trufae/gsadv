@@ -1138,7 +1138,7 @@ if path.name == 'view.md':
         until('<path> save')
         os.write(master, b'q')
         until('Press Enter to return')
-        assert 'Build the code, then reproduce the bug' in (root / 'prompt').read_text()
+        assert 'Build and run the relevant tests against the fixed code' in (root / 'prompt').read_text()
         assert (finding / 'RESULT.md').read_text().startswith('Verdict: inconclusive')
         os.write(master, b'\r')
         until('[Reports 1 (all)]')

@@ -23,22 +23,32 @@ fn start_issue_workflow(api Repository, cmd string, input string, ctx string, ba
 
 fn resume_implementation(dir string, session EditSession, run_ai bool, resume string) ! {
 	if run_ai {
-		if session.kind == 'follow-up' {
-			checkout := if session.worktree == '' { session.id } else { session.worktree }
-			if (git_checkout_root() or { '' }) != checkout {
-				return error('run follow-up in the saved checkout at ${checkout}')
-			}
-		} else {
-			api := repository_location(session.repo, session.provider, session.host)!
-			verify_issue_checkout(api)!
-		}
-		ask_ai(dir, false, true, '', '', resume) or { return ai_error(dir, err.msg()) }
+		verify_implementation_checkout(session)!
+		add_dir := if session.kind == 'follow-up' && session.target != '' { os.dir(session.target.all_before('#item=')) } else { '' }
+		ask_ai(dir, false, true, '', add_dir, resume) or { return ai_error(dir, err.msg()) }
 	}
+	report := implementation_summary(dir)!
+	view_text(report, .markdown)!
+}
+
+fn implementation_summary(dir string) !string {
 	path := os.join_path(dir, 'reply.txt')
 	report := os.read_file(path)!
 	if report.trim_space() == '' { return ai_error(dir, 'empty implementation summary') }
 	println('Implementation summary saved in ${path}')
-	view_text(report, .markdown)!
+	return report
+}
+
+fn verify_implementation_checkout(session EditSession) ! {
+	if session.kind == 'follow-up' {
+		checkout := if session.worktree == '' { session.id } else { session.worktree }
+		root := git_checkout_root() or { return error('run follow-up in the saved checkout at ${checkout}') }
+		if os.real_path(root) != os.real_path(checkout) {
+			return error('run follow-up in the saved checkout at ${checkout}')
+		}
+	} else {
+		verify_issue_checkout(repository_location(session.repo, session.provider, session.host)!)!
+	}
 }
 
 fn verify_issue_checkout(api Repository) ! {
@@ -64,7 +74,7 @@ struct RelatedIssues {
 	comments []RelatedIssueComment
 }
 
-fn resume_related_issues(dir string, session EditSession, run_ai bool, resume string) ! {
+fn prepare_related_issues(dir string, session EditSession, run_ai bool, resume string) !RelatedIssues {
 	api := repository_location(session.repo, session.provider, session.host)!
 	plan_path := os.join_path(dir, 'related.json')
 	if !os.is_file(plan_path) {
@@ -87,7 +97,12 @@ fn resume_related_issues(dir string, session EditSession, run_ai bool, resume st
 		}
 		os.write_file(plan_path, json2.encode(plan))!
 	}
-	plan := json2.decode[RelatedIssues](os.read_file(plan_path)!)!
+	return json2.decode[RelatedIssues](os.read_file(plan_path)!)
+}
+
+fn resume_related_issues(dir string, session EditSession, run_ai bool, resume string) ! {
+	api := repository_location(session.repo, session.provider, session.host)!
+	plan := prepare_related_issues(dir, session, run_ai, resume)!
 	println(plan.summary)
 	for i, draft in plan.comments {
 		target := api.source(draft.url)!

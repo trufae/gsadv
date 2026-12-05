@@ -1,7 +1,9 @@
 Write a self-contained advisory: readers must not need your private review notes.
 Put all useful technical findings in the Markdown description after the --- separator, including
 the root cause and affected functions, attack preconditions, impact and its limits, CWE/CVSS reasoning,
-reproduction steps and results, introduction/fix commits and release evidence, and available mitigations.
+defensive validation, introduction/fix commits and release evidence, and available mitigations.
+Use code review and existing evidence. Do not develop or reproduce exploits, probe targets or add
+attack instructions.
 Include relevant uncertainty, missing evidence and verification limits in the description too;
 distinguish tests actually run from suggested tests and confirmed facts from unverified claims.
 Include references to related findings, reports and advisories with their original IDs, source links
@@ -14,7 +16,7 @@ Put names, handles and scan references (such as OSS-SCAN and scan-coverity with 
 captured in credits in Acknowledgements, with source links. Do not invent usernames from scan IDs
 or assume the fix author discovered the vulnerability. State unresolved attribution in the description
 when relevant, leaving credits empty if no GitHub login can be verified.
-Use the relevant sections (Impact, Details, Proof of concept, Patches, Workarounds, References,
+Use the relevant sections (Impact, Details, Validation, Patches, Workarounds, References,
 Acknowledgements) as needed; do not invent evidence or fill sections with unsupported claims.
 Before replying, check that every substantive finding or caveat in your notes also appears in the
 advisory where it belongs. Notes and header comments are discarded when saving to GitHub.
