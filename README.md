@@ -16,12 +16,18 @@ Use the same CLI in cron or from an agent. The examples below use GitHub; pass a
 GitLab project URL to use the same tracker and local triage commands there.
 
 ```sh
+gsadv -r owner/repo search-advisories --keyword RPRJ --json
 gsadv -r owner/repo issues --kind issue --state open --json
 gsadv -r owner/repo prs --state open --json
 gsadv -r owner/repo pr 42 --diff
 gsadv -r owner/repo mark https://github.com/owner/repo/pull/42 pinned
 gsadv -r owner/repo watch --name reminders --new-only --json
 ```
+
+`search-advisories` matches a literal keyword, ignoring case, in advisory IDs,
+CVE IDs, summaries and descriptions. Use the resulting IDs with
+`gsadv show <id>` to print the advisory. An optional state limits the search,
+using the same states as `gsadv ls`.
 
 The first watch run establishes a baseline. Later runs report newly seen items
 from every page, with `[]` when nothing changed. Omit `--new-only` to receive

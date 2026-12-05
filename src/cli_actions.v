@@ -20,7 +20,7 @@ fn dispatch_cli(cli Cli, api Repository) ! {
 	as_json := cli.has('json')
 	batch := cli.has('batch', 'json')
 	match cli.command {
-		'ls' { return cli_advisories(api, id, as_json) }
+		'ls', 'search-advisories' { return cli_advisories(api, id, cli.options['keyword'].trim_space(), as_json) }
 		'log' {
 			marks := api.marks()!
 			advs := api.advisories('')!
@@ -225,9 +225,9 @@ struct CliAdvisory {
 	mark ?Mark
 }
 
-fn cli_advisories(api Repository, state string, as_json bool) ! {
+fn cli_advisories(api Repository, state string, keyword string, as_json bool) ! {
 	marks := api.marks()!
-	rows := api.advisories_with_releases(state)!
+	rows := api.advisories_with_releases(state, keyword)!
 	if as_json {
 		mut items := []CliAdvisory{cap: rows.len}
 		for row in rows {

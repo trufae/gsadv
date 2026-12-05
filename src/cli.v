@@ -6,6 +6,8 @@ const help = 'Usage: gsadv [-r namespace/repo|url] [--provider github|gitlab] [-
   --version, -v, version   print the tool version
   tui [label]              advisories, commits, issues, PRs/MRs, reports, follow-ups, unstaged reviews and agents (default)
   ls [state]               GitHub advisories or GitLab disclosure issues (opened/closed)
+  search-advisories [state] --keyword <text>
+                           search advisory summaries and descriptions
   log                     list matching commits and their advisories
   issues [label] [--kind all|issue|pr] [--state all|open|closed] [--mark kind]
                            list tracker items (default: all types, states and labels)
@@ -97,7 +99,7 @@ const cli_globals = {
 
 const cli_flags = ['json', 'batch', 'yes', 'diff', 'include-existing', 'new-only', 'worktree', 'detach',
 	'follow', 'stdout', 'running', 'detached', 'sandbox']
-const cli_values = ['kind', 'state', 'name', 'file', 'mark', 'box']
+const cli_values = ['kind', 'state', 'name', 'file', 'mark', 'box', 'keyword']
 
 struct Cli {
 mut:
@@ -109,6 +111,7 @@ mut:
 
 fn cli_options(command string) []string {
 	return match command {
+		'search-advisories' { ['json', 'batch', 'keyword'] }
 		'issues' { ['json', 'batch', 'kind', 'state', 'mark'] }
 		'prs' { ['json', 'batch', 'state', 'mark'] }
 		'watch' { ['json', 'batch', 'kind', 'name', 'include-existing', 'new-only'] }
@@ -172,7 +175,7 @@ fn parse_cli(args []string) !Cli {
 		if name !in cli_options(cli.command) { return error('gsadv ${cli.command} does not accept --${name}') }
 	}
 	min_args, max_args := match cli.command {
-		'tui', 'ls', 'issues' { 0, 1 }
+		'tui', 'ls', 'search-advisories', 'issues' { 0, 1 }
 		'log', 'prs', 'watch', 'marks', 'review-drafts', 'agents' { 0, 0 }
 		'issue', 'pr', 'show', 'status', 'credits', 'edit', 'import', 'continue', 'resume',
 		'apply-review', 'post-review', 'unmark', 'cve', 'approve', 'draft', 'publish', 'close', 'reopen',
@@ -186,6 +189,9 @@ fn parse_cli(args []string) !Cli {
 	if cli.args.len < min_args || (max_args >= 0 && cli.args.len > max_args)
 		|| (min_args > 0 && cli.args[0] == '') {
 		return error('invalid arguments for gsadv ${cli.command}; see gsadv --help')
+	}
+	if cli.command == 'search-advisories' && cli.options['keyword'].trim_space() == '' {
+		return error('search-advisories requires a non-empty --keyword')
 	}
 	if 'file' in cli.options {
 		if cli.options['file'] == '' { return error('--file requires a path or - for stdin') }

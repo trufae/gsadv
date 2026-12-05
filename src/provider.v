@@ -71,15 +71,15 @@ fn (api Repository) help_text() string {
 		'States: opened, closed. Confidentiality is shown separately.\nClosing or reopening never changes confidentiality.\nCVE IDs are references in the issue text, not proof of assignment or publication.\nGitLab CVE requests use a separate issue; c shows the instructions.\nPublishing and draft transitions are GitHub-only.'
 }
 
-fn (api Repository) advisories(state string) ![][]string {
+fn (api Repository) advisories(state string, keywords ...string) ![][]string {
 	if state != '' && state !in api.states() { return error('invalid state: ${state}; choose ${api.states().join(', ')}') }
-	return api.list_advisories(state)
+	return api.list_advisories(state, (keywords[0] or { '' }).to_lower())
 }
 
 // A single paginated release lookup serves the whole list. A release failure
 // must not hide advisories or turn missing evidence into "no release".
-fn (api Repository) advisories_with_releases(state string) ![][]string {
-	mut rows := api.advisories(state)!
+fn (api Repository) advisories_with_releases(state string, keywords ...string) ![][]string {
+	mut rows := api.advisories(state, ...keywords)!
 	mut failure := ''
 	mut releases := map[string]string{}
 	if rows.any(it.len > 8 && it[8] !in ['', 'unknown']) {

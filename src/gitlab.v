@@ -200,11 +200,13 @@ fn (api GitLab) advisory(id string) !string {
 	return '# GL-${issue.iid} ${issue.state} ${visibility} ${gitlab_cves(issue)} ${issue.web_url}\n' + advisory_text(gitlab_issue_advisory(issue)!)
 }
 
-fn (api GitLab) list_advisories(state string) ![][]string {
+fn (api GitLab) list_advisories(state string, keyword string) ![][]string {
 	filter := if state in ['', 'all'] { 'all' } else { state }
 	items := api.list[GitLabIssue]('${api.project()}/issues?scope=all&state=${filter}&per_page=100&labels=${urllib.query_escape(gitlab_advisory_label())}')!
 	mut rows := [][]string{}
 	for item in items {
+		advisory_id := 'GL-${item.iid}'
+		if keyword != '' && ![advisory_id, item.title, item.description].any(it.to_lower().contains(keyword)) { continue }
 		a := gitlab_issue_advisory(item)!
 		mut urls := [item.web_url]
 		mut references := text_matches(item.description, '[0-9a-f]{10,40}')
@@ -218,7 +220,7 @@ fn (api GitLab) list_advisories(state string) ![][]string {
 				if s := Repository(api).source(url) { urls << s.url }
 			}
 		}
-		rows << ['GL-${item.iid}', item.state, gitlab_cves(item), a.severity, item.title,
+		rows << [advisory_id, item.state, gitlab_cves(item), a.severity, item.title,
 			references.join(','), urls.join(','),
 			if item.confidential { 'confidential' } else { 'public' },
 			a.vulnerabilities.map(if it.patched_versions.trim_space() == '' { 'unknown' } else { it.patched_versions.trim_space() }).join('; '),

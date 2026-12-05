@@ -21,7 +21,7 @@ interface Repository {
 	repo string
 	provider string
 	host string
-	list_advisories(state string) ![][]string
+	list_advisories(state string, keyword string) ![][]string
 	releases() !map[string]string
 	advisory(id string) !string
 	status(id string) !string

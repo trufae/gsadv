@@ -39,7 +39,7 @@ const jq_source = '"# \\(.title)\n\nURL: \\(.html_url)\nAuthor: @\\(.user.login)
 (if has("merged") then "Merged: \\(.merged)\nMerged at: \\(.merged_at // "-")\nMerge commit: \\(.merge_commit_sha // "-")\nBase: \\(.base.ref)\nHead: \\(.head.ref)\n" else "" end) +
 "\n" + (.body // "")'
 
-const jq_advisories = '.[] | [
+const jq_advisory_row = '[
   .ghsa_id, .state, .cve_id // "-", .severity // "-", .summary,
   (([.description // "" | scan("[0-9a-f]{10,40}")] +
     [.description // "" | scan("OSS-SCAN - (ANT-[0-9]{4}-[A-Z0-9]{8})([^A-Za-z0-9]|$)") | .[0]]) | join(",")),
@@ -105,10 +105,14 @@ fn (api GitHub) advisory(id string) !string {
 	return api.request('repos/${api.repo}/security-advisories/${id}', '--jq', jq_text)!.replace('\r', '')
 }
 
-fn (api GitHub) list_advisories(state string) ![][]string {
+fn (api GitHub) list_advisories(state string, keyword string) ![][]string {
 	query := '?per_page=100' + if state in ['', 'all'] { '' } else { '&state=${state}' }
+	filter := if keyword == '' { '' } else {
+		needle := json2.encode(keyword)
+		'select([.ghsa_id, .cve_id, .summary, .description] | any((. // "" | ascii_downcase) | contains(${needle}))) | '
+	}
 	out := api.request('--paginate', 'repos/${api.repo}/security-advisories${query}', '--jq',
-		jq_advisories.replace('https://github[.]com/', 'https://' + api.host.replace('.', '[.]') + '/'))!
+		'.[] | ' + filter + jq_advisory_row.replace('https://github[.]com/', 'https://' + api.host.replace('.', '[.]') + '/'))!
 	mut rows := out.split_into_lines().filter(it != '').map(it.split('\t'))
 	for mut row in rows {
 		if row.len >= 5 && row[2] == '-' && api.cve_requested_at(row[0]) != '' {
