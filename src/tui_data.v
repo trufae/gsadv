@@ -210,6 +210,7 @@ fn start_preview(api Repository, view int, entry []string) ?TuiPreview {
 		4 { 9 }
 		tui_follow_ups { 5 }
 		tui_unstaged { 3 }
+		tui_agents { 6 }
 		else { 3 }
 	}
 	if entry.len < min_fields || entry[0] == '' { return none }
@@ -228,6 +229,10 @@ fn start_preview(api Repository, view int, entry []string) ?TuiPreview {
 	}
 	if view == tui_unstaged {
 		preview.doc.set_text(review_draft_text(entry), .markdown, true)
+		return preview
+	}
+	if view == tui_agents {
+		preview.doc.set_text(agent_preview_text(ref), .plain, false)
 		return preview
 	}
 	preview.doc.set_text(if view == 4 && report_offloaded(entry) { 'Downloading report...' } else { 'Loading preview...' }, .plain, false)
@@ -290,6 +295,7 @@ fn (api Repository) tui_states(view int) []string {
 	if view in [1, tui_unstaged] { return ['all'] }
 	if view == 4 { return report_states }
 	if view == tui_follow_ups { return ['all', 'open', 'fixed'] }
+	if view == tui_agents { return ['all', 'starting', 'running', 'interrupting', 'completed', 'failed', 'interrupted', 'lost'] }
 	return api.tracker_states(if view == 3 { .pulls } else { .issues })
 }
 
@@ -333,7 +339,7 @@ fn (mut list TuiList) rebuild(entries [][]string, advs [][]string, links Advisor
 		linked := match view {
 			0 { i }
 			1 { links.find(entry[0] or { '' }, entry[4] or { '' }) }
-			4, tui_follow_ups, tui_unstaged { -1 }
+			4, tui_follow_ups, tui_unstaged, tui_agents { -1 }
 			else { links.find(entry[0] or { '' }) }
 		}
 		list.links[i] = linked
@@ -427,6 +433,7 @@ fn (mut list TuiList) line(index int, entries [][]string, advs [][]string, view 
 			4 { report_row(entries[index], width, kind == 'invalid') }
 			tui_follow_ups { follow_up_row(entries[index], width) }
 			tui_unstaged { entries[index][0] + '  ' + entries[index][1].all_before('\n') }
+			tui_agents { agent_tui_row(entries[index]) }
 			else { issue_row(entries[index], a, width, list.unread[index] or { 0 }) }
 		}
 		normal := marked_row(if kind == 'ignore' { term.dim(term.strip_ansi(line)) } else { line }, mark_symbol(kind), width)

@@ -154,7 +154,7 @@ def background(binary, root):
         selected(ui, 1)
         (root / 'fail-commits').unlink()
         # Status loading remains cancellable; returning must repaint the list.
-        ui.send('Lh')
+        ui.send('H\t\t\t')
         ui.expect('[advisories 500 (all)]')
         (root / 'hold-status').touch()
         ui.send('s')
@@ -234,7 +234,7 @@ def reports_progress(binary, root):
             ui.expect('[commits 2000]')
             ui.send('j')
             selected(ui, 1)
-            ui.send('L')
+            ui.send('H\t\t\t\t')
             ui.expect('[Reports 0 (all) loading...]')
             hold.unlink()
             ui.expect('[Reports 1 (all)]')

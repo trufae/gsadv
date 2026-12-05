@@ -11,7 +11,7 @@ import tempfile
 import time
 
 from credits import Terminal
-from workflow import run, saved_dir, setup
+from workflow import run, run_foreground, saved_dir, setup
 
 
 COMMIT = 'abcdef1234' * 4
@@ -138,6 +138,7 @@ def tui_checks(binary, root):
         ui.send('b')
         ui.expect('extra context (optional):')
         ui.send('Check parser discarded  \x17callers\n')
+        run_foreground(ui)
         screen = ui.expect('Press Enter to return')
         assert REPORT.strip() in screen.replace('\r', '')
         assert 'Extra context: Check parser callers' in last_prompt(root)
@@ -146,6 +147,7 @@ def tui_checks(binary, root):
         ui.send('b\n')
         ui.expect('extra context (optional):')
         ui.send('\n')
+        run_foreground(ui)
         ui.expect('Findings report saved')
         ui.expect('Press Enter to return')
         ui.send('\n')
@@ -166,6 +168,7 @@ def tui_checks(binary, root):
             screen = ui.expect('extra context (optional):')
             assert commit in screen
             ui.send('\n')
+            run_foreground(ui)
             ui.expect('Press Enter to return')
             prompt = last_prompt(root)
             assert f'Source: https://github.com/owner/repo/commit/{commit}' in prompt
@@ -197,6 +200,7 @@ def tui_checks(binary, root):
         ui.send('b')
         ui.expect('extra context (optional):')
         ui.send('\n')
+        run_foreground(ui)
         screen = ui.expect('running ai ...')
         directory = saved_dir(screen.replace('\r', ''))
         deadline = time.monotonic() + 5

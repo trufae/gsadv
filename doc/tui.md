@@ -85,6 +85,34 @@ Keys:
 | `?` | show all keys and the active AI agent |
 | `q` / `Ctrl+C` | quit from the main list |
 
+## Agents
+
+After you accept the task's optional context, the AI run prompt offers four choices.
+Use Enter for a foreground run in the current checkout, `w` then Enter for a
+foreground worktree, `d` then Enter for a background run in the current checkout,
+or `b` then Enter for a background worktree. Escape or Ctrl+C cancels the launch.
+Press `,` to set `worktree_dir` for newly created worktrees.
+
+Background launches take you to **Agents**, the last tab. Press `L` to open it from
+another tab. It lists runs across projects and refreshes as their status changes.
+Use `/` to find a task and `f`/`F` to cycle through states.
+
+| Key | Action |
+| --- | --- |
+| Enter | preview the live progress below the list |
+| `v` | open the full-screen live log with task, PID, checkout and recovery details |
+| `o` in the log | switch between progress and raw stdout |
+| `G` in the log | follow new output at the bottom |
+| `x` | confirm interruption of the selected agent |
+| `d` | confirm deletion of the stopped run and its saved logs |
+| `r` | open a stopped run's available recovery session |
+
+You can quit and reopen gsadv while background jobs continue. Worktree changes
+remain on their own branch after the job finishes or its log is deleted.
+See [agent runs](ai-agent.md#agent-runs).
+
+## List and preview navigation
+
 In the split preview, Tab and Shift-Tab switch tabs and preview the selected
 item there. Down/Up or `j`/`k` select the next or previous item in the filtered
 list. Enter and `n` scroll the preview down one line and `p` scrolls up. Use

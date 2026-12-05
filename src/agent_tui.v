@@ -1,0 +1,86 @@
+module main
+
+import os
+import term
+import time
+
+fn agent_tui_rows() ![][]string {
+	return agent_runs()!.map([it.id, it.state, it.kind, it.target, it.project, it.agent])
+}
+
+fn agent_tui_row(entry []string) string {
+	return '${entry[1]:-12} ${entry[2]} ${entry[3]}'.replace('\x1b', r'\x1b').replace('\n', ' ').replace('\r', ' ')
+}
+
+fn agent_log_tail(path string, name string) !string {
+	file_path := os.join_path(path, name)
+	mut log := os.open(file_path)!
+	defer { log.close() }
+	limit := 65536
+	size := os.file_size(file_path)
+	start := if size > limit { size - limit } else { u64(0) }
+	contents := log.read_bytes_at(limit, start).bytestr().replace('\r\n', '\n').replace('\r', '\n').replace('\t', '    ')
+	text := if start == 0 { contents } else {
+		'Showing recent output. Use gsadv agent-log for the complete log.\n\n' + contents.all_after_first('\n')
+	}
+	return text.bytes().filter(it == 10 || it >= 32 && it != 127).bytestr()
+}
+
+fn update_agent_doc(mut doc DocumentView, content string) {
+	if doc.text == content { return }
+	anchor := doc.anchor
+	doc.set_text(content, .plain, false)
+	doc.anchor = anchor
+}
+
+fn agent_preview_text(id string) string {
+	path := agent_run_dir(id) or { return err.msg() }
+	run := agent_status(path) or { return err.msg() }
+	log := agent_log_tail(path, agent_progress) or { return err.msg() }
+	return '${run.kind} | ${run.state} | ${run.target}\n\n' + if log == '' { 'Waiting for output...' } else { log }
+}
+
+fn agent_tui_log(id string) ! {
+	path := agent_run_dir(id)!
+	mut screen := TuiScreen{}
+	mut doc := DocumentView{}
+	mut stdout := false
+	mut follow := true
+	mut updated := time.now().add(-time.second)
+	mut caption := ''
+	for {
+		if time.since(updated) >= time.second {
+			updated = time.now()
+			run := agent_status(path)!
+			caption = '${run.kind} | ${run.state} | ${run.id}'
+			name := if stdout { agent_stdout } else { agent_progress }
+			log := agent_log_tail(path, name)!
+			content := run.details() + '\n\n' + if log == '' { 'Waiting for output...' } else { log }
+			update_agent_doc(mut doc, content)
+		}
+		w, h := terminal_size()
+		switch_hint := if stdout { 'o progress' } else { 'o stdout' }
+		mut frame := if h > 1 { [term.bold('${caption}  |  ${switch_hint}  |  G follow')] } else { []string{} }
+		height := h - frame.len
+		mut body := doc.frame(w, height, false)
+		if follow && !doc.entering {
+			doc.handle('G')
+			body = doc.frame(w, height, false)
+		}
+		frame << body
+		screen.draw(frame, w, h)
+		doc.cursor(w, h)
+		k := poll_key(false)
+		if k == 'o' && !doc.entering {
+			stdout = !stdout
+			doc = DocumentView{}
+			updated = time.now().add(-time.second)
+		} else {
+			if !doc.entering {
+				if k in ['g', 'k', 'K', 'h', 'b', '\x1b[A', '\x1b[5~', '\x1b[D', '\x1b[H', '\x1bOH', '\x1b[1~'] { follow = false }
+				if k in ['G', '\x1b[F', '\x1bOF', '\x1b[4~'] { follow = true }
+			}
+			if doc.handle(k) == .close { return }
+		}
+	}
+}

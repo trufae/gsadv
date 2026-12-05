@@ -4,7 +4,7 @@ import os
 
 const help = 'Usage: gsadv [-r namespace/repo|url] [--provider github|gitlab] [--host hostname] [--remote name] [--label label] [--grep regex] [command] [args]
   --version, -v, version   print the tool version
-  tui [label]              advisories, commits, issues, PRs/MRs, reports, follow-ups and unstaged reviews (default)
+  tui [label]              advisories, commits, issues, PRs/MRs, reports, follow-ups, unstaged reviews and agents (default)
   ls [state]               GitHub advisories or GitLab disclosure issues (opened/closed)
   log                     list matching commits and their advisories
   issues [label] [--kind all|issue|pr] [--state all|open|closed] [--mark kind]

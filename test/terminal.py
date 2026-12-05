@@ -176,7 +176,7 @@ def checks(binary, root):
         assert any(row.startswith('  ') and 'GHSA-test-00' in row for row in screen.rows), screen.rows
 
         # Every tab remains bounded through narrow and short resizes.
-        for _ in range(6):
+        for _ in range(8):
             ui.send('\t')
             frame(ui, screen)
             for size in ((7, 2), (30, 4), (120, 24)):

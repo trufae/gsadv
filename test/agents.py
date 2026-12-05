@@ -10,6 +10,8 @@ import sys
 import tempfile
 import time
 
+from credits import Terminal
+
 
 ISSUE = 'https://github.com/owner/repo/issues/42'
 
@@ -45,9 +47,15 @@ def check(binary, root):
            if not k.startswith(('GSADV_', 'GHADV_')) and k not in ('GH_HOST', 'GITLAB_HOST')}
     env.update(TMPDIR=str(root), XDG_STATE_HOME=str(state), XDG_CACHE_HOME=str(root / 'cache'),
                PATH=str(root) + os.pathsep + env['PATH'], AGENT_FIXTURE=str(root),
-               EDITOR='true', GSADV_AI=shlex.join([sys.executable, str(Path(__file__).resolve()), 'agent']))
+               EDITOR='true', TERM='xterm-256color',
+               GSADV_AI=shlex.join([sys.executable, str(Path(__file__).resolve()), 'agent']))
     gh = root / 'gh'
-    gh.write_text('#!/bin/sh\nprintf "Fixture issue evidence\\n"\n')
+    gh.write_text(f"""#!/bin/sh
+case "$*" in
+    *"/issues?"*) printf '%s\\t42\\tissue\\topen\\tFixture issue\\t0\\n' '{ISSUE}' ;;
+    *"/issues/42"*) printf 'Fixture issue evidence\\n' ;;
+esac
+""")
     gh.chmod(0o700)
 
     def git(*args, cwd=repo):
@@ -118,6 +126,58 @@ def check(binary, root):
         assert failure['state'] == 'failed' and failure['exit_code'] == 7, failure
         run('agent-delete', job['id'], '--yes')
         assert json.loads(run('agents', '--json', cwd=root)) == []
+
+        with Terminal(binary, repo, 'tui', env, size=(140, 30), controlling=True) as ui:
+            ui.expect('Agents')
+            ui.send(',')
+            ui.expect('worktree_dir=../work trees')
+            ui.send('\x1b')
+            ui.expect('Agents')
+            ui.send('H\t')
+            ui.expect('Fixture issue')
+            ui.send('S')
+            ui.expect('Extra context')
+            ui.send('\n')
+            choices = ui.expect('AI run [')
+            assert 'New worktree, background' in choices and 'Current checkout, foreground' in choices
+            ui.send('b\n')
+            ui.expect('[Agents 1 (all)]')
+            ui.expect('issue-fix ' + ISSUE)
+            ui.send('\n')
+            ui.expect('Agent is checking the implementation')
+            ui.send('v')
+            ui.expect('o stdout')
+            ui.send('o')
+            ui.expect('Implementation is ready')
+            ui.send('q')
+            ui.expect('[Agents 1 (all)]')
+            ui.send('qq')
+            ui.finish()
+        job = json.loads(run('agents', '--json'))[0]
+        assert job['state'] == 'running' and job['detached'] and Path(job['worktree']).is_dir(), job
+        assert tracked.read_text() == 'uncommitted\n'
+        with Terminal(binary, root, 'tui', env, size=(140, 30), repo='') as ui:
+            ui.expect('Agents')
+            ui.send('L')
+            ui.expect('[Agents 1 (all)]')
+            ui.expect(job['id'])
+            ui.send('x')
+            ui.expect('Interrupt agent run')
+            ui.send('y')
+            ui.expect('interrupted  issue-fix')
+            ui.send('d')
+            ui.expect('Delete agent run')
+            ui.send('\x1b')
+            ui.expect(job['id'])
+            assert job_info(job)['state'] == 'interrupted'
+            ui.send('d')
+            ui.expect('Delete agent run')
+            ui.send('y')
+            ui.expect('[Agents 0 (all)]')
+            ui.send('q')
+            ui.finish()
+        assert json.loads(run('agents', '--json')) == []
+        assert Path(job['worktree']).is_dir()
     finally:
         (root / 'release').touch()
         for unfinished in json.loads(run('agents', '--json')):

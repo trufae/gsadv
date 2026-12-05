@@ -137,6 +137,11 @@ def saved_dir(output):
     return Path(match[1])
 
 
+def run_foreground(ui):
+    ui.expect('AI run [')
+    ui.send('\n')
+
+
 def run(binary, root, mode='', answer='', args=None, **extra):
     # Each CLI scenario starts with the original unless explicitly continuing it.
     if not extra.get('GH_PERSIST'):
@@ -269,6 +274,7 @@ def github_patch_checks(binary, root):
         ui.send('a')
         ui.expect('commit or issue/PR URL')
         ui.send('abcdef1234\n')
+        run_foreground(ui)
         screen = ui.expect('Press Enter to return')
         assert 'Workflow exited' not in screen, screen
         assert PATCH in json.loads((root / 'ai.prompts').read_text().splitlines()[-1])
@@ -288,6 +294,7 @@ def tui_checks(binary, root):
         ui.send('r')
         ui.expect('extra context (optional):')
         ui.send('\n')
+        run_foreground(ui)
         screen = ui.expect('Press Enter to return')
         assert 'Opening review.diff in editor' in screen
         assert 'Saved changes to GHSA-test on github.' in screen
@@ -305,6 +312,7 @@ def tui_checks(binary, root):
         ui.send('r\n')
         ui.expect('extra context (optional):')
         ui.send('Check the revised wording\n')
+        run_foreground(ui)
         screen = ui.expect('Press Enter to return')
         assert 'Saved changes to GHSA-test on github.' in screen
         prompt = json.loads((root / 'ai.prompts').read_text().splitlines()[-1])
@@ -359,6 +367,7 @@ def tui_checks(binary, root):
         ui.send('r')
         ui.expect('extra context (optional):')
         ui.send('\n')
+        run_foreground(ui)
         screen = ui.expect('Enter return')
         assert 'Execution error' in screen
         assert 'No changes saved to the server.' in screen
@@ -380,6 +389,7 @@ def tui_checks(binary, root):
         ui.expect('extra context (optional):')
         context = 'Check affected versions and whether the fix addresses the root cause; $(touch should-not-exist)'
         ui.send(context + '\n')
+        run_foreground(ui)
         screen = ui.expect('running ai ...')
         directory = saved_dir(screen.replace('\r', ''))
         deadline = time.monotonic() + 5
@@ -421,6 +431,7 @@ def tui_checks(binary, root):
         ui.send('r')
         ui.expect('extra context (optional):')
         ui.send('\n')
+        run_foreground(ui)
         screen = ui.expect('[q]uit and keep files [q]:')
         directory = saved_dir(screen.replace('\r', ''))
         ui.send('\x03')
