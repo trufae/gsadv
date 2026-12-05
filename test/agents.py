@@ -27,6 +27,17 @@ def fixture_agent():
         signal.signal(signal.SIGINT, signal.SIG_IGN)
         signal.signal(signal.SIGTERM, signal.SIG_IGN)
         print('Agent ready to interrupt', file=sys.stderr, flush=True)
+    elif mode in ('report', 'report-existing'):
+        assert 'Fixture report evidence' in prompt
+        advisory = Path('ADVISORY.md')
+        if mode == 'report':
+            assert not advisory.exists()
+            advisory.write_text('Fixture advisory draft')
+        else:
+            assert advisory.read_text() == 'Repository advisory'
+            os.utime(advisory, None)
+        print('Verdict: confirmed\nReason: Fixture validation.', flush=True)
+        print('Report worktree ready', file=sys.stderr, flush=True)
     else:
         assert ISSUE in prompt
         assert Path('tracked.txt').read_text() == 'committed\n'
@@ -225,6 +236,34 @@ esac
         assert 'Continued implementation.' in continued
         assert (worktree / 'resumed').read_text() == 'Saved in the original worktree'
         assert not (root / 'resumed').exists()
+
+        # Report fixes keep their artifacts by the report. An existing advisory in
+        # the new checkout must survive even when its timestamp is recent.
+        for mode in ('report', 'report-existing'):
+            if mode == 'report-existing':
+                (repo / 'ADVISORY.md').write_text('Repository advisory')
+                git('add', 'ADVISORY.md')
+                git('-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid',
+                    'commit', '-qm', 'Fixture advisory')
+            finding = root / mode
+            finding.mkdir()
+            report = finding / 'REPORT.md'
+            report.write_text('Fixture report evidence\n')
+            job = json.loads(run('fix', str(report), '--worktree', '--detach', '--json', mode=mode))
+            wait_for(lambda: run('agent-log', job['id']), lambda s: 'Report worktree ready' in s)
+            assert (finding / 'WIP.txt').is_file()
+            (root / 'release').touch()
+            run('agent-log', job['id'], '--follow')
+            (root / 'release').unlink()
+            assert job_info(job)['state'] == 'completed'
+            assert (finding / 'RESULT.md').read_text().startswith('Verdict: confirmed')
+            assert not (finding / 'WIP.txt').exists()
+            if mode == 'report':
+                assert (finding / 'ADVISORY.md').read_text() == 'Fixture advisory draft'
+            else:
+                worktree = Path(job['worktree'])
+                assert (worktree / 'ADVISORY.md').read_text() == 'Repository advisory'
+                assert not (finding / 'ADVISORY.md').exists()
     finally:
         (root / 'release').touch()
         for unfinished in json.loads(run('agents', '--json')):

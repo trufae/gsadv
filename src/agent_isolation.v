@@ -64,7 +64,7 @@ fn prepare_agent_isolation(dir string, cli Cli) !AgentIsolation {
 	if isolation.kind == 'pmai-box' && session.kind in ['fix', 'quickfix', 'follow-up'] {
 		prompt_path := os.join_path(dir, 'prompt.txt')
 		prompt := os.read_file(prompt_path)!
-		note := 'This task runs in a pmai project box. Use the supplied evidence; host report paths may be unavailable. ' +
+		note := 'This task runs in a pmai project box. Use the supplied evidence and files available in the box. ' +
 			'If the task calls for an advisory draft, write ADVISORY.md in the box checkout.\n\n'
 		write_private_file(prompt_path, note + prompt)!
 	}

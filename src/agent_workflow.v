@@ -3,7 +3,6 @@ module main
 import crypto.sha256
 import os
 import os.filelock
-import time
 
 fn lock_report_fix(report string) !filelock.FileLock {
 	path := os.join_path(agent_runs_dir(), 'report-locks', sha256.hexhash(report))
@@ -26,7 +25,7 @@ fn run_detached_workflow(path string, run AgentRun, session EditSession) ! {
 	mut report_guard := if fix { lock_report_fix(session.id)! } else { filelock.FileLock{} }
 	defer { if fix { report_guard.release() } }
 	wip := if fix { start_wip(session.id, dir) } else { '' }
-	started := time.now().unix()
+	draft := checkout_advisory_fallback(session)
 	run_agent(path, run, AgentInvocation{
 		advisory: session.kind in ['new', 'review']
 		edits: fix || implementation
@@ -57,7 +56,7 @@ fn run_detached_workflow(path string, run AgentRun, session EditSession) ! {
 			println(plan.summary)
 		}
 		'fix', 'quickfix', 'similar' {
-			if fix && session.isolation.kind != 'pmai-box' { recover_advisory(session.id, started) }
+			if fix { recover_advisory(session.id, draft) }
 			reply, _ := save_workflow_report(dir, session)!
 			if fix { println(fix_outcome(session, reply)) }
 		}

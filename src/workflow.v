@@ -184,11 +184,11 @@ fn continue_edit(dir string, run_ai bool, resume string) ! {
 			// WIP.txt next to the report shows every gsadv that a fix is running and
 			// keeps its log; it stays behind if the run fails or is interrupted.
 			wip := if fix { start_wip(session.id, dir) } else { '' }
-			started := time.now().unix()
+			draft := checkout_advisory_fallback(session)
 			ask_ai(dir, false, fix, wip, if fix { os.dir(session.id) } else { '' }, resume) or {
 				return ai_error(dir, err.msg())
 			}
-			if fix && session.isolation.kind != 'pmai-box' { recover_advisory(session.id, started) }
+			if fix { recover_advisory(session.id, draft) }
 		}
 		report, saved := save_workflow_report(dir, session)!
 		outcome := if fix { fix_outcome(session, report) } else { '' }

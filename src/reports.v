@@ -321,12 +321,17 @@ fn advisory_path(report string) string {
 	return os.join_path(os.dir(report), 'ADVISORY.md')
 }
 
-// Move an ADVISORY.md the fix agent wrote in the checkout since started next to the report,
-// for agents that cannot write outside the current directory.
-fn recover_advisory(report string, started i64) {
+fn checkout_advisory_fallback(session EditSession) string {
+	if session.kind !in ['fix', 'quickfix'] || session.isolation.kind == 'pmai-box' { return '' }
+	path := os.join_path(os.getwd(), 'ADVISORY.md')
+	return if os.exists(path) || os.is_link(path) { '' } else { path }
+}
+
+// Move a new draft that an agent wrote in its checkout to the report directory.
+fn recover_advisory(report string, stray string) {
+	if stray == '' || !os.is_file(stray) || os.is_link(stray) { return }
 	target := advisory_path(report)
-	stray := os.join_path(os.getwd(), 'ADVISORY.md')
-	if os.exists(target) || !os.is_file(stray) || os.file_last_mod_unix(stray) < started { return }
+	if os.exists(target) || os.is_link(target) { return }
 	os.mv_by_cp(stray, target) or {
 		eprintln('Could not move ${stray} to ${target}: ${err}')
 		return
