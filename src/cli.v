@@ -8,6 +8,8 @@ const help = 'Usage: gsadv [-r namespace/repo|url] [--provider github|gitlab] [-
   ls [state]               GitHub advisories or GitLab disclosure issues (opened/closed)
   search-advisories [state] --keyword <text>
                            search advisory summaries and descriptions
+  search-reports --keyword <text> [--include-attic]
+                           search local ANTFIND report metadata
   log                     list matching commits and their advisories
   issues [label] [--kind all|issue|pr] [--state all|open|closed] [--mark kind]
                            list tracker items (default: all types, states and labels)
@@ -98,7 +100,7 @@ const cli_globals = {
 }
 
 const cli_flags = ['json', 'batch', 'yes', 'diff', 'include-existing', 'new-only', 'worktree', 'detach',
-	'follow', 'stdout', 'running', 'detached', 'sandbox']
+	'follow', 'stdout', 'running', 'detached', 'sandbox', 'include-attic']
 const cli_values = ['kind', 'state', 'name', 'file', 'mark', 'box', 'keyword']
 
 struct Cli {
@@ -112,6 +114,7 @@ mut:
 fn cli_options(command string) []string {
 	return match command {
 		'search-advisories' { ['json', 'batch', 'keyword'] }
+		'search-reports' { ['json', 'batch', 'keyword', 'include-attic'] }
 		'issues' { ['json', 'batch', 'kind', 'state', 'mark'] }
 		'prs' { ['json', 'batch', 'state', 'mark'] }
 		'watch' { ['json', 'batch', 'kind', 'name', 'include-existing', 'new-only'] }
@@ -176,7 +179,7 @@ fn parse_cli(args []string) !Cli {
 	}
 	min_args, max_args := match cli.command {
 		'tui', 'ls', 'search-advisories', 'issues' { 0, 1 }
-		'log', 'prs', 'watch', 'marks', 'review-drafts', 'agents' { 0, 0 }
+		'log', 'prs', 'watch', 'marks', 'review-drafts', 'agents', 'search-reports' { 0, 0 }
 		'issue', 'pr', 'show', 'status', 'credits', 'edit', 'import', 'continue', 'resume',
 		'apply-review', 'post-review', 'unmark', 'cve', 'approve', 'draft', 'publish', 'close', 'reopen',
 		'agent-show', 'agent-log', 'agent-stop', 'agent-delete' { 1, 1 }
@@ -190,8 +193,8 @@ fn parse_cli(args []string) !Cli {
 		|| (min_args > 0 && cli.args[0] == '') {
 		return error('invalid arguments for gsadv ${cli.command}; see gsadv --help')
 	}
-	if cli.command == 'search-advisories' && cli.options['keyword'].trim_space() == '' {
-		return error('search-advisories requires a non-empty --keyword')
+	if cli.command in ['search-advisories', 'search-reports'] && cli.options['keyword'].trim_space() == '' {
+		return error('${cli.command} requires a non-empty --keyword')
 	}
 	if 'file' in cli.options {
 		if cli.options['file'] == '' { return error('--file requires a path or - for stdin') }
@@ -248,6 +251,9 @@ fn run_cli(cli Cli) ! {
 		'help' { println(help); return }
 		'version' { println('gsadv ${version}'); return }
 		'recover' { return cmd_recover(cli.args) }
+		'search-reports' {
+			return cli_search_reports(cli.options['keyword'], cli.has('include-attic'), cli.has('json'))
+		}
 		'agents', 'agent-show', 'agent-log', 'agent-stop', 'agent-delete' { return cli_agents(cli) }
 		'continue' { return cmd_continue(os.real_path(id)) }
 		'resume' {

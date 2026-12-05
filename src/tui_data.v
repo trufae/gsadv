@@ -55,7 +55,7 @@ fn tui_load(api Repository, kind TuiLoadKind, results chan TuiLoad) {
 				return results.try_push(TuiLoad{kind: .reports, text: dir, rows: batch, partial: true, dirs: dirs}) == .success
 			}
 			progress(0, [])
-			rows = find_reports(dir, attic, progress)
+			rows = find_reports(dir, attic, progress: progress)
 		}
 		.follow_ups { rows = find_follow_ups(reports_base(), project_setting('attic')) }
 		.issue_label { text = project_setting('label') }

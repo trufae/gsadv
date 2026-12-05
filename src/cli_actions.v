@@ -211,6 +211,31 @@ fn cli_mark(cli Cli, api Repository) ! {
 	}
 }
 
+struct CliReport {
+	id string
+	title string
+	path string
+	severity string
+	kind string
+	location string
+	cwe string
+	group string
+	state string
+}
+
+fn cli_search_reports(keyword string, include_attic bool, as_json bool) ! {
+	needle := keyword.trim_space().to_lower()
+	attic := if include_attic { '' } else { project_setting('attic') }
+	rows := find_reports(reports_base(), attic, read_offloaded: true).filter(it.join(' ').to_lower().contains(needle))
+	if as_json {
+		return cli_json(rows.map(CliReport{it[3], it[4], it[0], it[1], it[2], it[5], it[6], it[7], it[9]}))
+	}
+	println(report_columns(999))
+	for row in rows {
+		println(report_row(row, 999, false))
+	}
+}
+
 struct CliAdvisory {
 	id string
 	state string

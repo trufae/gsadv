@@ -54,7 +54,7 @@ fn test_find_reports_skips_attic() {
 	progress := fn [updates] (_ int, batch [][]string) bool {
 		return updates.try_push(batch) == .success
 	}
-	assert find_reports(base, 'Attic', progress) == rows
+	assert find_reports(base, 'Attic', progress: progress) == rows
 	mut first := [][]string{}
 	for updates.try_pop(mut first) == .success && first.len == 0 {}
 	assert first.len == 1 && first[0] in rows

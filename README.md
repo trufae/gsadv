@@ -29,6 +29,13 @@ CVE IDs, summaries and descriptions. Use the resulting IDs with
 `gsadv show <id>` to print the advisory. An optional state limits the search,
 using the same states as `gsadv ls`.
 
+From a checkout, use `gsadv search-reports --keyword RPRJ --json` to search
+local ANTFIND report metadata, including titles, IDs and paths. The search
+ignores case and uses the Reports tab's directory settings. Add
+`--include-attic` to include archived reports. JSON results include the path
+of each `REPORT.md` and require no forge access. Searching can fetch
+offloaded reports from cloud storage.
+
 The first watch run establishes a baseline. Later runs report newly seen items
 from every page, with `[]` when nothing changed. Omit `--new-only` to receive
 updates as well. Marks are shared with the TUI. Run `review <id> --batch --json`

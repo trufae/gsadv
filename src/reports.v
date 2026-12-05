@@ -154,6 +154,12 @@ fn parse_report(text string) []string {
 
 type ReportProgress = fn (int, [][]string) bool
 
+@[params]
+struct ReportScanOptions {
+	progress ?ReportProgress
+	read_offloaded bool
+}
+
 struct ReportScan {
 	base string
 	attic string
@@ -205,7 +211,7 @@ fn (mut scan ReportScan) walk(dir string) {
 			if report_file_offloaded(path) {
 				entry << 'offloaded'
 			} else {
-				entry = report_with_contents(entry, os.read_file(path) or { '' })
+				entry = read_report_entry(entry)
 			}
 			scan.rows << entry
 			scan.publish(scan.rows.len == 1)
@@ -234,6 +240,29 @@ fn report_with_contents(entry []string, text string) []string {
 	return [entry[0], r[0], r[1], id, r[3], r[4], r[5], entry[7], entry[8], entry[9], entry[10]]
 }
 
+fn read_report_entry(entry []string) []string {
+	text := os.read_file(entry[0]) or { return entry }
+	return report_with_contents(entry, text)
+}
+
+fn read_offloaded_reports(mut rows [][]string) {
+	mut pending := []int{}
+	for index, entry in rows {
+		if report_offloaded(entry) { pending << index }
+	}
+	batch_size := 8
+	for start := 0; start < pending.len; start += batch_size {
+		end := int_min(start + batch_size, pending.len)
+		mut reads := []thread []string{cap: end - start}
+		for index in start .. end {
+			reads << spawn read_report_entry(rows[pending[index]])
+		}
+		for offset, entry in reads.wait() {
+			rows[pending[start + offset]] = entry
+		}
+	}
+}
+
 fn report_rank(severity string) int {
 	return match severity {
 		'critical' { 0 }
@@ -254,11 +283,12 @@ fn sort_reports(mut rows [][]string) {
 	})
 }
 
-fn find_reports(base string, attic string, progress ...ReportProgress) [][]string {
+fn find_reports(base string, attic string, options ReportScanOptions) [][]string {
 	if !os.is_dir(base) { return [][]string{} }
 	mut scan := ReportScan{base: os.norm_path(base), attic: attic.trim('/'),
-		progress: if progress.len > 0 { ?ReportProgress(progress[0]) } else { none }, last_update: time.now()}
+		progress: options.progress, last_update: time.now()}
 	scan.walk(scan.base)
+	if options.read_offloaded { read_offloaded_reports(mut scan.rows) }
 	sort_reports(mut scan.rows)
 	return scan.rows
 }
