@@ -101,6 +101,8 @@ comment or result. Detached advisory reviews also support
 Pair `--detach` with `--worktree` to leave the initiating checkout available
 while the agent uses a fresh branch from its committed `HEAD`. Configure the
 parent directory with `worktree_dir` (see [configuration](configuration.md)).
+New worktree directories start with owner-only permissions. Continuing a saved
+Claude conversation uses the recorded working directory.
 
 ## What the agent sees
 

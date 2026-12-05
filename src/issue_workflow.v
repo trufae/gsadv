@@ -24,7 +24,7 @@ fn start_issue_workflow(api Repository, cmd string, input string, ctx string, ba
 fn resume_implementation(dir string, session EditSession, run_ai bool, resume string) ! {
 	if run_ai {
 		verify_implementation_checkout(session)!
-		add_dir := if session.kind == 'follow-up' && session.target != '' { os.dir(session.target.all_before('#item=')) } else { '' }
+		add_dir := if session.kind == 'follow-up' && session.target != '' { os.dir(session.target.all_before_last('#item=')) } else { '' }
 		ask_ai(dir, false, true, '', add_dir, resume) or { return ai_error(dir, err.msg()) }
 	}
 	report := implementation_summary(dir)!

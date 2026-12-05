@@ -119,15 +119,15 @@ fn cmd_follow_up(path string, selector string, ctx string, cli Cli) ! {
 	root := git_checkout_root() or { return error('run follow-up in the checkout to fix') }
 	full := os.real_path(path)
 	items := parse_follow_ups(os.read_file(full)!)
-	item := if selector.starts_with('sha256:') {
-		items.filter(follow_up_digest(it) == selector)[0] or { '' }
+	index := if selector.starts_with('sha256:') {
+		items.index(items.filter(follow_up_digest(it) == selector)[0] or { '' })
 	} else {
-		number := strconv.atoi(selector) or { 0 }
-		if number > 0 { items[number - 1] or { '' } } else { '' }
+		(strconv.atoi(selector) or { 0 }) - 1
 	}
-	if item == '' { return error('follow-up item missing or changed in ${full}; reload the list') }
+	if index < 0 || index >= items.len { return error('follow-up item missing or changed in ${full}; reload the list') }
+	item := items[index]
 	prompt := render(prompt_follow_up, {'path': full, 'item': item, 'ctx': ctx})
-	number := items.index(item) + 1
+	number := index + 1
 	session := EditSession{id: root, kind: 'follow-up', target: '${full}#item=${number}'}
 	start_ai_workflow(start_session(session, item, prompt)!, cli)!
 }

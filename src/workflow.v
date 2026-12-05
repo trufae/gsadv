@@ -54,6 +54,7 @@ struct EditSession {
 	worktree string
 	branch string
 	target string
+	cwd string
 }
 
 fn C._exit(int)
@@ -72,7 +73,7 @@ fn start_edit(api Repository, id string, kind string, orig string, prompt string
 }
 
 fn start_session(session EditSession, orig string, prompt string) !string {
-	dir := create_temp_dir('gsadv-')!
+	dir := os.real_path(create_temp_dir('gsadv-')!)
 	mut ready := false
 	defer {
 		if !ready { os.rmdir_all(dir) or {} }
@@ -80,6 +81,7 @@ fn start_session(session EditSession, orig string, prompt string) !string {
 	os.write_file(os.join_path(dir, 'session.json'), json2.encode(EditSession{
 		...session
 		draft_id: os.file_name(dir)
+		cwd: os.getwd()
 	}))!
 	os.write_file(os.join_path(dir, 'original.md'), orig)!
 	os.write_file(os.join_path(dir, 'prompt.txt'), prompt)!
@@ -103,7 +105,12 @@ fn interrupt_edit(_ os.Signal) {
 }
 
 fn start_ai_workflow(dir string, cli Cli) ! {
-	if cli.has('worktree') { prepare_worktree(dir)! }
+	if cli.has('worktree') {
+		prepare_worktree(dir) or {
+			cleanup_session(dir)
+			return err
+		}
+	}
 	if cli.has('detach') { return launch_detached_agent(dir, cli.has('json')) }
 	if cli.has('batch', 'json') { return cli_review(dir, true, cli.has('json')) }
 	return resume_edit(dir, true)
@@ -124,6 +131,7 @@ fn cmd_continue(id string) ! {
 	if session == '' {
 		return error('no saved Claude conversation in ${dir}; finish by hand with: gsadv resume ${os.quoted_path(dir)}')
 	}
+	enter_agent_checkout(read_edit_session(dir)!)!
 	if (setting('AI') or { agents[0] }) != agents[0] {
 		return error('continuing needs the default claude -p agent; GSADV_AI is ${setting('AI') or { '' }}')
 	}
@@ -148,7 +156,7 @@ fn continue_edit(dir string, run_ai bool, resume string) ! {
 	}
 	println('Recovery files: ${dir}\nResume without AI: gsadv resume ${os.quoted_path(dir)}')
 	os.flush()
-	if run_ai { enter_worktree(session)! }
+	if run_ai { enter_agent_checkout(session)! }
 	previous := os.signal_opt(.int, interrupt_edit)!
 	defer {
 		os.signal_opt(.int, previous) or {}
@@ -380,12 +388,12 @@ fn format_elapsed(seconds int) string {
 
 // The preset command with extra access to add_dir ("\$3" in the shell script);
 // custom agent commands are used as given.
-// resume continues the Claude conversation saved in a recovery directory.
+// The saved Claude conversation ID is passed to the shell as "$4".
 fn agent_command(ai string, edits bool, add_dir string, resume string) string {
 	extra := if add_dir == '' { '' } else { ' --add-dir "\$3"' }
 	if ai == agents[0] {
 		permission := if edits { ' --permission-mode acceptEdits' } else { '' }
-		fork := if resume == '' { '' } else { ' --resume "${resume}"' }
+		fork := if resume == '' { '' } else { ' --resume "\$4"' }
 		return '${ai}${fork}${permission}${extra} --output-format stream-json --verbose'
 	}
 	if ai == agents[1] { return 'codex exec${extra} -' }
@@ -412,7 +420,7 @@ fn run_agent(path string, run AgentRun, invocation AgentInvocation) ! {
 	mut archive := os.open_append(os.join_path(path, agent_stdout))!
 	defer { archive.close() }
 	mut process := os.new_process('sh')
-	process.set_args(['-c', '{ ${command}\n} < "\$1" >> "\$2"', 'sh', pf, log, invocation.add_dir])
+	process.set_args(['-c', '{ ${command}\n} < "\$1" >> "\$2"', 'sh', pf, log, invocation.add_dir, resume])
 	process.use_pgroup = true
 	mut stream := ClaudeStream{advisory: invocation.advisory, tee: invocation.tee}
 	stream.say('running ${ai} ...')

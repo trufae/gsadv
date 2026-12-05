@@ -216,7 +216,7 @@ fn test_claude_session_takes_the_newest_run() ! {
 
 fn test_agent_command_resumes_a_saved_conversation() {
 	resumed := agent_command(agents[0], true, '/tmp/report', 'abc123')
-	assert resumed.contains('--resume "abc123"')
+	assert resumed.contains('--resume "\$4"')
 	assert resumed.contains('--permission-mode acceptEdits')
 	assert agent_command(agents[0], true, '/tmp/report', '').contains('claude -p --permission-mode')
 	assert !agent_command('codex exec -', false, '', 'abc123').contains('--resume')

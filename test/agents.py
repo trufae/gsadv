@@ -39,6 +39,15 @@ def fixture_agent():
         time.sleep(.025)
 
 
+def fixture_claude():
+    assert sys.argv[2:] == ['-p', '--resume', 'fixture-session', '--permission-mode',
+                            'acceptEdits', '--output-format', 'stream-json', '--verbose']
+    assert 'Continue where it stopped' in sys.stdin.read()
+    assert Path('pending-edit').read_text() == 'Keep this change'
+    Path('resumed').write_text('Saved in the original worktree')
+    print(json.dumps({'type': 'result', 'result': 'Continued implementation.'}))
+
+
 def check(binary, root):
     repo = root / 'repo'
     repo.mkdir()
@@ -57,12 +66,15 @@ case "$*" in
 esac
 """)
     gh.chmod(0o700)
+    claude = root / 'claude'
+    claude.write_text('#!/bin/sh\nexec ' + shlex.join([sys.executable, str(Path(__file__).resolve()), 'claude']) + ' "$@"\n')
+    claude.chmod(0o700)
 
     def git(*args, cwd=repo):
         return subprocess.check_output(['git', *args], cwd=cwd, env=env, text=True).strip()
 
-    def run(*args, cwd=repo, mode='', expected=0):
-        result = subprocess.run([binary, *args], cwd=cwd, env=env | {'AGENT_MODE': mode},
+    def run(*args, cwd=repo, mode='', expected=0, overrides=None):
+        result = subprocess.run([binary, *args], cwd=cwd, env=env | {'AGENT_MODE': mode} | (overrides or {}),
                                 input='', capture_output=True, text=True, timeout=10)
         assert result.returncode == expected, (args, result.stdout, result.stderr)
         return result.stdout
@@ -96,6 +108,7 @@ esac
         assert job_info(job)['state'] == 'running'
         worktree = Path(job['worktree'])
         assert worktree.parent == (root / 'work trees').resolve()
+        assert worktree.stat().st_mode & 0o777 == 0o700
         assert git('branch', '--show-current', cwd=worktree) == job['branch']
         progress = ('agent-log', job['id'])
         wait_for(lambda: run(*progress, cwd=root), lambda s: 'Agent is checking' in s)
@@ -103,6 +116,14 @@ esac
         assert worktree.joinpath('tracked.txt').read_text() == 'implementation\n'
         assert tracked.read_text() == 'uncommitted\n'
         run('agent-delete', job['id'], '--yes', expected=1)
+        parallel = json.loads(run('issue-fix', '42', '--worktree', '--detach', '--json', mode='hold'))
+        assert parallel['worktree'] != job['worktree'] and parallel['branch'] != job['branch']
+        wait_for(lambda: run('agent-log', parallel['id']), lambda s: 'ready to interrupt' in s)
+        run('agent-stop', parallel['id'])
+        run('agent-log', parallel['id'], '--follow')
+        assert job_info(parallel)['state'] == 'interrupted'
+        assert job_info(job)['state'] == 'running'
+        run('agent-delete', parallel['id'], '--yes')
         (root / 'release').touch()
         assert 'Implementation summary saved' in run(*progress, '--follow', cwd=root)
         assert job_info(job)['state'] == 'completed'
@@ -178,6 +199,27 @@ esac
             ui.finish()
         assert json.loads(run('agents', '--json')) == []
         assert Path(job['worktree']).is_dir()
+
+        with subprocess.Popen([binary, 'issue-fix', ISSUE, '--worktree'], cwd=repo, env=env | {'AGENT_MODE': 'hold'},
+                              stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                              stderr=subprocess.PIPE, text=True) as foreground:
+            job = wait_for(lambda: json.loads(run('agents', '--json')), bool)[0]
+            assert not job['detached'] and job['cwd'] == job['worktree'], job
+            wait_for(lambda: run('agent-log', job['id']), lambda s: 'ready to interrupt' in s)
+            run('agent-stop', job['id'], cwd=root)
+            stdout, stderr = foreground.communicate(timeout=10)
+            assert foreground.returncode == 130 and 'Interrupted.' in stderr, (stdout, stderr)
+            assert job_info(job)['state'] == 'interrupted'
+            run('agent-delete', job['id'], '--yes', cwd=root)
+            assert Path(job['recovery']).is_dir()
+        worktree = Path(job['worktree'])
+        (worktree / 'pending-edit').write_text('Keep this change')
+        (Path(job['recovery']) / 'claude.jsonl').write_text(
+            json.dumps({'type': 'system', 'subtype': 'init', 'session_id': 'fixture-session'}) + '\n')
+        continued = run('continue', job['recovery'], cwd=root, overrides={'GSADV_AI': 'claude -p'})
+        assert 'Continued implementation.' in continued
+        assert (worktree / 'resumed').read_text() == 'Saved in the original worktree'
+        assert not (root / 'resumed').exists()
     finally:
         (root / 'release').touch()
         for unfinished in json.loads(run('agents', '--json')):
@@ -188,6 +230,8 @@ esac
 if __name__ == '__main__':
     if sys.argv[1] == 'agent':
         fixture_agent()
+    elif sys.argv[1] == 'claude':
+        fixture_claude()
     else:
         with tempfile.TemporaryDirectory(prefix='gsadv-agent-test-') as tmp:
             check(str(Path(sys.argv[1]).resolve()), Path(tmp))

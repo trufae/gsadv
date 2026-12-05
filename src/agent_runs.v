@@ -162,7 +162,7 @@ fn create_agent_run(dir string, detached bool, invocation AgentInvocation) !(str
 		target: if session.target != '' { session.target } else { session.id }
 		project: if session.repo == '' { project_root() } else { '${session.provider}:${session.host}/${session.repo}' }
 		agent: setting('AI') or { agents[0] }
-		cwd: if session.worktree == '' { os.getwd() } else { session.worktree }
+		cwd: session.agent_cwd()
 		worktree: session.worktree
 		branch: session.branch
 		recovery: recovery
@@ -290,9 +290,8 @@ fn agent_worker(path string) ! {
 }
 
 fn execute_agent_worker(path string, run AgentRun) ! {
-	os.chdir(run.cwd)!
 	session := read_edit_session(run.recovery)!
-	enter_worktree(session)!
+	enter_agent_checkout(session)!
 	if run.detached { return run_detached_workflow(path, run, session) }
 	invocation := json2.decode[AgentInvocation](os.read_file(os.join_path(path, 'invocation.json'))!)!
 	return run_agent(path, run, invocation)

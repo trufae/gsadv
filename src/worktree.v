@@ -22,8 +22,12 @@ fn prepare_worktree(dir string) ! {
 	name := '${session.kind}-${rand.ulid().to_lower()}'
 	branch := 'gsadv/${name}'
 	path := os.join_path(os.real_path(base), 'gsadv-${name}')
+	os.mkdir(path, mode: 0o700)!
 	result := os.exec(['git', '-C', root, '-c', 'core.hooksPath=/dev/null', 'worktree', 'add', '-b', branch, '--', path, 'HEAD'])
-	if result.exit_code != 0 { return error('could not create worktree at ${path}: ${result.output.trim_space()}') }
+	if result.exit_code != 0 {
+		os.rmdir(path) or {}
+		return error('could not create worktree at ${path}: ${result.output.trim_space()}')
+	}
 	eprintln('Worktree: ${path} (branch ${branch})')
 	write_private_file(os.join_path(dir, 'session.json'), json2.encode(EditSession{
 		...session
@@ -32,9 +36,16 @@ fn prepare_worktree(dir string) ! {
 	}))!
 }
 
-fn enter_worktree(session EditSession) ! {
+fn (session EditSession) agent_cwd() string {
+	if session.worktree != '' { return session.worktree }
+	return if session.cwd == '' { os.getwd() } else { session.cwd }
+}
+
+fn enter_agent_checkout(session EditSession) ! {
+	if session.worktree == '' && session.cwd == '' { return }
+	path := session.agent_cwd()
+	os.chdir(path) or { return error('cannot enter saved agent directory ${path}: ${err}') }
 	if session.worktree == '' { return }
-	os.chdir(session.worktree) or { return error('cannot enter saved worktree ${session.worktree}: ${err}') }
 	root := git_checkout_root() or { '' }
 	if root == '' || os.real_path(root) != session.worktree {
 		return error('saved worktree is no longer a Git checkout: ${session.worktree}')

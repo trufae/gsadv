@@ -32,7 +32,7 @@ fn run_detached_workflow(path string, run AgentRun, session EditSession) ! {
 		edits: fix || implementation
 		tee: wip
 		add_dir: if fix { os.dir(session.id) } else if session.kind == 'follow-up' {
-			os.dir(session.target.all_before('#item='))
+			os.dir(session.target.all_before_last('#item='))
 		} else { '' }
 	}) or {
 		if err.code() == 130 { return err }

@@ -47,7 +47,7 @@ fn prepare_batch_review(dir string, run_ai bool) !BatchReview {
 	guard.acquire()!
 	defer { guard.release() }
 	eprintln('Recovery files: ${dir}')
-	if run_ai { enter_worktree(session)! }
+	if run_ai { enter_agent_checkout(session)! }
 	previous := os.signal_opt(.int, interrupt_edit)!
 	defer { os.signal_opt(.int, previous) or {} }
 	return finish_batch_review(dir, session, run_ai)
