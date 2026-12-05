@@ -105,6 +105,7 @@ esac
         assert job['project'] == 'github:github.com/owner/repo'
         assert os.getsid(job['pid']) == job['pid']
         assert json.loads(run('agents', '--json', cwd=root))[0]['id'] == job['id']
+        assert json.loads(run('agents', '--running', '--detached', '--json', cwd=root))[0]['id'] == job['id']
         assert job_info(job)['state'] == 'running'
         worktree = Path(job['worktree'])
         assert worktree.parent == (root / 'work trees').resolve()
@@ -127,6 +128,8 @@ esac
         (root / 'release').touch()
         assert 'Implementation summary saved' in run(*progress, '--follow', cwd=root)
         assert job_info(job)['state'] == 'completed'
+        assert json.loads(run('agents', '--running', '--detached', '--json')) == []
+        assert job['id'] in run('agents', '--detached')
         assert 'Implementation is ready' in run('resume', job['recovery'])
         run('agent-delete', job['id'], expected=1)
         run('agent-delete', job['id'], '--yes', cwd=root)
@@ -205,6 +208,8 @@ esac
                               stderr=subprocess.PIPE, text=True) as foreground:
             job = wait_for(lambda: json.loads(run('agents', '--json')), bool)[0]
             assert not job['detached'] and job['cwd'] == job['worktree'], job
+            assert job['id'] in run('agents', '--running')
+            assert json.loads(run('agents', '--running', '--detached', '--json')) == []
             wait_for(lambda: run('agent-log', job['id']), lambda s: 'ready to interrupt' in s)
             run('agent-stop', job['id'], cwd=root)
             stdout, stderr = foreground.communicate(timeout=10)

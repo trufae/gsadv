@@ -82,6 +82,8 @@ custom Claude commands with extra flags are not automatically converted to JSON 
 Every AI run records its command, task, checkout, PID, progress and raw stdout in
 its own directory under `$XDG_STATE_HOME/gsadv/agents/` (default
 `~/.local/state/gsadv/agents/`). `gsadv agents --json` lists runs across projects.
+`gsadv agents --running --detached` lists active background jobs, including
+jobs that are starting or stopping. Add `--json` for script output.
 `gsadv agent-show <id>` displays the run details. Read progress with
 `gsadv agent-log <id>`. Add `--follow` to wait for new output or `--stdout`
 to read the raw agent output, including Claude events.

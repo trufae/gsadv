@@ -42,6 +42,7 @@ finishes. Use `--json` to capture its run ID in a script.
 ```sh
 gsadv issue-fix 42 --worktree --detach --json
 gsadv agents --json
+gsadv agents --running --detached
 gsadv agent-show <id>
 gsadv agent-log <id> --follow
 gsadv agent-stop <id>

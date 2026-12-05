@@ -7,9 +7,13 @@ fn cli_agents(cli Cli) ! {
 	id := cli.target()
 	match cli.command {
 		'agents' {
-			runs := agent_runs()!
+			running := cli.has('running')
+			detached := cli.has('detached')
+			runs := agent_runs()!.filter((!running || it.active()) && (!detached || it.detached))
 			if cli.has('json') { return cli_json(runs) }
-			for run in runs { println('${run.id}\t${run.state}\t${run.kind}\t${run.target}\t${run.project}') }
+			for run in runs {
+				println('${run.id}\t${run.state}\t${run.mode()}\t${run.kind}\t${run.target}\t${run.project}')
+			}
 		}
 		'agent-show' {
 			run := agent_status(agent_run_dir(id)!)!
@@ -52,10 +56,13 @@ fn cli_agents(cli Cli) ! {
 	}
 }
 
+fn (run AgentRun) mode() string {
+	return if run.detached { 'detached' } else { 'foreground' }
+}
+
 fn (run AgentRun) details() string {
-	mode := if run.detached { 'detached' } else { 'foreground' }
 	mut lines := [
-		'${run.id} | ${run.state} | ${mode}',
+		'${run.id} | ${run.state} | ${run.mode()}',
 		'Task: ${run.kind} ${run.target}',
 		'Project: ${run.project}',
 		'Agent: ${run.agent}',

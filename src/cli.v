@@ -41,7 +41,8 @@ const help = 'Usage: gsadv [-r namespace/repo|url] [--provider github|gitlab] [-
   follow-up <RESULT.md> <item number> [context] ask the AI to fix one follow-up locally
   --worktree               run an AI task in a new Git worktree and branch from HEAD
   --detach                 start an AI task in a separate process and return immediately
-  agents [--json]          list local AI runs from all projects
+  agents [--running] [--detached] [--json]
+                           list local AI runs across projects, with optional active and background filters
   agent-show <id>          show status, task, checkout and recovery path for a run
   agent-log <id> [--follow] [--stdout]  read progress or raw agent stdout
   agent-stop <id>          interrupt a running agent
@@ -90,7 +91,8 @@ const cli_globals = {
 	'--grep': 'GSADV_GREP'
 }
 
-const cli_flags = ['json', 'batch', 'yes', 'diff', 'include-existing', 'new-only', 'worktree', 'detach', 'follow', 'stdout']
+const cli_flags = ['json', 'batch', 'yes', 'diff', 'include-existing', 'new-only', 'worktree', 'detach',
+	'follow', 'stdout', 'running', 'detached']
 const cli_values = ['kind', 'state', 'name', 'file', 'mark']
 
 struct Cli {
@@ -118,7 +120,8 @@ fn cli_options(command string) []string {
 		'comment' { ['file', 'batch', 'yes', 'json'] }
 		'new' { ['file', 'batch', 'json', 'worktree', 'detach'] }
 		'edit' { ['file', 'batch', 'json'] }
-		'agents', 'agent-show', 'agent-stop' { ['json', 'batch'] }
+		'agents' { ['json', 'batch', 'running', 'detached'] }
+		'agent-show', 'agent-stop' { ['json', 'batch'] }
 		'agent-log' { ['follow', 'stdout'] }
 		'agent-delete' { ['yes', 'json', 'batch'] }
 		else { []string{} }
