@@ -106,6 +106,45 @@ parent directory with `worktree_dir` (see [configuration](configuration.md)).
 New worktree directories start with owner-only permissions. Continuing a saved
 Claude conversation uses the recorded working directory.
 
+## Protected environments
+
+Isolation is optional per launch. The Agents tab and `gsadv agent-show <id>`
+record the environment with the run.
+
+```sh
+pmai box list
+gsadv issue-fix 42 --box <project-or-id> --detach
+gsadv issue-fix 42 --sandbox --worktree --detach
+```
+
+- `--box <project-or-id>` selects pmai and uses an existing enabled project box.
+  Configure the box and its provider through pmai. The box has its own checkout.
+  `--worktree` with a box asks pmai to create a worktree and branch inside that
+  box. gsadv uses `worktree_dir` for host worktrees. Review box changes in pmai
+  before importing them into the host repository. [Pmai project boxes](https://github.com/trufae/pmai#three-quick-commands)
+- `--sandbox` with the pmai preset uses `pmai_box` from project settings
+  (`GSADV_PMAI_BOX` overrides it). An empty value selects the current project.
+  Existing box policy controls its credentials and networking.
+- `--sandbox` with the Codex preset requests its read-only tool sandbox for
+  reviews or its workspace-write sandbox for edit workflows. gsadv disables
+  approval escalation for that run. [Codex CLI reference](https://learn.chatgpt.com/docs/cli/reference)
+- `--sandbox` with Claude enables its Bash sandbox, disables unsandboxed Bash
+  retries, and requires sandbox initialization. This protects shell commands.
+  Pmai boxes provide full process isolation in a separate container. [Claude sandbox settings](https://code.claude.com/docs/en/sandboxing)
+- For OpenCode or a custom agent, set `GSADV_SANDBOX_RUNNER` to the absolute path
+  to your sandbox launcher. When you select `--sandbox`, gsadv passes the agent
+  command and arguments to the launcher from the chosen checkout. The launcher
+  should preserve stdin, stdout, stderr, exit status, and interruption of its
+  child inside the environment.
+
+In the TUI, `sd` launches the sandbox in the background. Use `pd` for a pmai
+box in the background, or `pb` for a box with a new in-box worktree. The
+prompt accepts a project path or an ID from `pmai box list`.
+
+Host report files remain available to gsadv. The boxed agent receives the
+report and source evidence included in the prompt. Any supporting files it
+needs separately must be accessible inside the chosen box.
+
 ## What the agent sees
 
 The agent runs in the current directory or the selected worktree. It can inspect

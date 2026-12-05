@@ -31,6 +31,7 @@ struct AgentRun {
 	cwd string
 	worktree string
 	branch string
+	isolation AgentIsolation
 	recovery string
 	detached bool
 	started i64
@@ -161,10 +162,11 @@ fn create_agent_run(dir string, detached bool, invocation AgentInvocation) !(str
 		kind: session.kind
 		target: if session.target != '' { session.target } else { session.id }
 		project: if session.repo == '' { project_root() } else { '${session.provider}:${session.host}/${session.repo}' }
-		agent: setting('AI') or { agents[0] }
+		agent: session.configured_agent()
 		cwd: session.agent_cwd()
 		worktree: session.worktree
 		branch: session.branch
+		isolation: session.isolation
 		recovery: recovery
 		detached: detached
 		started: time.now().unix()

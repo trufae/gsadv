@@ -52,6 +52,11 @@ gsadv agent-delete <id> --yes
 Detached drafts and comments are saved for review. Use `gsadv resume <directory>`
 with the recovery path from `agent-show` to open them. See [agent runs](doc/ai-agent.md#agent-runs).
 
+For an opt-in protected run, use `gsadv issue-fix 42 --box <project-or-id> --detach`
+with an enabled pmai project box. Use `--sandbox` to select the configured agent's
+sandbox. In the TUI launch prompt, prefix a choice with `p` for a pmai box or `s`
+for the sandbox. See [protected environments](doc/ai-agent.md#protected-environments).
+
 ## Terminal UI
 
 Run `gsadv` inside a repository to open the terminal UI. Reports is selected while

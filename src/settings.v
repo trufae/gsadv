@@ -17,6 +17,7 @@ const project_settings = [
 	ProjectSetting{'antfind', 'ANTFIND', 'directory searched for REPORT.md and RESULT.md files, relative to the project root'},
 	ProjectSetting{'attic', 'Attic', 'directory name (or path below antfind) skipped by Reports and Follow-ups; empty skips nothing'},
 	ProjectSetting{'worktree_dir', '/tmp', 'directory for AI worktrees; relative paths start at the main checkout'},
+	ProjectSetting{'pmai_box', '', 'optional project path or ID for opt-in pmai box runs; empty selects this project'},
 ]
 
 fn git_checkout_root() ?string {

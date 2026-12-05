@@ -57,7 +57,7 @@ fn run_detached_workflow(path string, run AgentRun, session EditSession) ! {
 			println(plan.summary)
 		}
 		'fix', 'quickfix', 'similar' {
-			if fix { recover_advisory(session.id, started) }
+			if fix && session.isolation.kind != 'pmai-box' { recover_advisory(session.id, started) }
 			reply, _ := save_workflow_report(dir, session)!
 			if fix { println(fix_outcome(session, reply)) }
 		}

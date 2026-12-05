@@ -5,7 +5,7 @@ import term
 import time
 
 fn agent_tui_rows() ![][]string {
-	return agent_runs()!.map([it.id, it.state, it.kind, it.target, it.project, it.agent])
+	return agent_runs()!.map([it.id, it.state, it.kind, it.target, it.project, it.agent, it.isolation.describe()])
 }
 
 fn agent_tui_row(entry []string) string {

@@ -55,6 +55,8 @@ struct EditSession {
 	branch string
 	target string
 	cwd string
+	agent string
+	isolation AgentIsolation
 }
 
 fn C._exit(int)
@@ -105,7 +107,13 @@ fn interrupt_edit(_ os.Signal) {
 }
 
 fn start_ai_workflow(dir string, cli Cli) ! {
-	if cli.has('worktree') {
+	isolation := if cli.has('sandbox', 'box') {
+		prepare_agent_isolation(dir, cli) or {
+			cleanup_session(dir)
+			return err
+		}
+	} else { AgentIsolation{} }
+	if cli.has('worktree') && isolation.kind != 'pmai-box' {
 		prepare_worktree(dir) or {
 			cleanup_session(dir)
 			return err
@@ -131,9 +139,10 @@ fn cmd_continue(id string) ! {
 	if session == '' {
 		return error('no saved Claude conversation in ${dir}; finish by hand with: gsadv resume ${os.quoted_path(dir)}')
 	}
-	enter_agent_checkout(read_edit_session(dir)!)!
-	if (setting('AI') or { agents[0] }) != agents[0] {
-		return error('continuing needs the default claude -p agent; GSADV_AI is ${setting('AI') or { '' }}')
+	saved := read_edit_session(dir)!
+	enter_agent_checkout(saved)!
+	if saved.configured_agent() != agents[0] {
+		return error('continuing needs the claude -p agent; configured agent is ${saved.configured_agent()}')
 	}
 	os.write_file(os.join_path(dir, 'prompt.continue.txt'), prompt_continue)!
 	continue_edit(dir, true, session) or {
@@ -179,7 +188,7 @@ fn continue_edit(dir string, run_ai bool, resume string) ! {
 			ask_ai(dir, false, fix, wip, if fix { os.dir(session.id) } else { '' }, resume) or {
 				return ai_error(dir, err.msg())
 			}
-			if fix { recover_advisory(session.id, started) }
+			if fix && session.isolation.kind != 'pmai-box' { recover_advisory(session.id, started) }
 		}
 		report, saved := save_workflow_report(dir, session)!
 		outcome := if fix { fix_outcome(session, report) } else { '' }
@@ -409,7 +418,6 @@ fn run_agent(path string, run AgentRun, invocation AgentInvocation) ! {
 	of := os.join_path(dir, 'reply.txt')
 	ai := run.agent
 	claude := ai == agents[0]
-	command := agent_command(ai, invocation.edits, invocation.add_dir, resume)
 	log := if claude { os.join_path(dir, 'claude.jsonl') } else { of }
 	if resume == '' {
 		os.write_file(of, '')!
@@ -420,10 +428,11 @@ fn run_agent(path string, run AgentRun, invocation AgentInvocation) ! {
 	mut archive := os.open_append(os.join_path(path, agent_stdout))!
 	defer { archive.close() }
 	mut process := os.new_process('sh')
-	process.set_args(['-c', '{ ${command}\n} < "\$1" >> "\$2"', 'sh', pf, log, invocation.add_dir, resume])
+	process.set_args(agent_process_args(run, invocation, pf, log)!)
 	process.use_pgroup = true
 	mut stream := ClaudeStream{advisory: invocation.advisory, tee: invocation.tee}
 	stream.say('running ${ai} ...')
+	if run.isolation.kind != '' { stream.say('[gsadv] isolation: ${run.isolation.describe()}') }
 	// A resumed transcript keeps its earlier events, so only the new ones are read.
 	mut offset := u64(os.file_size(log))
 	mut stopwatch := time.new_stopwatch()
@@ -434,6 +443,7 @@ fn run_agent(path string, run AgentRun, invocation AgentInvocation) ! {
 	mut next_update := 10
 	mut stopping := -1
 	mut stop_signal := 0
+	mut stop_problem := ''
 	for {
 		alive := process.is_alive()
 		// Limit each live read so a busy agent cannot starve the interrupt check.
@@ -452,6 +462,11 @@ fn run_agent(path string, run AgentRun, invocation AgentInvocation) ! {
 		if alive && stopping < 0 && run.stop_requested(path) {
 			stopping = int(stopwatch.elapsed().milliseconds())
 			stream.say('[gsadv] interrupt requested')
+			if run.isolation.kind == 'pmai-box' {
+				C.kill(-process.pid, int(os.Signal.int))
+				stop_signal = int(os.Signal.int)
+				stop_pmai_box_run(run) or { stop_problem = err.msg() }
+			}
 		}
 		if stopping >= 0 {
 			elapsed := int(stopwatch.elapsed().milliseconds()) - stopping
@@ -473,6 +488,7 @@ fn run_agent(path string, run AgentRun, invocation AgentInvocation) ! {
 	}
 	process.wait()
 	if claude { stream.feed('', of, true) }
+	if stop_problem != '' { return error(stop_problem) }
 	if stopping >= 0 { return error_with_code('Agent interrupted', 130) }
 	if process.code != 0 {
 		detail := if stream.failure == '' { '' } else { '; ${stream.failure}' }

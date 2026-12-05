@@ -41,6 +41,8 @@ const help = 'Usage: gsadv [-r namespace/repo|url] [--provider github|gitlab] [-
   follow-up <RESULT.md> <item number> [context] ask the AI to fix one follow-up locally
   --worktree               run an AI task in a new Git worktree and branch from HEAD
   --detach                 start an AI task in a separate process and return immediately
+  --sandbox                use the selected agent preset sandbox or GSADV_SANDBOX_RUNNER
+  --box <project|id>       run the task with pmai in an enabled Docker or Podman project box
   agents [--running] [--detached] [--json]
                            list local AI runs across projects, with optional active and background filters
   agent-show <id>          show status, task, checkout and recovery path for a run
@@ -78,6 +80,8 @@ Environment:
   GSADV_ANTFIND  directory scanned for REPORT.md and RESULT.md files (default: ANTFIND)
   GSADV_ATTIC    directory name skipped below it (default: Attic)
   GSADV_WORKTREE_DIR  parent directory for new AI worktrees (default: /tmp)
+  GSADV_PMAI_BOX       default box selector when opting into the pmai sandbox
+  GSADV_SANDBOX_RUNNER  absolute path to a custom sandbox launcher used by --sandbox
   GSADV_AI     agent command, prompt is piped to stdin (default: claude -p)
                progress goes to stderr; replies are saved for recovery
                e.g. "codex exec -", \'pmai --progress "\$(cat)"\', \'opencode run "\$(cat)"\''
@@ -92,8 +96,8 @@ const cli_globals = {
 }
 
 const cli_flags = ['json', 'batch', 'yes', 'diff', 'include-existing', 'new-only', 'worktree', 'detach',
-	'follow', 'stdout', 'running', 'detached']
-const cli_values = ['kind', 'state', 'name', 'file', 'mark']
+	'follow', 'stdout', 'running', 'detached', 'sandbox']
+const cli_values = ['kind', 'state', 'name', 'file', 'mark', 'box']
 
 struct Cli {
 mut:
@@ -113,12 +117,12 @@ fn cli_options(command string) []string {
 		'mark', 'marks', 'unmark', 'ls', 'show', 'review-drafts' { ['json', 'batch'] }
 		'status', 'log', 'invalid', 'cve', 'approve' { ['batch'] }
 		'draft', 'publish', 'close', 'reopen' { ['json', 'batch', 'yes'] }
-		'review', 'pr-review', 'issue-review' { ['json', 'batch', 'worktree', 'detach'] }
+		'review', 'pr-review', 'issue-review' { ['json', 'batch', 'worktree', 'detach', 'sandbox', 'box'] }
 		'resume', 'apply-review' { ['json', 'batch'] }
-		'issue-fix', 'issue-related', 'similar', 'fix', 'quickfix', 'follow-up' { ['json', 'batch', 'worktree', 'detach'] }
+		'issue-fix', 'issue-related', 'similar', 'fix', 'quickfix', 'follow-up' { ['json', 'batch', 'worktree', 'detach', 'sandbox', 'box'] }
 		'post-review' { ['json', 'batch', 'yes'] }
 		'comment' { ['file', 'batch', 'yes', 'json'] }
-		'new' { ['file', 'batch', 'json', 'worktree', 'detach'] }
+		'new' { ['file', 'batch', 'json', 'worktree', 'detach', 'sandbox', 'box'] }
 		'edit' { ['file', 'batch', 'json'] }
 		'agents' { ['json', 'batch', 'running', 'detached'] }
 		'agent-show', 'agent-stop' { ['json', 'batch'] }
@@ -192,8 +196,11 @@ fn parse_cli(args []string) !Cli {
 	} else if cli.command in ['new', 'edit', 'comment'] && cli.has('batch', 'json', 'yes') && !cli.has('detach') {
 		return error('gsadv ${cli.command} requires --file for batch or JSON use')
 	}
-	if cli.command == 'new' && cli.args.len == 0 && cli.has('worktree', 'detach') {
-		return error('new --worktree or --detach requires an AI source argument')
+	if cli.command == 'new' && cli.args.len == 0 && cli.has('worktree', 'detach', 'sandbox', 'box') {
+		return error('AI launch options for new require a source argument')
+	}
+	if cli.has('sandbox') && cli.has('box') {
+		return error('choose --sandbox for the configured agent or --box for an explicit pmai box')
 	}
 	if cli.command in ['issue-fix', 'issue-related', 'similar', 'fix', 'quickfix', 'follow-up']
 		&& cli.has('batch', 'json') && !cli.has('detach') {

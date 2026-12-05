@@ -391,15 +391,27 @@ fn workflow_options(args []string) ?[]string {
 	}
 	println('Choose a checkout and whether the agent runs in the foreground or background.')
 	println('Enter  Current checkout, foreground\nw      New worktree, foreground\nd      Current checkout, background\nb      New worktree, background')
+	println('Prefix with s for the agent sandbox or p for a pmai box. For example, sd starts a sandboxed background run.')
 	for {
-		mode := action_input('AI run [Enter/w/d/b, Esc cancels]: ') or { return none }
-		match mode.trim_space().to_lower() {
-			'' { return []string{} }
-			'w' { return ['--worktree'] }
-			'd' { return ['--detach'] }
-			'b' { return ['--worktree', '--detach'] }
-			else {}
+		answer := action_input('AI run [Enter/w/d/b or s/p prefix, Esc cancels]: ') or { return none }
+		mode := answer.trim_space().to_lower()
+		prefix := mode[..int_min(1, mode.len)]
+		checkout := if prefix in ['s', 'p'] { mode[1..] } else { mode }
+		mut options := match checkout {
+			'' { []string{} }
+			'w' { ['--worktree'] }
+			'd' { ['--detach'] }
+			'b' { ['--worktree', '--detach'] }
+			else { continue }
 		}
+		if prefix == 's' { options << '--sandbox' }
+		if prefix == 'p' {
+			default_box := default_pmai_box()
+			println('Pmai project path or ID. Enter uses ${default_box}.')
+			box := action_input('Pmai box: ') or { return none }
+			options << ['--box', if box.trim_space() == '' { default_box } else { box.trim_space() }]
+		}
+		return options
 	}
 	return none
 }
@@ -1371,7 +1383,10 @@ fn tui(label_override ?string) {
 		} else if view == tui_unstaged {
 			if selected >= 0 { active_entries[selected][0] } else { 'Review drafts for this repository' }
 		} else if view == tui_agents {
-			if selected >= 0 { '${active_entries[selected][0]} | ${active_entries[selected][4]}' } else { 'Agent runs across all projects' }
+			if selected >= 0 {
+				entry := active_entries[selected]
+				[entry[0], entry[6], entry[4]].filter(it != '').join(' | ')
+			} else { 'Agent runs across all projects' }
 		} else if id != '' {
 			cve := match advs[ai][2] {
 				'requested*' { 'CVE request recorded locally. Ctrl+R reload, s status' }

@@ -71,6 +71,7 @@ fn (run AgentRun) details() string {
 		'Checkout: ${run.cwd}',
 	]
 	if run.branch != '' { lines << 'Worktree branch: ${run.branch}' }
+	if run.isolation.kind != '' { lines << 'Isolation: ${run.isolation.describe()}' }
 	if run.finished > 0 { lines << 'Finished: ${time.unix(run.finished).local().format_ss()} | Exit: ${run.exit_code}' }
 	if run.message != '' { lines << run.message }
 	if os.is_file(os.join_path(run.recovery, 'session.json')) { lines << 'Recovery files: ${run.recovery}' }

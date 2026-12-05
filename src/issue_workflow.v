@@ -40,6 +40,12 @@ fn implementation_summary(dir string) !string {
 }
 
 fn verify_implementation_checkout(session EditSession) ! {
+	if session.isolation.kind == 'pmai-box' {
+		if session.kind == 'issue-fix' {
+			verify_issue_checkout_at(repository_location(session.repo, session.provider, session.host)!, session.isolation.project)!
+		}
+		return
+	}
 	if session.kind == 'follow-up' {
 		checkout := if session.worktree == '' { session.id } else { session.worktree }
 		root := git_checkout_root() or { return error('run follow-up in the saved checkout at ${checkout}') }
@@ -52,10 +58,15 @@ fn verify_implementation_checkout(session EditSession) ! {
 }
 
 fn verify_issue_checkout(api Repository) ! {
-	remotes := os.exec(['git', 'remote'])
+	return verify_issue_checkout_at(api, os.getwd())
+}
+
+fn verify_issue_checkout_at(api Repository, checkout string) ! {
+	git := ['git', '-C', checkout]
+	remotes := os.exec([...git, 'remote'])
 	if remotes.exit_code == 0 {
 		for name in remotes.output.split_into_lines() {
-			remote := os.exec(['git', 'remote', 'get-url', '--', name])
+			remote := os.exec([...git, 'remote', 'get-url', '--', name])
 			if remote.exit_code != 0 { continue }
 			location := repository_location(remote.output.trim_space(), api.provider, '') or { continue }
 			if location.host == api.host && location.repo.to_lower() == api.repo.to_lower() { return }

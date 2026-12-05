@@ -11,6 +11,8 @@
 | `GSADV_LABEL` | `cve` | label shared by the issues and PRs/MRs tabs and the `issues` command. Empty includes unlabelled items |
 | `GSADV_AI` | `claude -p` | agent command, prompt on stdin; see [progress and recovery](ai-agent.md#progress-and-recovery) |
 | `GSADV_WORKTREE_DIR` | `/tmp` | parent of AI worktrees. Set `worktree_dir` in project settings or `gsadv.worktree-dir` in Git config. Relative paths start at the main checkout. |
+| `GSADV_PMAI_BOX` | current project | pmai box path or ID for opt-in sandbox launches. Set `pmai_box` in project settings or `gsadv.pmai-box` in Git config. |
+| `GSADV_SANDBOX_RUNNER` | empty | absolute executable path for a custom sandbox launcher. Applies when choosing `--sandbox`. |
 | `EDITOR` | `vi` | editor for drafts and reviews |
 | `PAGER` | `less` | advisory and issue/PR viewer when `r2` is not on `PATH` |
 | `XDG_STATE_HOME` | `~/.local/state` | base directory for persistent CVE request records, invalid tags and agent runs |

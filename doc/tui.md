@@ -93,6 +93,11 @@ foreground worktree, `d` then Enter for a background run in the current checkout
 or `b` then Enter for a background worktree. Escape or Ctrl+C cancels the launch.
 Press `,` to set `worktree_dir` for newly created worktrees.
 
+Prefix a launch choice with `s` to use the configured agent's sandbox or `p` to
+choose an enabled pmai box. For example, `sd` starts a sandboxed background job,
+and `pb` starts a background job in a new worktree inside a pmai box.
+See [protected environments](ai-agent.md#protected-environments).
+
 Background launches take you to **Agents**, the last tab. Press `L` to open it from
 another tab. It lists runs across projects and refreshes as their status changes.
 Use `/` to find a task and `f`/`F` to cycle through states.
