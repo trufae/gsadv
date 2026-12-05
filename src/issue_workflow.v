@@ -3,14 +3,8 @@ module main
 import json2
 import os
 
-fn cmd_issue_workflow(api Repository, cmd string, input string, ctx string) ! {
-	number := input != '' && input.bytes().all(it.is_digit())
-	s := api.source(if number {
-		api.url() + if api.provider == 'gitlab' { '/-/issues/' } else { '/issues/' } + input
-	} else {
-		input
-	})!
-	if s.kind != 'issues' { return error('${cmd} requires an issue URL or number') }
+fn start_issue_workflow(api Repository, cmd string, input string, ctx string, batch bool) !string {
+	s := api.discussion_source(input, .issues)!
 	evidence := api.source_text(s, false)!
 	prompt := render(match cmd {
 		'issue-fix' { prompt_issue_fix }
@@ -24,7 +18,7 @@ fn cmd_issue_workflow(api Repository, cmd string, input string, ctx string) ! {
 		'ctx':      ctx
 		'evidence': evidence
 	})
-	resume_edit(start_edit(api, s.url, cmd, evidence, prompt)!, true)!
+	return start_edit(api, s.url, cmd, evidence, review_prompt(prompt, batch))
 }
 
 fn resume_implementation(dir string, session EditSession, run_ai bool, resume string) ! {

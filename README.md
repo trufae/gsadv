@@ -10,6 +10,28 @@ disclosures, written in [V](https://vlang.io).
 - Request CVEs and publish advisories on GitHub; manage confidential disclosure
   issues on GitLab.
 
+## Batch use
+
+Use the same CLI in cron or from an agent. The examples below use GitHub; pass a
+GitLab project URL to use the same tracker and local triage commands there.
+
+```sh
+gsadv -r owner/repo issues --kind issue --state open --json
+gsadv -r owner/repo prs --state open --json
+gsadv -r owner/repo pr 42 --diff
+gsadv -r owner/repo mark https://github.com/owner/repo/pull/42 pinned
+gsadv -r owner/repo watch --name reminders --new-only --json
+```
+
+The first watch run establishes a baseline. Later runs report newly seen items
+from every page, with `[]` when nothing changed. Omit `--new-only` to receive
+updates as well. Marks are shared with the TUI. Run `review <id> --batch --json`
+to generate an advisory proposal, `apply-review <session>` to save it, and
+`publish <id> --yes` for the separate GitHub publication step.
+See [batch commands and examples](doc/usage.md#batch-use).
+
+## Terminal UI
+
 Run `gsadv` inside a repository to open the terminal UI. Reports is selected while
 the local scan runs, and reports appear as they are found. The other tabs load in
 parallel. The active tab shows the current loading step, and you can switch tabs
@@ -36,13 +58,18 @@ In the PRs/MRs tab, `R` asks the AI to review the selected pull/merge request fo
 contributor: merge blockers, logic bugs and similar bugs nearby, questions about the
 approach and follow-ups, written as a short comment. You edit it in `$EDITOR` and
 confirm before gsadv posts it (`gsadv pr-review <PR URL|number> [context]`).
+Unposted issue and PR/MR reviews appear under **Unstaged**, linked to the source
+URL. Press `u` on a source to filter to its reviews. Enter previews the selected
+draft and `v` opens its full text. Successful posting clears that draft from the
+tab. `gsadv review-drafts` lists the current repository’s drafts as JSON for
+other clients. Drafts are stored per repository under the local gsadv cache.
 Use `J`/`K` or AvPág/RePág (Page Down/Page Up) to move down/up ten rows.
 Use `g`/`G` to jump to the first/last row in the current list. `Ctrl+R` reloads the lists.
 Press `Ctrl+Z` to suspend the interface and return to the shell; use `fg` to resume.
 Switch to the next/previous tab with Tab/Shift-Tab, `l`/`h` or the right/left arrows.
 `H`/`L` jump to the first/last tab.
 The tabs are ordered Commits, Issues, PRs/MRs, Advisories/Disclosures, Reports,
-and Follow-ups.
+Follow-ups, and Unstaged.
 
 In extra-context prompts, forms, and viewer commands, use Left/Right to move and
 Home/End or `Ctrl+A`/`Ctrl+E` to jump to either end. Backspace and Delete remove a

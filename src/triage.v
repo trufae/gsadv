@@ -41,6 +41,18 @@ fn invalid_key(input string) string {
 	return input.to_lower()
 }
 
+fn mark_for(marks map[string]Mark, target string) ?Mark {
+	return marks[invalid_key(target)] or { return none }
+}
+
+fn canonical_mark_kind(kind string) string {
+	return match kind {
+		'resolved' { 'fixed' }
+		'pinned' { 'pin' }
+		else { kind }
+	}
+}
+
 fn invalid_target(repo string, input string) !string {
 	return Repository(GitHub{repo: repo}).invalid_target(input)
 }
@@ -66,8 +78,8 @@ fn (api Repository) invalid_target(input string) !string {
 	return invalid_key(sha)
 }
 
-fn (api Repository) invalid_path(target string) string {
-	return os.join_path(api.state_path('invalid', ''), sha256.hexhash(api.invalid_target(target) or { invalid_key(target) }) + '.json')
+fn (api Repository) mark_path(target string) string {
+	return os.join_path(api.state_path('invalid', ''), sha256.hexhash(target) + '.json')
 }
 
 fn (api Repository) marks() !map[string]Mark {
@@ -77,7 +89,11 @@ fn (api Repository) marks() !map[string]Mark {
 	for name in os.ls(dir)! {
 		if !name.ends_with('.json') { continue }
 		path := os.join_path(dir, name)
-		record := json2.decode[Mark](os.read_file(path)!)!
+		content := os.read_file(path) or {
+			if !os.exists(path) { continue }
+			return err
+		}
+		record := json2.decode[Mark](content)!
 		mark := Mark{
 			...record
 			kind: if record.kind == '' { 'invalid' } else { record.kind }
@@ -99,7 +115,7 @@ fn (api Repository) marks() !map[string]Mark {
 // so compare contents: modification times only have one-second resolution.
 fn (api Repository) marks_stamp() string {
 	dir := api.state_path('invalid', '')
-	mut names := os.ls(dir) or { return '' }
+	mut names := (os.ls(dir) or { return '' }).filter(it.ends_with('.json'))
 	names.sort()
 	return sha256.hexhash(names.map('${it}\n' + os.read_file(os.join_path(dir, it)) or { '' }).join('\n'))
 }
@@ -113,27 +129,27 @@ fn (api Repository) invalid_marks() !map[string]string {
 }
 
 // One mark per item: setting a mark replaces any previous one.
-fn (api Repository) set_mark(target string, kind string, note string) ! {
+fn (api Repository) set_mark(target string, kind string, note string) !Mark {
 	if kind !in mark_kinds { return error('unknown mark: ${kind}') }
-	if target == '' || (kind == 'invalid' && note.trim_space() == '') {
-		return error('an invalid tag requires a target and a reason')
+	if kind == 'invalid' && note.trim_space() == '' {
+		return error('an invalid tag requires a reason')
 	}
-	path := api.invalid_path(target)
-	os.mkdir_all(os.dir(path), mode: 0o700)!
-	tmp := '${path}.${os.getpid()}.tmp'
-	defer { os.rm(tmp) or {} }
+	normalized := api.invalid_target(target)!
 	by := os.getenv_opt('USER') or { os.loginname() or { '' } }
-	os.write_file(tmp, json2.encode(Mark{api.invalid_target(target)!, note.trim_space(), kind, by, time.now().unix()}))!
-	os.rename(tmp, path)!
+	mark := Mark{normalized, note.trim_space(), kind, by, time.now().unix()}
+	write_private_file(api.mark_path(normalized), json2.encode(mark))!
+	return mark
 }
 
 fn (api Repository) mark_invalid(target string, reason string) ! {
 	api.set_mark(target, 'invalid', reason)!
 }
 
-fn (api Repository) unmark_invalid(target string) ! {
-	path := api.invalid_path(target)
-	if os.exists(path) { os.rm(path)! }
+fn (api Repository) clear_mark(target string) ! {
+	path := api.mark_path(api.invalid_target(target)!)
+	os.rm(path) or {
+		if os.exists(path) { return err }
+	}
 }
 
 fn marked_row(line string, symbol string, width int) string {

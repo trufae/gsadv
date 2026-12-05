@@ -1,6 +1,7 @@
 module main
 
 import os
+import os.filelock
 import json2
 import time
 
@@ -49,6 +50,7 @@ struct EditSession {
 	provider string = 'github'
 	host string
 	advisory_label string
+	draft_id string
 }
 
 fn C._exit(int)
@@ -68,7 +70,10 @@ fn start_session(session EditSession, orig string, prompt string) !string {
 	defer {
 		if !ready { os.rmdir_all(dir) or {} }
 	}
-	os.write_file(os.join_path(dir, 'session.json'), json2.encode(session))!
+	os.write_file(os.join_path(dir, 'session.json'), json2.encode(EditSession{
+		...session
+		draft_id: os.file_name(dir)
+	}))!
 	os.write_file(os.join_path(dir, 'original.md'), orig)!
 	os.write_file(os.join_path(dir, 'prompt.txt'), prompt)!
 	ready = true
@@ -173,41 +178,11 @@ fn continue_edit(dir string, run_ai bool, resume string) ! {
 		return
 	}
 	orig := os.read_file(os.join_path(dir, 'original.md'))!
-	proposed := os.join_path(dir, 'proposed.md')
-	if !os.exists(proposed) {
-		if session.kind == 'edit' {
-			os.write_file(proposed, orig)!
-		} else {
-			if run_ai {
-				ask_ai(dir, true, false, '', '', resume) or { return ai_error(dir, err.msg()) }
-			}
-			notes, text := saved_ai_reply(dir) or {
-				return ai_error(dir, err.msg())
-			}
-			head := if orig.starts_with('#') { orig.all_before('\n') + '\n' } else { '' }
-			os.write_file(os.join_path(dir, 'notes.txt'), notes)!
-			os.write_file(proposed, head + text)!
-		}
-	}
-	if session.kind == 'review' {
-		path := os.join_path(dir, 'review.diff')
-		if !os.exists(path) {
-			notes := os.read_file(os.join_path(dir, 'notes.txt'))!
-			diff := udiff(notes, orig, os.read_file(proposed)!)!
-			os.write_file(path, diff)!
-			if diff == '' && !os.exists(os.join_path(dir, 'edit.md')) {
-				println(notes)
-				println('No review changes to apply; the server was not updated. Recovery files kept in ${dir}')
-				return
-			}
-		}
-	} else if !os.exists(os.join_path(dir, 'edit.md')) {
-		notes := if session.kind == 'new' {
-			os.read_file(os.join_path(dir, 'notes.txt'))!.split_into_lines().map('# ' + it).join('\n') + '\n'
-		} else {
-			''
-		}
-		os.write_file(os.join_path(dir, 'edit.md'), notes + os.read_file(proposed)!)!
+	diff := prepare_advisory_edit(dir, session, orig, run_ai, resume)!
+	if session.kind == 'review' && diff == '' && !os.exists(os.join_path(dir, 'edit.md')) {
+		println(os.read_file(os.join_path(dir, 'notes.txt'))!)
+		println('No review changes to apply; the server was not updated. Recovery files kept in ${dir}')
+		return
 	}
 	if session.kind == 'review' {
 		println('Review ready. Close the editor to apply the remaining changes; empty the file to abort.')
@@ -238,6 +213,41 @@ fn continue_edit(dir string, run_ai bool, resume string) ! {
 		cleanup_session(dir)
 		return
 	}
+}
+
+fn prepare_advisory_edit(dir string, session EditSession, orig string, run_ai bool, resume string) !string {
+	proposed := os.join_path(dir, 'proposed.md')
+	if !os.exists(proposed) {
+		if session.kind == 'edit' {
+			os.write_file(proposed, orig)!
+		} else {
+			if run_ai {
+				ask_ai(dir, true, false, '', '', resume) or { return ai_error(dir, err.msg()) }
+			}
+			notes, text := saved_ai_reply(dir) or {
+				return ai_error(dir, err.msg())
+			}
+			head := if orig.starts_with('#') { orig.all_before('\n') + '\n' } else { '' }
+			os.write_file(os.join_path(dir, 'notes.txt'), notes)!
+			os.write_file(proposed, head + text)!
+		}
+	}
+	if session.kind == 'review' {
+		path := os.join_path(dir, 'review.diff')
+		if !os.exists(path) {
+			notes := os.read_file(os.join_path(dir, 'notes.txt'))!
+			os.write_file(path, udiff(notes, orig, os.read_file(proposed)!)!)!
+		}
+		return os.read_file(path)
+	} else if !os.exists(os.join_path(dir, 'edit.md')) {
+		notes := if session.kind == 'new' {
+			os.read_file(os.join_path(dir, 'notes.txt'))!.split_into_lines().map('# ' + it).join('\n') + '\n'
+		} else {
+			''
+		}
+		os.write_file(os.join_path(dir, 'edit.md'), notes + os.read_file(proposed)!)!
+	}
+	return ''
 }
 
 fn retry_save(dir string) bool {
@@ -1054,7 +1064,7 @@ fn cmd_import(api Repository, input string) ! {
 	resume_edit(dir, false)!
 }
 
-fn cmd_review(api Repository, id string, ctx string) ! {
+fn start_advisory_review(api Repository, id string, ctx string, batch bool) !string {
 	orig := api.advisory(id)!
 	prompt := render(prompt_review, {
 		'provider': api.provider
@@ -1064,7 +1074,7 @@ fn cmd_review(api Repository, id string, ctx string) ! {
 		'ctx':      ctx
 		'advisory': orig
 	})
-	resume_edit(start_edit(api, id, 'review', orig, prompt)!, true)!
+	return start_edit(api, id, 'review', orig, review_prompt(prompt, batch))
 }
 
 fn source_review_prompt(s Source, repo string, inspection string, ctx string, evidence string) string {
@@ -1091,18 +1101,12 @@ fn cmd_source_review(api Repository, input string, ctx string) ! {
 	evidence := api.source_text(s, true) or { return error('Could not read ${s.url}: ${err.msg()}') }
 	prompt := source_review_prompt(s, api.repo,
 		'Inspect the diff, callers and tests using ${api.cli()} and git. Verify the checkout matches ${api.repo}.', ctx, evidence)
-	resume_edit(start_edit(api, input, 'source-review', evidence, prompt)!, true)!
+	resume_edit(start_edit(api, s.url, 'source-review', evidence, prompt)!, true)!
 }
 
 // Draft a comment that helps the contributor of a pull/merge request get it merged.
-fn cmd_pr_review(api Repository, input string, ctx string) ! {
-	number := input != '' && input.bytes().all(it.is_digit())
-	s := api.source(if number {
-		api.url() + if api.provider == 'gitlab' { '/-/merge_requests/' } else { '/pull/' } + input
-	} else {
-		input
-	})!
-	if s.kind !in ['pull', 'merge_requests'] { return error('pr-review requires a PR/MR URL or number') }
+fn start_pr_review(api Repository, input string, ctx string, batch bool) !string {
+	s := api.discussion_source(input, .pulls)!
 	evidence := api.source_text(s, true)!
 	prompt := render(prompt_pr_review, {
 		'what':     if api.provider == 'gitlab' { 'merge request' } else { 'pull request' }
@@ -1113,18 +1117,15 @@ fn cmd_pr_review(api Repository, input string, ctx string) ! {
 		'ctx':      ctx
 		'evidence': evidence
 	})
-	resume_edit(start_edit(api, s.url, 'pr-review', evidence, prompt)!, true)!
+	return start_edit(api, s.url, 'pr-review', evidence, review_prompt(prompt, batch))
 }
 
 fn cmd_comment(api Repository, input string, text string) ! {
-	s := api.source(input)!
-	if s.kind == 'commit' { return error('comments require an issue or PR/MR URL') }
+	s := api.discussion_source(input, .mixed)!
 	resume_edit(start_edit(api, s.url, 'comment', text, '')!, false)!
 }
 
-fn resume_comment(dir string, session EditSession, run_ai bool, resume string) ! {
-	receipt := os.join_path(dir, 'posted.txt')
-	if os.exists(receipt) { println('Comment already posted: ${os.read_file(receipt)!}'); return }
+fn prepare_comment(dir string, session EditSession, run_ai bool, resume string) !string {
 	path := os.join_path(dir, 'edit.md')
 	if !os.exists(path) {
 		if session.kind != 'comment' && run_ai {
@@ -1133,10 +1134,28 @@ fn resume_comment(dir string, session EditSession, run_ai bool, resume string) !
 		name := if session.kind == 'comment' { 'original.md' } else { 'reply.txt' }
 		os.write_file(path, os.read_file(os.join_path(dir, name))!)!
 	}
+	draft := review_draft_path(dir, session)!
+	if draft != '' {
+		body := os.read_file(path)!
+		save_review_draft(draft, session.id, body)!
+	}
+	return path
+}
+
+fn resume_comment(dir string, session EditSession, run_ai bool, resume string) ! {
+	receipt := os.join_path(dir, 'posted.txt')
+	draft := review_draft_path(dir, session)!
+	if os.exists(receipt) {
+		remove_review_draft(draft)!
+		println('Comment already posted: ${os.read_file(receipt)!}')
+		return
+	}
+	path := prepare_comment(dir, session, run_ai, resume)!
 	if sh('${os.getenv_opt('EDITOR') or { 'vi' }} "\$1"', path) != 0 {
 		return error('editor failed; saved text is in ${path}')
 	}
 	body := os.read_file(path)!.trim_space()
+	save_review_draft(draft, session.id, body)!
 	if body == '' { println('Cancelled; recovery files kept in ${dir}'); return }
 	if session.kind != 'local-review' {
 		api := repository_location(session.repo, session.provider, session.host)!
@@ -1147,17 +1166,32 @@ fn resume_comment(dir string, session EditSession, run_ai bool, resume string) !
 				println('Comment saved in ${path}; resume when ready to post.')
 				return
 			}
-			url := api.comment(s, body)!
-			os.write_file(receipt, url) or {
-				println('Comment posted: ${url}\nCould not save the local posting receipt: ${err}')
-				return
-			}
+			url := post_saved_comment(api, s, dir, draft, body)!
 			println('Comment posted: ${url}')
 			return
 		}
 	}
 	println('Review report saved in ${path}')
 	view_text(body, .markdown)!
+}
+
+// A resumed draft has a stable session file to lock, including child drafts.
+fn post_saved_comment(api Repository, target Source, dir string, draft string, body string) !string {
+	mut guard := filelock.new_file(os.join_path(dir, 'session.json'))
+	guard.acquire()!
+	defer { guard.release() }
+	receipt := os.join_path(dir, 'posted.txt')
+	if os.exists(receipt) {
+		remove_review_draft(draft)!
+		return os.read_file(receipt)
+	}
+	url := api.comment(target, body)!
+	write_private_file(receipt, url) or {
+		eprintln('Comment posted: ${url}. Could not save the local posting receipt: ${err}')
+		return url
+	}
+	remove_review_draft(draft) or { eprintln('Could not clear the posted review draft: ${err}') }
+	return url
 }
 
 fn cmd_similar(api Repository, input string, ctx string) ! {

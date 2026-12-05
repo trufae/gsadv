@@ -1,9 +1,7 @@
 module main
 
-import crypto.sha256
 import json2
 import os
-import rand
 import time
 
 fn (api Repository) issue_query(label string, view int, filter int) IssueQuery {
@@ -11,31 +9,12 @@ fn (api Repository) issue_query(label string, view int, filter int) IssueQuery {
 	return IssueQuery{label, api.tui_states(view)[filter], kind}
 }
 
-fn cache_path(dir string, identity []string) string {
-	configured := os.getenv('XDG_CACHE_HOME')
-	base := if configured != '' { configured } else { os.join_path(os.home_dir(), '.cache') }
-	return os.join_path(base, 'gsadv', dir, sha256.hexhash(json2.encode(identity)) + '.json')
-}
-
 fn (api Repository) issue_cache_path(query IssueQuery) string {
 	return cache_path('issues-v1', [api.provider, api.host, api.repo, query.label, query.state, query.kind.str()])
 }
 
 fn save_issue_cache(path string, rows [][]string) ! {
-	save_cache(path, json2.encode(rows))!
-}
-
-fn save_cache(path string, content string) ! {
-	os.mkdir_all(os.dir(path), mode: 0o700)!
-	tmp := '${path}.${rand.ulid()}.tmp'
-	mut file := os.open_file(tmp, 'wb', 0o600)!
-	defer { os.rm(tmp) or {} }
-	file.write_string(content) or {
-		file.close()
-		return err
-	}
-	file.close()
-	os.rename(tmp, path)!
+	write_private_file(path, json2.encode(rows))!
 }
 
 // Last viewed issue/PR/MR conversation, used to badge rows updated since.
@@ -62,7 +41,7 @@ fn (api Repository) mark_seen(row []string) ! {
 	if row.len < 7 { return }
 	mut seen := api.seen()
 	seen[row[0]] = Seen{row[0], row[6], row[5].int()}
-	save_cache(api.seen_path(), json2.encode(seen.values()))!
+	write_private_file(api.seen_path(), json2.encode(seen.values()))!
 }
 
 // 0: nothing new or never viewed; -1: updated without new comments; n: new comments.

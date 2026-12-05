@@ -19,6 +19,40 @@ fn (api Repository) is_advisory(input string) bool {
 	return if api.provider == 'gitlab' { input.starts_with('GL-') } else { input.starts_with('GHSA-') }
 }
 
+fn (api Repository) check_advisory_id(id string) ! {
+	if api.provider == 'gitlab' {
+		gitlab_iid(id)!
+	} else if !id.starts_with('GHSA-') || id.len == 5 || !id.bytes().all(it.is_alnum() || it == `-`) {
+		return error('expected a GitHub advisory ID such as GHSA-xxxx-yyyy-zzzz')
+	}
+}
+
+enum AdvisoryAction {
+	draft
+	publish
+	close
+	reopen
+}
+
+fn (action AdvisoryAction) state(api Repository) !string {
+	if api.provider == 'gitlab' && action in [.draft, .publish] {
+		return error('GitLab disclosure issues support close and reopen. Manage confidentiality on GitLab.')
+	}
+	return match action {
+		.draft { 'draft' }
+		.publish { 'published' }
+		.close { 'closed' }
+		.reopen { if api.provider == 'gitlab' { 'opened' } else { 'draft' } }
+	}
+}
+
+fn (api Repository) advisory_action(action AdvisoryAction, id string) !string {
+	api.check_advisory_id(id)!
+	state := action.state(api)!
+	api.set_state(id, state)!
+	return state
+}
+
 fn (api Repository) actions(a []string) []string {
 	if api.provider == 'github' { return advisory_actions(a) }
 	if a.len < 5 { return []string{} }

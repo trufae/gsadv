@@ -26,14 +26,14 @@ fn test_rows_fit_every_width() {
 	a := ['GHSA-abcd-efgh-ijkl', 'published', 'CVE-2026-123456789', 'critical', title, 'abcdef0123', '', '',
 		'1.2.3; 界 e\u0301 👩🏽‍💻 🟠', 'parser: < 1.2.3', 'mixed', '1.2.3 (released); unknown']
 	for w in 1 .. 201 {
-		for line in [row(a, w), crow(['abcdef0123456789', '2026-11-09', title], [a], w),
+		for line in [row(a, w), commit_row(['abcdef0123456789', '2026-11-09', title], a, w),
 			commit_tag_row('v1.0-界, v2.0 ' + title, w),
-			irow(['url', '123456789', 'issue', 'closed', title], [a], w),
-			irow(['url', '7', 'PR', 'open', title, '12345'], [a], w),
+			issue_row(['url', '123456789', 'issue', 'closed', title], []string{}, w, 0),
+			issue_row(['url', '7', 'PR', 'open', title, '12345'], []string{}, w, 0),
 			issue_row(['url', '7', 'PR', 'open', title, '12345'], a, w, 42),
 			issue_row(['url', '7', 'PR', 'open', title, '3'], a, w, -1),
-			row(['error:', title], w), crow(['error:', title], [a], w),
-			irow(['error:', title], [a], w)] {
+			row(['error:', title], w), commit_row(['error:', title], a, w),
+			issue_row(['error:', title], []string{}, w, 0)] {
 			plain := term.strip_ansi(line)
 			assert utf8.validate_str(plain)
 			mut width := 0
@@ -43,9 +43,9 @@ fn test_rows_fit_every_width() {
 		}
 	}
 	assert row(a, 30).starts_with('Fix')
-	assert crow(['short', 'date', title], [a], 80).contains('short')
-	assert irow(['url', '7', 'PR', 'open', 'Fix', '3'], [][]string{}, 100).starts_with('#7       PR    open           3 ')
-	assert irow(['url', '7', 'PR', 'open', 'Fix', '3'], [][]string{}, 60) == '#7 PR open 3 Fix'
+	assert commit_row(['short', 'date', title], a, 80).contains('short')
+	assert issue_row(['url', '7', 'PR', 'open', 'Fix', '3'], []string{}, 100, 0).starts_with('#7       PR    open           3 ')
+	assert issue_row(['url', '7', 'PR', 'open', 'Fix', '3'], []string{}, 60, 0) == '#7 PR open 3 Fix'
 	assert term.strip_ansi(issue_row(['url', '7', 'PR', 'open', 'Fix', '3'], []string{}, 100, 2)).starts_with('#7       PR    open         3 ❷ ')
 	assert term.strip_ansi(issue_row(['url', '7', 'PR', 'open', 'Fix', '3'], []string{}, 60, -1)) == '#7 PR open 3 ● Fix'
 }

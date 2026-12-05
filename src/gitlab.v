@@ -232,29 +232,30 @@ fn gitlab_web_url(url string) string {
 	return url.replace_once('/-/work_items/', '/-/issues/')
 }
 
-fn (api GitLab) issues(label string) ![][]string {
-	filter := if label == '' { '' } else { '&labels=${urllib.query_escape(label)}' }
-	mut rows := [][]string{}
-	for kind in ['issues', 'merge_requests'] {
-		for item in api.list[GitLabIssue]('${api.project()}/${kind}?scope=all&state=all&per_page=100${filter}')! {
-			rows << [gitlab_web_url(item.web_url), item.iid.str(), if kind == 'issues' { 'issue' } else { 'MR' },
-				item.state, item.title, item.user_notes_count.str(), item.updated_at]
-		}
-	}
-	return rows
+fn (api GitLab) tracker_path(query IssueQuery) string {
+	filter := if query.label == '' { '' } else { '&labels=${urllib.query_escape(query.label)}' }
+	kind := if query.kind == .pulls { 'merge_requests' } else { 'issues' }
+	return '${api.project()}/${kind}?scope=all&state=${query.state}&per_page=100${filter}'
+}
+
+fn gitlab_tracker_row(item GitLabIssue, kind IssueKind) []string {
+	return [gitlab_web_url(item.web_url), item.iid.str(), if kind == .pulls { 'MR' } else { 'issue' },
+		item.state, item.title, item.user_notes_count.str(), item.updated_at]
+}
+
+fn (api GitLab) list_issues(query IssueQuery) ![][]string {
+	items := api.list[GitLabIssue](api.tracker_path(query))!
+	return items.map(gitlab_tracker_row(it, query.kind))
 }
 
 fn (api GitLab) issue_page(query IssueQuery, page int) !([][]string, bool) {
-	filter := if query.label == '' { '' } else { '&labels=${urllib.query_escape(query.label)}' }
-	kind := if query.kind == .pulls { 'merge_requests' } else { 'issues' }
-	out := api.request('${api.project()}/${kind}?scope=all&state=${query.state}&per_page=100${filter}&page=${page}',
+	out := api.request('${api.tracker_path(query)}&page=${page}',
 		'--output', 'ndjson')!
 	lines := out.split_into_lines().filter(it.trim_space() != '')
 	mut rows := [][]string{cap: lines.len}
 	for line in lines {
 		item := json2.decode[GitLabIssue](line)!
-		rows << [gitlab_web_url(item.web_url), item.iid.str(), if query.kind == .pulls { 'MR' } else { 'issue' },
-			item.state, item.title, item.user_notes_count.str(), item.updated_at]
+		rows << gitlab_tracker_row(item, query.kind)
 	}
 	return rows, rows.len == 100
 }

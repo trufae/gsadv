@@ -10,7 +10,13 @@ gsadv [-r namespace/repo|url] [--provider github|gitlab] [--host hostname] [--re
   tui [label]              advisory, commit, issue and PR/MR tabs (default)
   ls [state]               GitHub advisories or GitLab disclosure issues (opened/closed)
   log                     list tagged fix commits and their advisories
-  issues [label]           list labeled issues/PRs (default: GSADV_LABEL or cve)
+  issues [label]           list issues and PRs/MRs across all states
+  prs                      list only pull/merge requests
+  issue <URL|number>       print an issue and its discussion
+  pr <URL|number> [--diff] print a pull/merge request discussion or diff
+  watch                    poll a checkpoint for new and updated tracker items
+  mark <target> [kind] [note] read or set a local mark
+  marks                    list local marks
   new                     write a draft by hand in $EDITOR from a template
   new <commit|url> [context] analyze a commit, issue or PR/MR with AI and create a draft
   show <id>               print advisory
@@ -28,16 +34,17 @@ gsadv [-r namespace/repo|url] [--provider github|gitlab] [--host hostname] [--re
   cve <id>                 GitHub: request CVE; GitLab: show CVE request instructions
   approve <id>            alias for cve
   draft <id>              accept a report or reopen as a draft
-  publish <id>            publish the advisory
+  publish <id> [--yes]    publish the advisory
   close <id>               close the advisory/disclosure
   reopen <id>              reopen a closed advisory/disclosure
   invalid <id|commit|url> [reason] show its local tag, or mark invalid with a reason
-  unmark <id|commit|url>  remove its local invalid tag
+  unmark <id|commit|url>  remove a local mark
 GitLab disclosure IDs use GL-<issue number>; publish/draft/credits are GitHub-only.
 ```
 
 `-h`, `--help` or `help` prints command help. Global options go before the command.
-`draft`, `publish` and structured `credits` are GitHub-only.
+`draft`, `publish` and structured `credits` are GitHub-only. Use `--` before
+positional arguments that start with a dash.
 
 ## Repository
 
@@ -50,6 +57,97 @@ A GitLab source URL can also select the repository without `-r`.
 
 See [repository selection and custom hosts](gitlab.md#setup-and-repository-selection)
 for complete examples and the `GSADV_*` overrides.
+
+## Batch use
+
+Run from the checkout or pass `-r` with the repository or project URL. Set the
+same working directory and environment on each scheduled run. The commands use
+the configured `gh`, `glab` and `GSADV_AI` as applicable. JSON commands write one
+value to stdout and send diagnostics or AI progress to stderr. Errors exit
+nonzero. A successful empty list or poll returns `[]`.
+
+### List, view and triage
+
+```sh
+gsadv -r owner/repo issues --kind issue --state open --json
+gsadv -r owner/repo prs --state closed --mark pinned --json
+gsadv -r owner/repo issue 17 --json
+gsadv -r owner/repo pr 42
+gsadv -r owner/repo pr 42 --diff
+gsadv -r owner/repo mark https://github.com/owner/repo/pull/42 important "Needs maintainer review"
+gsadv -r owner/repo mark https://github.com/owner/repo/pull/42 resolved --json
+gsadv -r owner/repo marks --json
+gsadv -r owner/repo unmark https://github.com/owner/repo/pull/42
+```
+
+`issues` defaults to both kinds and all states for compatibility. `prs` limits
+results to PRs or MRs. Use `--state open`, `closed` or `all` on either forge, and
+`--state merged` for GitLab MRs. GitHub lists merged PRs under `closed`. Use
+`--label ''` to override a configured label and include all labels. A tracker row
+includes its URL, number, kind (`issue`, `pr` or `mr`), provider state, title,
+comment count, update time and local mark. Detail commands return the URL and
+text in JSON mode.
+
+`mark` and `--mark` accept `important`, `wip`, `pin`, `ignore`, `invalid`
+and `fixed`. `pinned` means `pin` and `resolved` means `fixed`. Each item has
+one local mark, shared with the TUI. Invalid marks require a reason. Pass an
+issue or PR/MR URL to distinguish their number spaces. Other targets include
+advisory IDs, commit hashes, and the `report:` or `follow-up:` keys used by the TUI.
+Read a mark by omitting the kind. An absent mark returns JSON `null`.
+Marking an issue resolved records a local triage decision. It leaves the forge
+issue state as it was.
+
+### Check for new issues and PRs/MRs
+
+```sh
+gsadv -r owner/repo watch --name reminders --new-only --json
+gsadv -r https://gitlab.com/group/project watch --kind pr --name merge-queue --json
+```
+
+Schedule the same command in cron and pass its output to your notification
+consumer. On the first successful run, gsadv saves the current list as a
+baseline. Use `--include-existing` on that run to emit all matching items.
+Later calls return an array with `event` (`new` or `updated`) and `item`. A
+`new` event means the item entered this checkpoint's results for the first
+time, including an older item that newly matches a tracked label. Updates track
+changes to the forge timestamp, state, title or comment count. `--new-only`
+still advances the checkpoint past updates. In text mode, each event is written
+as a tab-separated event, kind, URL and title.
+
+Checkpoints live below `$XDG_STATE_HOME/ghadv/tracker-v1` (default
+`~/.local/state/ghadv/tracker-v1`). The provider, host, project, label, kind and
+`--name` define independent checkpoints. Polling fetches all states and advances
+the checkpoint after all pages load and output is written. Keep the output if
+delivery needs to be retried downstream. Opening an item in the TUI uses
+separate read state.
+
+### Review, save and publish
+
+```sh
+gsadv -r owner/repo review GHSA-xxxx-yyyy-zzzz --batch --json
+gsadv apply-review /path/to/review-session --json
+gsadv -r owner/repo publish GHSA-xxxx-yyyy-zzzz --yes --json
+```
+
+Batch advisory review runs the configured AI and saves the original, proposal,
+notes and diff in a recovery directory. The JSON result names the `session`,
+proposal `file`, `diff` and `changed_fields`. Inspect the proposal before
+applying it. `apply-review` reads the recorded repository and rechecks the
+current advisory fields before saving. Use `resume <session> --batch --json` to
+recover saved review output without another AI run. `ls --json` lists advisory
+metadata and `show <id> --json` returns the editable advisory text.
+
+Use `new --file <path|->` to create a draft from reviewed text or
+`edit <id> --file <path|->` to save edited text. A lone `-` reads stdin. These
+commands also accept `--json`. Lifecycle commands accept `--yes` to confirm in a
+script. On GitLab, use `close` and `reopen` for disclosures, which keep their
+confidentiality.
+
+`pr-review <URL|number> --batch --json` and `issue-review <URL|number> --batch --json`
+save a local Markdown draft without opening an editor. The drafts appear in
+`review-drafts` and the TUI's Unstaged tab. Inspect the returned `file`, then use
+`post-review <session> --yes --json` to post it and record a receipt. Use
+`comment <URL> --file <path|-> --yes` for a comment you prepared separately.
 
 ## Typical flow
 
@@ -129,13 +227,13 @@ does not request a CVE or publish; run `cve <id>` after reviewing the draft.
 ### issues / tui label
 
 ```sh
-gsadv -r owner/repo issues              # defaults to the cve label
+gsadv -r owner/repo issues              # defaults to all labels
 gsadv -r owner/repo issues "needs-cve"
 gsadv -r owner/repo tui "needs-cve"
 ```
 
 Both commands accept an optional label, defaulting to `GSADV_LABEL`, `git config gsadv.label`
-or `cve`. Use `--label ''` or an empty `GSADV_LABEL` to include unlabelled items.
+or all labels. Use `--label ''` or an empty `GSADV_LABEL` to include unlabelled items.
 The TUI has separate issues and PRs/MRs tabs, each with its own state filter, search,
 selection and scrolling. Both start with open items and load other states on demand.
 The `issues` CLI command lists both types together. Items are fetched across
@@ -312,7 +410,7 @@ GitHub's supported fields are listed in the
 On GitLab, only `close` and `reopen` are supported; they preserve confidentiality.
 On GitHub, `reopen` is an alias for changing the state to draft.
 
-All lifecycle changes ask for confirmation. On GitHub, `draft` sets the advisory to draft, allowing a private
+Lifecycle changes ask for confirmation unless you pass `--yes`. On GitHub, `draft` sets the advisory to draft, allowing a private
 report in triage to be accepted or a closed advisory to be reopened. GitHub validates
 state transitions. `publish` makes the advisory public; `close` closes an unpublished
 advisory or rejects a report.

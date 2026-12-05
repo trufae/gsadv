@@ -147,11 +147,26 @@ struct TuiActionResult {
 	id string
 	key string
 	message string
+	state string
 }
 
 fn tui_action(api Repository, k string, id string, results chan TuiActionResult) {
-	message := act(k, api, id) or { 'error: ' + err.msg().replace('\n', ' ') }
-	results <- TuiActionResult{id, k, message}
+	result := perform_tui_action(api, k, id) or {
+		TuiActionResult{id: id, key: k, message: 'error: ' + err.msg().replace('\n', ' ')}
+	}
+	results <- result
+}
+
+fn perform_tui_action(api Repository, k string, id string) !TuiActionResult {
+	if k in ['a', 'c'] { return TuiActionResult{id: id, key: k, message: api.request_cve(id)!} }
+	action := match k {
+		'd' { if api.provider == 'gitlab' { AdvisoryAction.reopen } else { AdvisoryAction.draft } }
+		'p' { AdvisoryAction.publish }
+		'x' { AdvisoryAction.close }
+		else { return error('unknown action: ${k}') }
+	}
+	state := api.advisory_action(action, id)!
+	return TuiActionResult{id, k, 'advisory updated; press s for status', state}
 }
 
 fn tui_status_load(api Repository, id string, cve bool, results chan string) {
@@ -194,6 +209,7 @@ fn start_preview(api Repository, view int, entry []string) ?TuiPreview {
 		0 { 5 }
 		4 { 9 }
 		tui_follow_ups { 5 }
+		tui_unstaged { 3 }
 		else { 3 }
 	}
 	if entry.len < min_fields || entry[0] == '' { return none }
@@ -208,6 +224,10 @@ fn start_preview(api Repository, view int, entry []string) ?TuiPreview {
 		seen_row: if view == 3 { entry.clone() } else { []string{} }}
 	if view == tui_follow_ups {
 		preview.doc.set_text(follow_up_text(entry), .markdown, true)
+		return preview
+	}
+	if view == tui_unstaged {
+		preview.doc.set_text(review_draft_text(entry), .markdown, true)
 		return preview
 	}
 	preview.doc.set_text(if view == 4 && report_offloaded(entry) { 'Downloading report...' } else { 'Loading preview...' }, .plain, false)
@@ -267,11 +287,10 @@ struct TuiRow {
 
 fn (api Repository) tui_states(view int) []string {
 	if view == 0 { return api.states() }
-	if view == 1 { return ['all'] }
+	if view in [1, tui_unstaged] { return ['all'] }
 	if view == 4 { return report_states }
 	if view == tui_follow_ups { return ['all', 'open', 'fixed'] }
-	if api.provider == 'github' { return ['open', 'closed', 'all'] }
-	return if view == 3 { ['opened', 'closed', 'merged', 'all'] } else { ['opened', 'closed', 'all'] }
+	return api.tracker_states(if view == 3 { .pulls } else { .issues })
 }
 
 struct TuiListEntry {
@@ -295,6 +314,7 @@ mut:
 	formatted map[int]TuiRow
 	width int
 	query string
+	filter_url string
 	state string
 	state_column int
 	filtered bool
@@ -303,7 +323,7 @@ mut:
 fn (mut list TuiList) rebuild(entries [][]string, advs [][]string, links AdvisoryLinks, view int) {
 	list.state_column = match view {
 		2, 3 { 3 }
-		tui_follow_ups { -1 }
+		tui_follow_ups, tui_unstaged { -1 }
 		else { 1 }
 	}
 	list.links = []int{len: entries.len, init: -1}
@@ -313,7 +333,7 @@ fn (mut list TuiList) rebuild(entries [][]string, advs [][]string, links Advisor
 		linked := match view {
 			0 { i }
 			1 { links.find(entry[0] or { '' }, entry[4] or { '' }) }
-			4, tui_follow_ups { -1 }
+			4, tui_follow_ups, tui_unstaged { -1 }
 			else { links.find(entry[0] or { '' }) }
 		}
 		list.links[i] = linked
@@ -330,7 +350,7 @@ fn mark_key(entry []string, view int) string {
 
 fn (mut list TuiList) mark(entries [][]string, marks map[string]Mark, view int) {
 	for i, entry in entries {
-		mark := marks[mark_key(entry, view)] or { Mark{} }
+		mark := mark_for(marks, mark_key(entry, view)) or { Mark{} }
 		list.marks[i] = mark
 		if mark.kind != '' { list.search[i] += ' ${mark.kind} ${mark.reason.to_lower()}' }
 	}
@@ -343,13 +363,16 @@ fn (mut list TuiList) mark_unread(entries [][]string, seen map[string]Seen) {
 	list.formatted.clear()
 }
 
-fn (mut list TuiList) filter(entries [][]string, query string, state string) {
-	if list.filtered && list.query == query && list.state == state { return }
+fn (mut list TuiList) filter(entries [][]string, query string, state string, source_urls ...string) {
+	filter_url := source_urls[0] or { '' }
+	if list.filtered && list.query == query && list.state == state && list.filter_url == filter_url { return }
 	list.query, list.state = query, state
+	list.filter_url = filter_url
 	list.matches = []int{}
 	mut pinned, mut rest, mut ignored := []int{}, []int{}, []int{}
 	needle := query.to_lower()
 	for i, text in list.search {
+		if filter_url != '' && (entries[i][0] or { '' }) != filter_url { continue }
 		if needle == '' || text.contains(needle) {
 			list.matches << i
 			item_state := if list.state_column == -1 {
@@ -403,6 +426,7 @@ fn (mut list TuiList) line(index int, entries [][]string, advs [][]string, view 
 			1 { commit_row(entries[index], a, width) }
 			4 { report_row(entries[index], width, kind == 'invalid') }
 			tui_follow_ups { follow_up_row(entries[index], width) }
+			tui_unstaged { entries[index][0] + '  ' + entries[index][1].all_before('\n') }
 			else { issue_row(entries[index], a, width, list.unread[index] or { 0 }) }
 		}
 		normal := marked_row(if kind == 'ignore' { term.dim(term.strip_ansi(line)) } else { line }, mark_symbol(kind), width)

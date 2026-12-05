@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Offline integration checks: python3 test/gitlab_smoke.py /path/to/gsadv."""
+from concurrent.futures import ThreadPoolExecutor
 import json
 import os
 from pathlib import Path
@@ -25,6 +26,9 @@ def stub():
             (root / 'fail-agent').unlink()
             sys.exit('fixture agent crashed')
         (root / 'prompt').write_text(prompt)
+        if prompt.startswith('This is a read-only review.'):
+            assert 'Do not develop or reproduce exploits' in prompt
+            prompt = prompt.split('\n\n', 1)[1]
         if prompt.startswith('Quickfix report '):
             finding = root / FINDING
             assert (finding / 'WIP.txt').is_file()
@@ -37,6 +41,9 @@ def stub():
         if prompt.startswith('Review this commit, issue or pull/merge request'):
             print('## Review\nCheck the parser bounds before reading.\nVerified the supplied diff.')
             sys.exit(1 if os.environ.get('FAIL_AI') else 0)
+        if prompt.startswith(('Review merge request https://', 'Review pull request https://')):
+            print('Add a regression test for truncated parser input.')
+            return
         if prompt.startswith('Find other bugs in '):
             print('## Similar bugs\nChecked the supplied diff.')
             return
@@ -93,6 +100,17 @@ def stub():
                 print('### @alice\nDiscussion evidence')
             return
         if path.startswith('repos/owner/repo/issues?'):
+            if os.environ.get('BATCH_FIXTURE'):
+                assert '--paginate' in args
+                query = parse_qs(urlsplit(path).query)
+                for number, kind, state, title, comments, updated in json.loads((root / 'watch.json').read_text()):
+                    if query['state'][0] not in ['all', state]:
+                        continue
+                    target = 'issues' if kind == 'issue' else 'pull'
+                    print(f'https://{host}/owner/repo/{target}/{number}\t{number}\t{kind}\t{state}\t{title}\t{comments}\t{updated}')
+                if os.environ.get('FAIL_WATCH'):
+                    sys.exit('fixture: page two unavailable')
+                return
             if 'labels=' not in path:
                 print(f'https://{host}/owner/repo/pull/42\t42\tPR\topen\tUnlabelled pull request')
             return
@@ -119,6 +137,8 @@ def stub():
             print('GHSA-abcd-efgh-ijkl\tdraft\t-\thigh\tGitHub report\t\t' + suffix)
         elif method == 'POST':
             print('{}')
+        elif os.environ.get('BATCH_FIXTURE') and method == 'GET' and args[-1].startswith('"# '):
+            print('# GHSA-abcd-efgh-ijkl draft\nsummary: GitHub report\nseverity: high\n---\nOriginal finding.')
         elif '.cve_id' in args[-1]:
             print('')
         else:
@@ -184,6 +204,8 @@ def stub():
         result = dict(id='a'*40, message='Fix parser', author_name='Alice', web_url='https://gitlab.com/commit')
     elif endpoint.startswith('issues/'):
         result = issues[endpoint.split('/')[1]]
+        if os.environ.get('SLOW_ADVISORY_READ'):
+            time.sleep(0.15)
     else:
         raise AssertionError((method, endpoint))
     if method != 'GET':
@@ -405,9 +427,20 @@ def main():
         output = run('issue-review', '42', stdin='n\n')
         assert 'Keep the current parser API' in output and 'Comment saved' in output
         assert all(c['method'] == 'GET' for c in calls()[count:])
+        drafts = json.loads(run('review-drafts'))
+        assert len(drafts) == 1 and drafts[0]['url'] == issue_url, drafts
+        assert 'Keep the current parser API' in drafts[0]['body'], drafts
         recovery = re.search(r'Recovery files: (.+)', output).group(1)
         assert 'Comment posted:' in run('resume', recovery, stdin='y\n', overrides={'GSADV_AI': 'false'})
         assert calls()[-1]['path'].endswith('/issues/42/notes')
+        assert json.loads(run('review-drafts')) == []
+        output = run('pr-review', '42', stdin='n\n')
+        drafts = json.loads(run('review-drafts'))
+        assert len(drafts) == 1 and drafts[0]['url'].endswith('/merge_requests/42'), drafts
+        assert drafts[0]['body'] == 'Add a regression test for truncated parser input.', drafts
+        recovery = re.search(r'Recovery files: (.+)', output).group(1)
+        assert 'Cancelled' in run('resume', recovery, overrides={'EDITOR': ': >', 'GSADV_AI': 'false'})
+        assert json.loads(run('review-drafts')) == []
         count = len(calls())
         rejected = run('issue-related', issue_url, expected=1, stdin='y\n',
                        overrides={'RELATED_OTHER_PROJECT': '1'})
@@ -527,7 +560,144 @@ def main():
                 assert report.with_name('WIP.txt').is_file()
         if os.name == 'posix':
             tui_smoke(binary, root, env)
-        print('Passed offline GitLab/GitHub CLI, source, mutation, recovery and local-tag checks.')
+        batch_checks(binary, root, env, calls)
+        print('Passed offline GitLab/GitHub CLI and TUI checks, including batch polling and review.')
+
+
+def batch_checks(binary, root, env, calls):
+    github = ('-r', 'https://github.com/owner/repo')
+    fixture = dict(env, GSADV_LABEL='', BATCH_FIXTURE='1', EDITOR='exit 97')
+
+    def batch(*args, expected=0, stdin='', overrides=None, output=subprocess.PIPE):
+        result = subprocess.run([binary, *args], cwd=root, env=dict(fixture, **(overrides or {})),
+                                input=stdin, text=True, stdout=output, stderr=subprocess.PIPE, timeout=30)
+        if expected is not None:
+            assert (result.returncode == 0) == (expected == 0), result
+        return result
+
+    def js(*args, **kwargs):
+        return json.loads(batch(*args, '--json', **kwargs).stdout)
+
+    snapshot = root / 'watch.json'
+    when = '2026-12-05T12:00:00Z'
+    initial = [[17, 'issue', 'open', 'First issue', 1, when], [42, 'PR', 'open', 'First pull', 0, when]]
+    snapshot.write_text(json.dumps(initial))
+    pull = 'https://github.com/owner/repo/pull/42'
+    assert js(*github, 'issues', '--kind', 'issue', '--state', 'open')[0]['number'] == 17
+    assert [r['url'] for r in js(*github, 'prs')] == [pull]
+    assert 'Discussion evidence' in js(*github, 'pr', '42')['text']
+    assert 'diff --git' in batch(*github, 'pr', '42', '--diff').stdout
+    assert 'Follow-up evidence' in js('issue', '42')['text']
+    assert js('prs', '--state', 'merged')[0]['kind'] == 'mr'
+
+    i = len(calls())
+    assert js('mark', pull, 'pinned')['kind'] == 'pin'
+    assert all('github.com' not in mark['target'] for mark in js('marks'))
+    assert js(*github, 'mark', pull, 'resolved', 'Handled locally')['reason'] == 'Handled locally'
+    assert js(*github, 'mark', pull)['kind'] == 'fixed'
+    assert any(mark['target'] == pull for mark in js(*github, 'marks'))
+    assert js(*github, 'unmark', pull) is None
+    assert js(*github, 'mark', pull) is None
+    assert calls()[i:] == []
+    assert js('mark', 'GL-42', 'important')['kind'] == 'important'
+    marks = [m for m in js('marks') if m['kind'] == 'important']
+    assert len(marks) == 1 and marks[0]['target'].endswith('/issues/42'), marks
+    assert js('issues', '--kind', 'issue', '--mark', 'important')[0]['mark']['kind'] == 'important'
+    js('unmark', 'GL-42')
+
+    watch = (*github, 'watch', '--name', 'reminders')
+    assert js(*watch) == []
+    assert batch(*watch).stdout == ''
+    assert len(js(*github, 'watch', '--name', 'catchup', '--include-existing')) == 2
+    new = [43, 'PR', 'closed', 'Closed between polls', 0, when]
+    update = [17, 'issue', 'open', 'First issue', 2, when]
+    snapshot.write_text(json.dumps([update, initial[1], new]))
+    failure = batch(*watch, '--json', expected=1, overrides={'FAIL_WATCH': '1'})
+    assert failure.stdout == '' and 'page two unavailable' in failure.stderr
+    if Path('/dev/full').exists():
+        with open('/dev/full', 'w') as full:
+            batch(*watch, '--json', expected=1, output=full)
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        results = list(pool.map(lambda _: js(*watch), range(2)))
+    assert sorted(map(len, results)) == [0, 2], results
+    assert {(e['event'], e['item']['number']) for e in results[0] + results[1]} == {('updated', 17), ('new', 43)}
+    assert js(*watch, '--kind', 'pr') == []
+    assert js(*watch, '--kind', 'issue') == []
+    snapshot.write_text(json.dumps([initial[0], new]))
+    assert js(*watch, '--new-only') == []
+    snapshot.write_text(json.dumps([initial[0], initial[1], new]))
+    assert js(*watch) == []
+    assert js('watch', '--name', 'reminders', '--kind', 'pr') == []
+    # GitLab watches a combined paginated snapshot as well.
+    events = js('watch', '--name', 'gitlab', '--include-existing')
+    assert {'issue', 'mr'} <= {e['item']['kind'] for e in events}
+    assert js('watch', '--name', 'gitlab') == []
+
+    advisory = 'summary: Batch import\nseverity: low\n---\nReviewed change notes.\n'
+    created = js('new', '--file', '-', stdin=advisory)['id']
+    assert js('show', created)['text'].endswith('Reviewed change notes.')
+    assert next(item for item in js('ls') if item['id'] == created)['visibility'] == 'confidential'
+    i = len(calls())
+    result = js('review', created, '--batch', 'check affected versions')
+    assert all(call['method'] == 'GET' for call in calls()[i:])
+    assert 'check affected versions' in (root / 'prompt').read_text()
+    assert result['changed_fields'] and Path(result['diff']).is_file(), result
+    assert 'Verified bounds check' in Path(result['file']).read_text()
+    assert js('resume', result['session'], '--batch', overrides={'GSADV_AI': 'false'}) == result
+    assert js('edit', created, '--file', '-', stdin=advisory.replace('Batch import', 'Concurrent edit'))['result'] == 'saved'
+    i = len(calls())
+    assert 'changed since review' in batch('apply-review', result['session'], expected=1).stderr
+    assert all(call['method'] == 'GET' for call in calls()[i:])
+    js('edit', created, '--file', '-', stdin=advisory)
+    alternate = js('review', created, '--batch')
+    proposal = Path(alternate['file'])
+    proposal.write_text(proposal.read_text().replace('Verified bounds check.', 'Revised release notes.'))
+    sessions = [result['session'], alternate['session']]
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        applied = list(pool.map(lambda session: batch('apply-review', session, '--json', expected=None,
+                                                      overrides={'SLOW_ADVISORY_READ': '1'}), sessions))
+    assert sorted(p.returncode for p in applied) == [0, 1], applied
+    for session, process in zip(sessions, applied):
+        if process.returncode == 0:
+            assert json.loads(process.stdout)['result'] == 'saved'
+            saved_session = session
+        else:
+            assert 'changed since review' in process.stderr
+    i = len(calls())
+    assert js('apply-review', saved_session)['result'] == 'unchanged'
+    assert all(call['method'] == 'GET' for call in calls()[i:])
+    assert js('close', created, '--yes')['state'] == 'closed'
+    assert js('reopen', created, '--yes')['state'] == 'opened'
+    assert next(item for item in js('ls') if item['id'] == created)['visibility'] == 'confidential'
+    i = len(calls())
+    batch('publish', created, '--yes', expected=1)
+    ghsa = 'GHSA-abcd-efgh-ijkl'
+    github_review = js(*github, 'review', ghsa, '--batch')
+    assert github_review['id'] == ghsa and github_review['changed_fields']
+    assert [call['method'] for call in calls()[i:]] == ['GET']
+    i = len(calls())
+    batch(*github, 'publish', ghsa, '--batch', expected=1, stdin='y\n')
+    batch(*github, 'publish', ghsa, stdin='n\n')
+    assert calls()[i:] == []
+    assert js(*github, 'publish', ghsa, '--yes')['state'] == 'published'
+    assert calls()[-1]['method'] == 'PATCH' and 'state=published' in calls()[-1]['args']
+
+    for command, path in [('issue-review', '/issues/42'), ('pr-review', '/merge_requests/42')]:
+        count = len(js('review-drafts'))
+        i = len(calls())
+        review = js(command, '42', '--batch')
+        assert review['id'].endswith(path)
+        assert Path(review['file']).read_text().strip()
+        assert len(js('review-drafts')) == count + 1
+        assert all(call['method'] == 'GET' for call in calls()[i:])
+        batch('post-review', review['session'], expected=1)
+        receipt = js('post-review', review['session'], '--yes')['url']
+        assert receipt.endswith(path + '#note_99')
+        i = len(calls())
+        assert js('post-review', review['session'], '--yes')['url'] == receipt
+        assert calls()[i:] == [] and len(js('review-drafts')) == count
+    assert 'url' in js('comment', pull, '--file', '-', '--yes', stdin='Standalone comment\n')
+    assert calls()[-1]['payload'] == {'body': 'Standalone comment'}
 
 
 def tui_smoke(binary, root, env):
@@ -614,12 +784,16 @@ if path.name == 'view.md':
         os.write(master, b'\t')
         until('Preview ANT-2026-FOLLOWUP')
         os.write(master, b'\t')
+        until('[Unstaged ')
+        os.write(master, b'\t')
         until('+Local commit preview fixture')
         os.write(master, b'\t')
         waiting = until('Waiting for items...')
         assert '[issues ' in waiting, waiting
         os.write(master, b'\x1b[Z')
         until('+Local commit preview fixture')
+        os.write(master, b'\x1b[Z')
+        until('[Unstaged ')
         os.write(master, b'\x1b[Z')
         until('Preview ANT-2026-FOLLOWUP')
         os.write(master, b'\x1b[Z')
@@ -637,7 +811,7 @@ if path.name == 'view.md':
         assert re.search(r'\x1b\[7m[^\x1b]*Fix parser', until('Fix parser'))
         os.write(master, b'k')
         assert re.search(r'\x1b\[7m[^\x1b]*Tagged fix', until('Tagged fix'))
-        os.write(master, b'Lhh')
+        os.write(master, b'Lhhh')
         disclosures_loading = until('[disclosures 0 (all) loading...]')
         assert 'FIXED IN' in disclosures_loading and 'RELEASE' in disclosures_loading, disclosures_loading
 
@@ -768,6 +942,16 @@ if path.name == 'view.md':
         until('issue-review done.')
         os.write(master, b'\r')
         until('[issues 1 (opened)]')
+        os.write(master, b'u')
+        until('[Unstaged 1]')
+        os.write(master, b'\r')
+        until('Keep the current parser API')
+        os.write(master, b'q')
+        until('local git:')
+        os.write(master, b'H')
+        until('[commits 2]')
+        os.write(master, b'\t')
+        until('[issues 1 (opened)]')
         os.write(master, b'\t')
         mrs = until('[MRs 0 (opened)]')
         assert 'Fix parser' not in mrs and 'Reviewed report' not in mrs
@@ -818,7 +1002,7 @@ if path.name == 'view.md':
         until('Filter text:')
         os.write(master, b'Fix parser\r')
         until('/Fix parser')
-        os.write(master, b'L')
+        os.write(master, b'Lh')
         until('[Follow-ups 3 (all)]')
         os.write(master, b'\r')
         preview = until('<path> save')

@@ -206,13 +206,16 @@ fn test_commit_advisory() ! {
 	rows := commits()!
 	assert rows.len == 2 && rows[0][3] == '' && rows[1][3] == os.join_path(dir, 'ADVISORY.md')
 	assert rows[1][4] == 'ANT-2026-ABCDEFGH'
-	assert crow(rows[1], [][]string{}, 100).contains('📝 ADVISORY.md')
-	assert crow(rows[1], [][]string{}, 60).contains('📝 Fix it')
-	assert !crow(rows[0], [][]string{}, 100).contains('📝')
+	assert commit_row(rows[1], []string{}, 100).contains('📝 ADVISORY.md')
+	assert commit_row(rows[1], []string{}, 60).contains('📝 Fix it')
+	assert !commit_row(rows[0], []string{}, 100).contains('📝')
 	acknowledged := ['GHSA-abcd-efgh-ijkl', 'draft', '-', 'high', 'From finding', rows[1][4]]
-	assert term.strip_ansi(crow(rows[1], [acknowledged], 80)).contains('📝 GHSA-abcd-efgh-ijkl Fix it')
 	direct := ['GL-42', 'opened', '-', 'high', 'Direct link', rows[1][0]]
-	assert term.strip_ansi(crow(rows[1], [acknowledged, direct], 60)).contains('📝 GL-42 Fix it')
+	linked := advisory_links([acknowledged]).find(rows[1][0], rows[1][4])
+	assert linked == 0
+	assert term.strip_ansi(commit_row(rows[1], acknowledged, 80)).contains('📝 GHSA-abcd-efgh-ijkl Fix it')
+	assert advisory_links([acknowledged, direct]).find(rows[1][0], rows[1][4]) == 1
+	assert term.strip_ansi(commit_row(rows[1], direct, 60)).contains('📝 GL-42 Fix it')
 }
 
 fn test_fix_agent_reaches_report_directory() ! {

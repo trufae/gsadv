@@ -29,11 +29,11 @@ fn test_invalid_marks_persist_and_are_scoped_to_host_repository_and_item() ! {
 	api.mark_invalid(target, 'Corrected reason')!
 	if _ := api.mark_invalid(target, '  ') { assert false, 'accepted empty reason' }
 	assert api.invalid_marks()![target] == 'Corrected reason'
-	api.unmark_invalid(target)!
-	api.unmark_invalid(target)!
+	api.clear_mark(target)!
+	api.clear_mark(target)!
 	assert api.invalid_marks()! == {issue: 'Duplicate report'}
 	// A broken record is reported, rather than silently hiding a triage decision.
-	os.write_file(api.invalid_path(issue), 'broken json')!
+	os.write_file(api.mark_path(issue), 'broken json')!
 	if _ := api.invalid_marks() { assert false, 'ignored a corrupt record' }
 }
 
@@ -158,6 +158,6 @@ fn test_marks_order_and_symbols() ! {
 	if _ := api.set_mark('report:ANT-1', 'invalid', ' ') { assert false, 'accepted invalid without a reason' }
 	api.mark_invalid('report:ANT-1', 'duplicate')!
 	assert api.invalid_marks()! == {'report:ant-1': 'duplicate'}
-	api.unmark_invalid('report:ANT-1')!
+	api.clear_mark('report:ANT-1')!
 	assert api.marks()!.len == 0
 }

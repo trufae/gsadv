@@ -183,8 +183,8 @@ fn (api GitHub) issues_path(label string, state string) string {
 
 const jq_issues = '.[] | [(.pull_request.html_url // .html_url), .number, (if .pull_request then "PR" else "issue" end), .state, .title, .comments, .updated_at] | @tsv'
 
-fn (api GitHub) issues(label string) ![][]string {
-	out := api.request('--paginate', api.issues_path(label, 'all'), '--jq', jq_issues)!
+fn (api GitHub) list_issues(query IssueQuery) ![][]string {
+	out := api.request('--paginate', api.issues_path(query.label, query.state), '--jq', jq_issues)!
 	return out.split_into_lines().filter(it != '').map(it.split('\t'))
 }
 

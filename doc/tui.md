@@ -27,6 +27,7 @@ Views, switched forward with `tab` and backward with `shift-tab`:
 | PRs / MRs | pull/merge requests matching the same label, number, state, linked advisory and title |
 | advisories / disclosures | advisory ID, state, CVE ID, severity and summary |
 | Reports | local findings and their triage state |
+| Unstaged | generated issue and PR/MR reviews awaiting posting, with their source URLs |
 
 The issues and PRs/MRs tabs keep their own state filter, search, selection and scroll
 position. They request open items at startup. Press `f` for closed items or `F` for
@@ -64,6 +65,7 @@ Keys:
 | `M` | compose a discussion comment on the selected issue/PR/MR, then confirm posting |
 | `S` | implement the selected issue locally with the configured agent |
 | `R` | investigate issue requirements and draft a recommendation, or review a PR/MR for its contributor |
+| `u` | show Unstaged reviews for the selected issue or PR/MR |
 | `B` | find related issues and draft cross-references where useful |
 | `b` | find similar bugs using the selected advisory or source as a template |
 | `C` | manage credited people and roles for the linked advisory |

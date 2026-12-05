@@ -110,7 +110,8 @@ def checks(binary, root, provider, scenario):
         assert {c['state'] for c in calls(root)} == {state}
         if provider == 'github':
             assert len(calls(root)) == 1
-        ui.send('\x1b[Z')
+        # Select the PR/MR tab directly even if startup is still on Reports.
+        ui.send('H\t\t')
         ui.expect('Labelled pull')
         set_label(ui, '')
         if scenario == 'late-pull':

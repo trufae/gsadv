@@ -58,22 +58,22 @@ fn test_commit_severity_from_tagged_subjects() {
 fn test_severity_circles_in_lists() {
 	c := ['abcdef1234567890', '2026-11-09', 'Fix UAF ##crash']
 	mut a := ['GHSA-test', 'draft', '-', 'low', 'Test advisory', 'abcdef1234']
-	assert crow(c, [][]string{}, 80).starts_with('🟠 abcdef1234 ')
-	assert crow(c, [a], 80).starts_with('🟢 abcdef1234 ')
+	assert commit_row(c, []string{}, 80).starts_with('🟠 abcdef1234 ')
+	assert commit_row(c, a, 80).starts_with('🟢 abcdef1234 ')
 	for severity, icon in {'critical': '🔴', 'high': '🟠', 'medium': '🟡', 'moderate': '🟡',
 		'low': '🟢', '-': '⚪', '': '⚪'} {
 		a[3] = severity
 		assert row(a, 80).starts_with('${icon} GHSA-test ')
 	}
 	a[3] = '-'
-	assert crow(c, [a], 80).starts_with('🟠 abcdef1234 ')
-	assert crow(['abcdef1234567890', '2026-11-09', 'Validate PDB streams ##crash'],
-		[][]string{}, 80).starts_with('⚪ ')
+	assert commit_row(c, a, 80).starts_with('🟠 abcdef1234 ')
+	assert commit_row(['abcdef1234567890', '2026-11-09', 'Validate PDB streams ##crash'],
+		[]string{}, 80).starts_with('⚪ ')
 	assert row(['error:', 'unavailable'], 80) == 'error: unavailable'
-	assert crow(['error:', 'unavailable'], [][]string{}, 80) == 'error: unavailable'
+	assert commit_row(['error:', 'unavailable'], []string{}, 80) == 'error: unavailable'
 	// Reserve two terminal columns for each circle and one for its following space.
 	long := 'A'.repeat(100)
-	assert east_asian.display_width(term.strip_ansi(crow([c[0], c[1], long], [a], 80)), 1) == 79
+	assert east_asian.display_width(term.strip_ansi(commit_row([c[0], c[1], long], a, 80)), 1) == 79
 	a[4] = long
 	assert east_asian.display_width(term.strip_ansi(row(a, 80)), 1) == 79
 }

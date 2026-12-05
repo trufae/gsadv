@@ -106,7 +106,8 @@ fn list_frame(layout TuiLayout, headers []string, body []string, footers []strin
 
 // List state is indexed by view. The display and navigation share this order.
 const tui_follow_ups = 5
-const tui_tab_order = [1, 2, 3, 0, 4, tui_follow_ups]
+const tui_unstaged = 6
+const tui_tab_order = [1, 2, 3, 0, 4, tui_follow_ups, tui_unstaged]
 
 fn tui_tabs(tabs []string, view int, width int) string {
 	short := tabs.map(it.all_before(' '))
@@ -271,6 +272,8 @@ t: change the selected issue or pull/merge request title
 E: edit its description in \$EDITOR
 In Issues, S implements locally, R investigates requirements and B finds related issues.
 R and B draft comments for review. In PRs/MRs, R drafts a review for the contributor.
+Unstaged shows unposted issue and PR/MR reviews. Press u in Issues or PRs/MRs
+   to find drafts for the selected item. Enter previews a draft; v opens the full text.
 b: find similar bugs using the selected advisory or source as a template
 C: manage advisory credits (finder, reporter, fix developer and other roles)
 c: request CVE; d: accept/reopen as draft; p: publish; x: close
@@ -305,151 +308,6 @@ CVE assignment is separate from the advisory state and happens asynchronously.
 Use s to check the assigned CVE; GitHub REST does not expose pending requests.
 requested* means gsadv recorded an accepted request locally, across restarts.
 It is not a live queue status; s shows when the request was accepted.'
-
-fn color(state string, s string) string {
-	return if !term.can_show_color_on_stdout() {
-		s
-	} else {
-		match state {
-			'draft' { term.yellow(s) }
-			'triage' { term.cyan(s) }
-			'published' { term.green(s) }
-			else { term.dim(s) }
-		}
-	}
-}
-
-fn severity_icon(severity string) string {
-	return match severity.to_lower() {
-		'critical' { '🔴' }
-		'high' { '🟠' }
-		'medium', 'moderate' { '🟡' }
-		'low' { '🟢' }
-		else { '⚪' }
-	}
-}
-
-fn release_icon(state string) string {
-	return match state {
-		'released' { '🟢' }
-		'prerelease' { '🟡' }
-		'draft' { '🔵' }
-		'upcoming' { '🟠' }
-		'no release' { '🔴' }
-		'mixed' { '🟣' }
-		else { '⚪' }
-	}
-}
-
-fn crow(c []string, advs [][]string, w int) string {
-	i := adv_of_commit(advs, c)
-	return commit_row(c, if i >= 0 { advs[i] } else { []string{} }, w)
-}
-
-const commit_advisory_width = 22
-
-fn commit_row(c []string, a []string, w int) string {
-	if c.len < 3 {
-		return clip_line(c.join(' '), line_width(w))
-	}
-	draft := c.len > 3 && c[3] != ''
-	linked := a.len >= 5
-	label := if linked {
-		if draft { '📝 ${a[0]}' } else { a[0] }
-	} else if draft {
-		'📝 ADVISORY.md'
-	} else {
-		'-'
-	}
-	severity := if linked && severity_icon(a[3]) != '⚪' {
-		a[3]
-	} else {
-		commit_severity(c[2])
-	}
-	line := if w < 40 { c[2] } else if w < 80 {
-		mark := if linked { color(a[1], label) + ' ' } else if draft { '📝 ' } else { '' }
-		'${severity_icon(severity)} ${c[0]#[..10]} ${mark}${c[2]}'
-	} else {
-		cell := table_cell(label, commit_advisory_width)
-		mark := if linked { color(a[1], cell) } else if draft { cell } else { term.dim(cell) }
-		'${severity_icon(severity)} ${c[0]#[..10]} ${c[1]} ${mark} ${c[2]}'
-	}
-	return clip_line(line, line_width(w))
-}
-
-fn commit_tag_row(tags string, w int) string {
-	width := line_width(w)
-	label := clip_line('── ${tags} ', width)
-	mut used := 0
-	for g in label.graphemes() { used += cell_width(g) }
-	return term.dim(label + '─'.repeat(width - used))
-}
-
-fn irow(item []string, advs [][]string, w int) string {
-	i := if item.len > 0 { adv_of(advs, item[0]) } else { -1 }
-	return issue_row(item, if i >= 0 { advs[i] } else { []string{} }, w, 0)
-}
-
-// ❶..❿ new comments since the last v, ● for other updates.
-fn unread_badge(n int) string {
-	return match true {
-		n < 0 { '●' }
-		n == 0 { '' }
-		n <= 10 { rune(0x2775 + n).str() }
-		else { '❿+' }
-	}
-}
-
-fn issue_row(item []string, a []string, w int, unread int) string {
-	if item.len < 5 {
-		return clip_line(item.join(' '), line_width(w))
-	}
-	mark := if a.len < 5 { term.dim('${'-':-20}') } else { color(a[1], '${a[0]:-20}') }
-	comments := if item.len > 5 { item[5] } else { '-' }
-	badge := unread_badge(unread)
-	styled := term.can_show_color_on_stdout() && badge != ''
-	title := if styled { term.bold(item[4]) } else { item[4] }
-	news := if badge == '' { '' } else if styled { ' ' + term.red(badge) } else { ' ' + badge }
-	pad := ' '.repeat(int_max(0, 8 - comments.len - if badge == '' { 0 } else { 1 + badge.runes().len }))
-	line := if w < 40 { '#${item[1]}${news} ${title}' } else if w < 80 {
-		'#${item[1]} ${item[2]} ${item[3]} ${comments}${news} ${title}'
-	} else { '${'#' + item[1]:-8} ${item[2]:-5} ${item[3]:-7} ${pad}${comments}${news} ${mark} ${title}' }
-	return clip_line(line, line_width(w))
-}
-
-fn row(r []string, w int) string {
-	if r.len < 5 {
-		return clip_line(r.join(' '), line_width(w))
-	}
-	summary := if r.len > 7 && r[7] != '' { '[${r[7]}] ' + r[4] } else { r[4] }
-	fixed := if w >= 500 { fixed_in(r) } else { table_cell(fixed_in(r), 14) }
-	cve := if w >= 500 { r[2] } else { table_cell(r[2], 15) }
-	released := table_cell(release_icon(release_state(r)), 7)
-	line := if w < 40 { summary } else if w < 80 {
-		'${severity_icon(r[3])} ${r[0]} ${color(r[1], r[1])} ${summary}'
-	} else if w < 120 {
-		'${severity_icon(r[3])} ${r[0]:-20} ${color(r[1], '${r[1]:-10}')} ${fixed:-14} ${released} ${summary}'
-	} else {
-		'${severity_icon(r[3])} ${r[0]:-20} ${color(r[1], '${r[1]:-10}')} ${cve:-15} ${r[3]:-9} ${fixed:-14} ${released} ${summary}'
-	}
-	return clip_line(line, line_width(w))
-}
-
-fn table_cell(text string, width int) string {
-	plain := term.strip_ansi(clip_line(text, text.len))
-	mut clipped := clip_line(plain, width)
-	if clipped != plain { clipped = clip_line(plain, width - 1) + '…' }
-	mut used := 0
-	for g in clipped.graphemes() { used += cell_width(g) }
-	return clipped + ' '.repeat(int_max(0, width - used))
-}
-
-fn advisory_columns(w int) string {
-	if w < 40 { return 'SUMMARY' }
-	if w < 80 { return '   ADVISORY STATE SUMMARY' }
-	metadata := if w < 120 { '' } else { '${'CVE':-15} ${'SEVERITY':-9} ' }
-	return '   ${'ADVISORY':-20} ${'STATE':-10} ${metadata}${'FIXED IN':-14} RELEASE SUMMARY'
-}
 
 // Suggested actions depend on the advisory lifecycle, independently of CVE assignment.
 fn advisory_actions(a []string) []string {
@@ -504,7 +362,7 @@ fn tui_workflow(api Repository, args ...string) ! {
 	os.setenv('GSADV_ERROR_FILE', failure, true)
 	defer { os.unsetenv('GSADV_ERROR_FILE') }
 	repo_args := if api.repo == '' { []string{} } else { ['--provider', api.provider, '-r', api.url()] }
-	code := os.system_args([os.executable(), ...repo_args, ...args])
+	code := os.system_args([os.executable(), ...repo_args, args[0], '--', ...args[1..]])
 	// An interrupted editor may leave echo/canonical input disabled.
 	os.system_args(['stty', terminal.output.trim_space()])
 	if code == 130 {
@@ -740,17 +598,6 @@ fn advisory_tui(api Repository, id string, first string) ! {
 		action = action_input('[v]iew advisory, [r] AI review, [b] similar bugs, [e]dit. Press Enter to return: ') or { return }
 		if action !in ['v', 'r', 'b', 'e'] { return }
 	}
-}
-
-fn act(k string, api Repository, id string) !string {
-	match k {
-		'a', 'c' { return api.request_cve(id) }
-		'd' { api.set_state(id, if api.provider == 'gitlab' { 'opened' } else { 'draft' })! }
-		'p' { api.set_state(id, 'published')! }
-		'x' { api.set_state(id, 'closed')! }
-		else { return error('unknown action: ${k}') }
-	}
-	return 'advisory updated; press s for status'
 }
 
 // Poll one event against the painted size, including resizes during rendering.
@@ -1053,6 +900,9 @@ fn tui(label_override ?string) {
 	mut prs := [][]string{}
 	mut reports := [][]string{}
 	mut follow_ups := [][]string{}
+	mut drafts := [][]string{}
+	mut drafts_checked := time.now()
+	mut draft_source := ''
 	mut reports_dir := ''
 	mut report_dirs := 0
 	mut report_revision := 0
@@ -1107,9 +957,7 @@ fn tui(label_override ?string) {
 					if a.len >= 5 && a[0] == completed.id {
 						match completed.key {
 							'a', 'c' { a[2] = 'requested*' }
-							'd' { a[1] = if api.provider == 'gitlab' { 'opened' } else { 'draft' } }
-							'p' { a[1] = 'published' }
-							'x' { a[1] = 'closed' }
+							'd', 'p', 'x' { a[1] = completed.state }
 							else {}
 						}
 					}
@@ -1236,6 +1084,16 @@ fn tui(label_override ?string) {
 				}
 			}
 		}
+		if api.repo != '' && (view == tui_unstaged || !loaded[tui_unstaged])
+			&& time.since(drafts_checked) >= time.second {
+			drafts_checked = time.now()
+			fresh := api.review_rows() or {
+				if status == '' { status = 'review drafts: ${err}' }
+				drafts
+			}
+			if fresh != drafts { drafts, changed[tui_unstaged] = fresh.clone(), true }
+			loaded[tui_unstaged] = true
+		}
 		// Fix runs, here or in other terminals, change a report's state.
 		if view == 4 && loaded[4] && time.since(states_checked) >= time.second {
 			states_checked = time.now()
@@ -1246,7 +1104,7 @@ fn tui(label_override ?string) {
 		width := line_width(w)
 		list_h := if split { int_min(int_max(1, h / 3), h - 1) } else { h }
 		layout := if list_h == 0 { TuiLayout{} } else if split { tui_layout(list_h, 2, 0) } else { tui_layout(h, 3, 3) }
-		entries_by_view := [advs, cms, items, prs, reports, follow_ups]
+		entries_by_view := [advs, cms, items, prs, reports, follow_ups, drafts]
 		for v, entries in entries_by_view {
 			if changed[v] {
 				lists[v].rebuild(entries, advs, links, v)
@@ -1254,7 +1112,8 @@ fn tui(label_override ?string) {
 				if v in [2, 3] && api.repo != '' { lists[v].mark_unread(entries, api.seen()) }
 				changed[v] = false
 			}
-			lists[v].filter(entries, queries[v], api.tui_states(v)[state_filters[v]])
+			lists[v].filter(entries, queries[v], api.tui_states(v)[state_filters[v]],
+				if v == tui_unstaged { draft_source } else { '' })
 		}
 		visible := lists.map(it.visible)
 		if reports_reordered && view_chosen && previous_report != '' {
@@ -1321,7 +1180,8 @@ fn tui(label_override ?string) {
 		mut tabs := ['${records_title} ${visible[0].len} (${lists[0].state})', 'commits ${visible[1].len}',
 			'issues ${visible[2].len} (${lists[2].state})', '${prs_title} ${visible[3].len} (${lists[3].state})',
 			'Reports ${visible[4].len} (${lists[4].state})',
-			'Follow-ups ${visible[tui_follow_ups].len} (${lists[tui_follow_ups].state})']
+			'Follow-ups ${visible[tui_follow_ups].len} (${lists[tui_follow_ups].state})',
+			'Unstaged ${visible[tui_unstaged].len}']
 		repo_pending := loader.running(.repository)
 		for v in 0 .. tabs.len {
 			if !loaded[v] { tabs[v] += if v !in [1, 4, tui_follow_ups] && api.repo == '' && !repo_pending { ' unavailable' } else { ' loading...' } }
@@ -1364,6 +1224,8 @@ fn tui(label_override ?string) {
 			report_columns(w)
 		} else if view == tui_follow_ups {
 			if w < 60 { 'ITEM' } else { '${"SOURCE FINDING":-20} ITEM' }
+		} else if view == tui_unstaged {
+			'SOURCE / REVIEW'
 		} else if w < 40 {
 			if view == 1 { 'SUBJECT' } else { 'NUMBER TITLE' }
 		} else if w < 80 {
@@ -1394,6 +1256,10 @@ fn tui(label_override ?string) {
 				'No REPORT.md files under ${reports_dir}. Press , to change antfind/attic or Ctrl+R to reload.'
 			} else if view == tui_follow_ups {
 				'No follow-up items in this filter. Press f/F to change it or Ctrl+R to reload RESULT.md files.'
+			} else if view == tui_unstaged && draft_source != '' {
+				'No review drafts for this source. Press / to change or clear the filter.'
+			} else if view == tui_unstaged {
+				'No unposted issue or PR/MR reviews. Press R on an issue or PR/MR to draft one.'
 			} else if view == 0 {
 				'No entries. Press f/F to change the filter or Ctrl+R to reload.'
 			} else if view == 1 && grep != '' {
@@ -1419,6 +1285,8 @@ fn tui(label_override ?string) {
 			'${follow_up_name} | ${follow_up[1]}'
 		} else if view == tui_follow_ups {
 			'Check antfind and attic in settings (,)'
+		} else if view == tui_unstaged {
+			if selected >= 0 { active_entries[selected][0] } else { 'Review drafts for this repository' }
 		} else if id != '' {
 			cve := match advs[ai][2] {
 				'requested*' { 'CVE request recorded locally. Ctrl+R reload, s status' }
@@ -1432,7 +1300,8 @@ fn tui(label_override ?string) {
 		} else {
 			'No advisory selected; N writes a draft manually; n drafts from a commit, issue or PR'
 		}
-		filter_hint := if queries[view] == '' { hint } else { '/${queries[view]} | ${hint}' }
+		filter_label := if view == tui_unstaged && draft_source != '' { draft_source } else { queries[view] }
+		filter_hint := if filter_label == '' { hint } else { '/${filter_label} | ${hint}' }
 		column_line := term.dim(marked_row(columns, '', w))
 		mut headers := if split {
 			[term.bold(tab_line), column_line]
@@ -1445,10 +1314,12 @@ fn tui(label_override ?string) {
 			['a actions', 'm mark', 'Enter preview', 'v view', 'e edit', 'o result', 'd advisory', 'b similar', 's similar.md', 't attic']
 		} else if view == tui_follow_ups {
 			['a actions', 'm mark', 'Enter preview', 'v view', 'o result']
+		} else if view == tui_unstaged {
+			['Enter preview', 'v view']
 		} else if view == 2 {
-			['a actions', 'Enter preview', 'M comment', 'S implement', 'R investigate', 'B related issues', 'm mark', 'n new']
+			['u unstaged', 'a actions', 'Enter preview', 'M comment', 'S implement', 'R investigate', 'B related issues', 'm mark', 'n new']
 		} else if view == 3 {
-			['a actions', 'm mark', 'Enter conversation', 'v diff', 'e edit', 'r review', 'n new', 'N manual draft', 'A agent']
+			['u unstaged', 'a actions', 'm mark', 'Enter conversation', 'v diff', 'e edit', 'r review', 'n new', 'N manual draft', 'A agent']
 		} else {
 			['a actions', 'm mark', 'Enter preview', 'v view', 'e edit', 'r review', 'n new', 'N manual draft', 'A agent']
 		}
@@ -1511,6 +1382,25 @@ fn tui(label_override ?string) {
 		status = ''
 		mut fix_command := ''
 		mut follow_up_fix := false
+		if k == 'u' && view in [2, 3] && input != '' {
+			drafts = api.review_rows() or { status = err.msg(); continue }
+			loaded[tui_unstaged], changed[tui_unstaged] = true, true
+			drafts_checked = time.now()
+			view = tui_unstaged
+			draft_source, queries[view] = input, ''
+			sel[view], top[view] = 0, 0
+			continue
+		}
+		if view == tui_unstaged && k == 'v' && selected >= 0 {
+			screen.width = 0
+			cooked()
+			view_text(review_draft_text(active_entries[selected]), .markdown) or { status = err.msg() }
+			raw()
+			continue
+		}
+		if view == tui_unstaged && k in ['a', 'm', 'i', 'I', 'c', 'd', 'p', 'x', 'v', 'e', 'r', 'b', 'n', 'N', 's', 'C', 'M', 'R', 'S', 'B'] {
+			continue
+		}
 		if k == 'a' {
 			screen.width = 0
 			if view == tui_follow_ups {
@@ -1599,7 +1489,7 @@ fn tui(label_override ?string) {
 				if 'f' in kinds { 'f ✓ fixed\n' } else { '' } +
 				'u   remove the mark\n\nChoose a key; Enter/Esc cancels.')
 			if choice == 'u' {
-				api.unmark_invalid(mark_target) or { status = 'error: ${err}'; continue }
+				api.clear_mark(mark_target) or { status = 'error: ${err}'; continue }
 				status = 'Removed the mark from ${mark_name}'
 			} else if kind := kinds[choice] {
 				example := match kind {
@@ -1767,6 +1657,11 @@ fn tui(label_override ?string) {
 						}
 					}
 				}
+				if next == tui_unstaged && api.repo != '' {
+					drafts = api.review_rows() or { status = err.msg(); drafts }
+					loaded[next], changed[next] = true, true
+					drafts_checked = time.now()
+				}
 				view = next
 				if split { preview = TuiPreview{} }
 			}
@@ -1780,6 +1675,7 @@ fn tui(label_override ?string) {
 				screen.width = 0
 				if query := tui_input('Text filter: Enter applies; empty clears; Esc cancels. Current: ${queries[view]}',
 					'Filter text: ', '', false) {
+					if view == tui_unstaged { draft_source = '' }
 					queries[view] = query.trim_space()
 					sel[view], top[view] = 0, 0
 				}
@@ -1832,6 +1728,9 @@ fn tui(label_override ?string) {
 				loader.request(api, .reports, false)
 				loader.request(api, .follow_ups, true)
 				if api.repo != '' {
+					drafts = api.review_rows() or { status = err.msg(); drafts }
+					loaded[tui_unstaged], changed[tui_unstaged] = true, true
+					drafts_checked = time.now()
 					marks = api.marks() or { status = 'local marks: ${err}'; marks.clone() }
 					marks_stamp = api.marks_stamp()
 					changed = []bool{len: tui_tab_order.len, init: true}
@@ -1860,7 +1759,7 @@ fn tui(label_override ?string) {
 					api.mark_invalid(mark_target, text) or { status = 'error: ${err}'; continue }
 					status = 'Marked ${mark_name} invalid locally: ${text.trim_space()}'
 				} else {
-					api.unmark_invalid(mark_target) or { status = 'error: ${err}'; continue }
+					api.clear_mark(mark_target) or { status = 'error: ${err}'; continue }
 					status = 'Removed local invalid tag from ${mark_name}'
 				}
 				marks = api.marks() or { status = 'error: ${err}'; continue }

@@ -3,12 +3,16 @@
 This is a small V CLI/TUI for managing GitHub repository security advisories and
 GitLab disclosures stored as confidential labeled issues.
 
-- `src/gsadv.v` contains argument parsing, help and command dispatch.
+- `src/gsadv.v` contains the CLI entry point. `src/cli.v` parses arguments and
+  handles help. `src/cli_actions.v` dispatches repository commands.
+- `src/tracker.v` handles issue and PR/MR queries, and `src/tracker_watch.v`
+  records batch polling checkpoints.
 - `src/repository.v` owns provider/host/project identity and remote detection;
   `src/provider.v` dispatches repository operations and exposes supported actions.
 - `src/github.v` owns GitHub endpoints and all `gh` requests; `src/gitlab.v` owns
   GitLab endpoints, disclosure serialization and all `glab` requests.
-- `src/tui.v` contains terminal views, formatting, navigation and action prompts.
+- `src/tui.v` contains terminal views, navigation and action prompts.
+  `src/rows.v` formats rows for both CLI and TUI.
 - `src/workflow.v` handles AI, editor and advisory review workflows; `src/advisory.v`
   defines the advisory types, editable format parser and source linking.
 - `src/prompts/*.txt` hold the AI prompts, embedded with `$embed_file` and filled by

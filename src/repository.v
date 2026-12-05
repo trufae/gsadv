@@ -25,7 +25,7 @@ interface Repository {
 	releases() !map[string]string
 	advisory(id string) !string
 	status(id string) !string
-	issues(label string) ![][]string
+	list_issues(query IssueQuery) ![][]string
 	issue_page(query IssueQuery, page int) !([][]string, bool)
 	source_text(s Source, with_patch bool) !string
 	source_field(s Source, field SourceField) !string
