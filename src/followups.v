@@ -112,7 +112,7 @@ fn follow_up_row(entry []string, width int) string {
 	return if width < 60 { title } else { '${table_cell(entry[2], 20)} ${title}' }
 }
 
-fn cmd_follow_up(path string, selector string, ctx string) ! {
+fn cmd_follow_up(path string, selector string, ctx string, cli Cli) ! {
 	if os.file_name(path) != 'RESULT.md' || selector == '' {
 		return error('usage: gsadv follow-up <RESULT.md> <item number> [context]')
 	}
@@ -127,5 +127,5 @@ fn cmd_follow_up(path string, selector string, ctx string) ! {
 	}
 	if item == '' { return error('follow-up item missing or changed in ${full}; reload the list') }
 	prompt := render(prompt_follow_up, {'path': full, 'item': item, 'ctx': ctx})
-	resume_edit(start_session(EditSession{id: root, kind: 'follow-up'}, item, prompt)!, true)!
+	start_ai_workflow(start_session(EditSession{id: root, kind: 'follow-up'}, item, prompt)!, cli)!
 }

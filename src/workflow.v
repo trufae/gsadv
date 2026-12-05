@@ -51,9 +51,15 @@ struct EditSession {
 	host string
 	advisory_label string
 	draft_id string
+	worktree string
+	branch string
 }
 
 fn C._exit(int)
+
+fn read_edit_session(dir string) !EditSession {
+	return json2.decode[EditSession](os.read_file(os.join_path(dir, 'session.json'))!)
+}
 
 // Keep each attempt separate, including repeated reviews of the same advisory.
 fn start_edit(api Repository, id string, kind string, orig string, prompt string) !string {
@@ -95,6 +101,12 @@ fn interrupt_edit(_ os.Signal) {
 	C._exit(130)
 }
 
+fn start_ai_workflow(dir string, cli Cli) ! {
+	if cli.has('worktree') { prepare_worktree(dir)! }
+	if cli.has('batch', 'json') { return cli_review(dir, true, cli.has('json')) }
+	return resume_edit(dir, true)
+}
+
 // Files survive aborts, editor failures and API errors. Reports are always kept.
 fn resume_edit(dir string, run_ai bool) ! {
 	continue_edit(dir, run_ai, '') or {
@@ -120,7 +132,7 @@ fn cmd_continue(id string) ! {
 }
 
 fn continue_edit(dir string, run_ai bool, resume string) ! {
-	session := json2.decode[EditSession](os.read_file(os.join_path(dir, 'session.json'))!)!
+	session := read_edit_session(dir)!
 	local_review := session.kind == 'local-review'
 	follow_up := session.kind == 'follow-up'
 	if session.kind !in ['new', 'review', 'edit', 'similar', 'source-review', 'pr-review', 'comment', 'fix', 'quickfix',
@@ -131,6 +143,7 @@ fn continue_edit(dir string, run_ai bool, resume string) ! {
 	}
 	println('Recovery files: ${dir}\nResume without AI: gsadv resume ${os.quoted_path(dir)}')
 	os.flush()
+	if run_ai { enter_worktree(session)! }
 	previous := os.signal_opt(.int, interrupt_edit)!
 	defer {
 		os.signal_opt(.int, previous) or {}
@@ -1010,7 +1023,7 @@ fn apply(orig string, patch string) !string {
 	return out.join('\n') + '\n'
 }
 
-fn cmd_new(api Repository, input string, ctx string) ! {
+fn cmd_new(api Repository, input string, ctx string, cli Cli) ! {
 	if input == '' {
 		template := advisory_template(api.repo.all_after_last('/'))
 		dir := start_edit(api, '', 'new', template, '')!
@@ -1036,7 +1049,7 @@ fn cmd_new(api Repository, input string, ctx string) ! {
 		'evidence': evidence
 		'finding':  finding
 	})
-	resume_edit(start_edit(api, '', 'new', '', prompt)!, true)!
+	start_ai_workflow(start_edit(api, '', 'new', '', prompt)!, cli)!
 }
 
 // Create a draft from a finding's ADVISORY.md: given directly, next to a REPORT.md, in a
@@ -1087,21 +1100,21 @@ fn source_review_prompt(s Source, repo string, inspection string, ctx string, ev
 	})
 }
 
-fn cmd_local_review(commit Source, ctx string) ! {
+fn cmd_local_review(commit Source, ctx string, cli Cli) ! {
 	evidence := local_commit_evidence(commit.ref)!
 	prompt := source_review_prompt(commit, 'the local checkout',
 		'Inspect the diff, callers and tests in the local Git checkout.', ctx, evidence)
 	session := EditSession{id: commit.ref, kind: 'local-review'}
-	resume_edit(start_session(session, evidence, prompt)!, true)!
+	start_ai_workflow(start_session(session, evidence, prompt)!, cli)!
 }
 
-fn cmd_source_review(api Repository, input string, ctx string) ! {
-	if commit := local_commit_source(input) { return cmd_local_review(commit, ctx) }
+fn cmd_source_review(api Repository, input string, ctx string, cli Cli) ! {
+	if commit := local_commit_source(input) { return cmd_local_review(commit, ctx, cli) }
 	s := api.source(input)!
 	evidence := api.source_text(s, true) or { return error('Could not read ${s.url}: ${err.msg()}') }
 	prompt := source_review_prompt(s, api.repo,
 		'Inspect the diff, callers and tests using ${api.cli()} and git. Verify the checkout matches ${api.repo}.', ctx, evidence)
-	resume_edit(start_edit(api, s.url, 'source-review', evidence, prompt)!, true)!
+	start_ai_workflow(start_edit(api, s.url, 'source-review', evidence, prompt)!, cli)!
 }
 
 // Draft a comment that helps the contributor of a pull/merge request get it merged.
@@ -1194,7 +1207,7 @@ fn post_saved_comment(api Repository, target Source, dir string, draft string, b
 	return url
 }
 
-fn cmd_similar(api Repository, input string, ctx string) ! {
+fn cmd_similar(api Repository, input string, ctx string, cli Cli) ! {
 	advs := api.advisories('')!
 	mut origin := input
 	mut evidence := ''
@@ -1220,11 +1233,11 @@ fn cmd_similar(api Repository, input string, ctx string) ! {
 		'existing': advs.map(it.join(' ')).join('\n')
 		'evidence': evidence
 	})
-	resume_edit(start_edit(api, if is_report(input) { origin } else { input }, 'similar', evidence, prompt)!, true)!
+	start_ai_workflow(start_edit(api, if is_report(input) { origin } else { input }, 'similar', evidence, prompt)!, cli)!
 }
 
 // Ask the agent to fix the vulnerability in a REPORT.md and commit it locally, citing the report ID.
-fn cmd_fix(api Repository, path string, ctx string, quick bool) ! {
+fn cmd_fix(api Repository, path string, ctx string, quick bool, cli Cli) ! {
 	full := os.real_path(path)
 	report := os.read_file(full)!
 	prompt := render(if quick { prompt_quickfix } else { prompt_fix }, {
@@ -1241,7 +1254,7 @@ fn cmd_fix(api Repository, path string, ctx string, quick bool) ! {
 		'ctx':    ctx
 		'report': report
 	})
-	resume_edit(start_edit(api, full, if quick { 'quickfix' } else { 'fix' }, report, prompt)!, true)!
+	start_ai_workflow(start_edit(api, full, if quick { 'quickfix' } else { 'fix' }, report, prompt)!, cli)!
 }
 
 fn report_id(path string) string {

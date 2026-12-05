@@ -30,6 +30,12 @@ to generate an advisory proposal, `apply-review <session>` to save it, and
 `publish <id> --yes` for the separate GitHub publication step.
 See [batch commands and examples](doc/usage.md#batch-use).
 
+Add `--worktree` to an AI command, for example
+`gsadv issue-fix 42 --worktree`, to run it in a fresh checkout and branch
+from the current `HEAD`. Set `worktree_dir` in the TUI settings or
+`GSADV_WORKTREE_DIR` to choose where to create it. The default is `/tmp`.
+gsadv prints the path and branch and keeps them for you to review the changes.
+
 ## Terminal UI
 
 Run `gsadv` inside a repository to open the terminal UI. Reports is selected while

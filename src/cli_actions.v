@@ -52,7 +52,7 @@ fn dispatch_cli(cli Cli, api Repository) ! {
 					println('Saved changes to ${id} on ${api.provider}.')
 				}
 			} else if cli.command == 'new' {
-				cmd_new(api, id, ctx)!
+				cmd_new(api, id, ctx, cli)!
 			} else {
 				cmd_edit(api, id)!
 			}
@@ -68,12 +68,12 @@ fn dispatch_cli(cli Cli, api Repository) ! {
 		'review' {
 			if api.is_advisory(id) || batch {
 				api.check_advisory_id(id)!
-				return start_cli_review(start_advisory_review(api, id, ctx, batch)!, batch, as_json)
+				return start_ai_workflow(start_advisory_review(api, id, ctx, batch)!, cli)
 			}
-			return cmd_source_review(api, id, ctx)
+			return cmd_source_review(api, id, ctx, cli)
 		}
 		'review-drafts' { return cli_json(api.review_drafts()!) }
-		'pr-review' { return start_cli_review(start_pr_review(api, id, ctx, batch)!, batch, as_json) }
+		'pr-review' { return start_ai_workflow(start_pr_review(api, id, ctx, batch)!, cli) }
 		'comment' {
 			if file := cli.options['file'] {
 				target := api.discussion_source(id, .mixed)!
@@ -87,10 +87,10 @@ fn dispatch_cli(cli Cli, api Repository) ! {
 			}
 		}
 		'issue-review', 'issue-fix', 'issue-related' {
-			return start_cli_review(start_issue_workflow(api, cli.command, id, ctx, batch)!, batch, as_json)
+			return start_ai_workflow(start_issue_workflow(api, cli.command, id, ctx, batch)!, cli)
 		}
-		'similar' { return cmd_similar(api, id, ctx) }
-		'fix', 'quickfix' { return cmd_fix(api, id, ctx, cli.command == 'quickfix') }
+		'similar' { return cmd_similar(api, id, ctx, cli) }
+		'fix', 'quickfix' { return cmd_fix(api, id, ctx, cli.command == 'quickfix', cli) }
 		'cve', 'approve' { println(api.request_cve(id)!) }
 		'draft', 'publish', 'close', 'reopen' {
 			action := match cli.command {

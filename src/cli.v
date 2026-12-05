@@ -39,6 +39,7 @@ const help = 'Usage: gsadv [-r namespace/repo|url] [--provider github|gitlab] [-
   fix <REPORT.md> [context] ask the AI to fix the reported bug and commit it locally
   quickfix <REPORT.md> [context] review and apply the suggested patch without builds or tests
   follow-up <RESULT.md> <item number> [context] ask the AI to fix one follow-up locally
+  --worktree               run an AI task in a new Git worktree and branch from HEAD
   resume <directory> [--batch] continue saved work without running the AI again
   continue <directory>     rerun the AI of a failed run in its saved conversation
   recover <log|directory> [opts] turn a saved claude.jsonl into Markdown (partial replies)
@@ -69,6 +70,7 @@ Environment:
   Per-project settings: .gsadv.ini at the checkout root (key=value; press , in the TUI)
   GSADV_ANTFIND  directory scanned for REPORT.md and RESULT.md files (default: ANTFIND)
   GSADV_ATTIC    directory name skipped below it (default: Attic)
+  GSADV_WORKTREE_DIR  parent directory for new AI worktrees (default: /tmp)
   GSADV_AI     agent command, prompt is piped to stdin (default: claude -p)
                progress goes to stderr; replies are saved for recovery
                e.g. "codex exec -", \'pmai --progress "\$(cat)"\', \'opencode run "\$(cat)"\''
@@ -82,7 +84,7 @@ const cli_globals = {
 	'--grep': 'GSADV_GREP'
 }
 
-const cli_flags = ['json', 'batch', 'yes', 'diff', 'include-existing', 'new-only']
+const cli_flags = ['json', 'batch', 'yes', 'diff', 'include-existing', 'new-only', 'worktree']
 const cli_values = ['kind', 'state', 'name', 'file', 'mark']
 
 struct Cli {
@@ -103,10 +105,13 @@ fn cli_options(command string) []string {
 		'mark', 'marks', 'unmark', 'ls', 'show', 'review-drafts' { ['json', 'batch'] }
 		'status', 'log', 'invalid', 'cve', 'approve' { ['batch'] }
 		'draft', 'publish', 'close', 'reopen' { ['json', 'batch', 'yes'] }
-		'review', 'pr-review', 'issue-review', 'resume', 'apply-review' { ['json', 'batch'] }
+		'review', 'pr-review', 'issue-review' { ['json', 'batch', 'worktree'] }
+		'resume', 'apply-review' { ['json', 'batch'] }
+		'issue-fix', 'issue-related', 'similar', 'fix', 'quickfix', 'follow-up' { ['worktree'] }
 		'post-review' { ['json', 'batch', 'yes'] }
 		'comment' { ['file', 'batch', 'yes', 'json'] }
-		'new', 'edit' { ['file', 'batch', 'json'] }
+		'new' { ['file', 'batch', 'json', 'worktree'] }
+		'edit' { ['file', 'batch', 'json'] }
 		else { []string{} }
 	}
 }
@@ -174,6 +179,9 @@ fn parse_cli(args []string) !Cli {
 	} else if cli.command in ['new', 'edit', 'comment'] && cli.has('batch', 'json', 'yes') {
 		return error('gsadv ${cli.command} requires --file for batch or JSON use')
 	}
+	if cli.command == 'new' && cli.args.len == 0 && cli.has('worktree') {
+		return error('new --worktree requires an AI source argument')
+	}
 	if cli.command == 'post-review' && !cli.has('yes') { return error('post-review requires --yes') }
 	if cli.command in ['draft', 'publish', 'close', 'reopen'] && cli.has('batch', 'json') && !cli.has('yes') {
 		return error('gsadv ${cli.command} requires --yes for batch or JSON use')
@@ -215,7 +223,7 @@ fn run_cli(cli Cli) ! {
 		'apply-review' { return cli_apply_review(os.real_path(id), cli.has('json')) }
 		'post-review' { return cli_post_review(os.real_path(id), cli.has('json')) }
 		'follow-up' {
-			return cmd_follow_up(id, cli.args[1], cli.args[2..].join(' '))
+			return cmd_follow_up(id, cli.args[1], cli.args[2..].join(' '), cli)
 		}
 		'tui' {
 			tui(if cli.args.len > 0 { ?string(id) } else { none })
@@ -227,7 +235,7 @@ fn run_cli(cli Cli) ! {
 		'issue', 'pr', 'issue-fix', 'issue-review', 'issue-related'] { id } else { '' }
 	api := configured_repository(input) or {
 		if cli.command == 'review' && !cli.has('batch', 'json') {
-			if commit := local_commit_source(id) { return cmd_local_review(commit, cli.context()) }
+			if commit := local_commit_source(id) { return cmd_local_review(commit, cli.context(), cli) }
 		}
 		return error('cannot select repository: ${err}')
 	}

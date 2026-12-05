@@ -10,6 +10,7 @@
 | `GSADV_GREP` | `##(crash\|security\|vulnerability\|sandbox)` | `git log -E --grep` pattern; empty includes all of the latest 2000 commits |
 | `GSADV_LABEL` | `cve` | label shared by the issues and PRs/MRs tabs and the `issues` command. Empty includes unlabelled items |
 | `GSADV_AI` | `claude -p` | agent command, prompt on stdin; see [progress and recovery](ai-agent.md#progress-and-recovery) |
+| `GSADV_WORKTREE_DIR` | `/tmp` | parent of AI worktrees. Set `worktree_dir` in project settings or `gsadv.worktree-dir` in Git config. Relative paths start at the main checkout. |
 | `EDITOR` | `vi` | editor for drafts and reviews |
 | `PAGER` | `less` | advisory and issue/PR viewer when `r2` is not on `PATH` |
 | `XDG_STATE_HOME` | `~/.local/state` | base directory for persistent CVE request records and invalid tags |
@@ -27,6 +28,7 @@ underscores with hyphens, such as `gsadv.label`, `gsadv.grep` and `gsadv.advisor
 Environment variables (including legacy aliases) take precedence over Git configuration;
 unset values use the built-in defaults. An explicitly empty filter means all items.
 Git configuration follows the current checkout, including when `-r` selects another project.
+Linked worktrees share the main checkout's `.gsadv.ini`.
 
 ```sh
 git config --local gsadv.label ''         # all issues/PRs/MRs in this checkout

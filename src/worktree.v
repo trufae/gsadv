@@ -1,0 +1,42 @@
+module main
+
+import json2
+import os
+import rand
+
+fn prepare_worktree(dir string) ! {
+	session := read_edit_session(dir)!
+	root := git_checkout_root() or { return error('--worktree requires a Git checkout with a commit') }
+	if session.kind == 'issue-fix' {
+		verify_issue_checkout(repository_location(session.repo, session.provider, session.host)!)!
+	}
+	configured := os.expand_tilde_to_home(project_setting('worktree_dir'))
+	base := if configured == '' {
+		'/tmp'
+	} else if os.is_abs_path(configured) {
+		configured
+	} else {
+		os.join_path(os.dir(settings_path()), configured)
+	}
+	os.mkdir_all(base, mode: 0o700)!
+	name := '${session.kind}-${rand.ulid().to_lower()}'
+	branch := 'gsadv/${name}'
+	path := os.join_path(os.real_path(base), 'gsadv-${name}')
+	result := os.exec(['git', '-C', root, '-c', 'core.hooksPath=/dev/null', 'worktree', 'add', '-b', branch, '--', path, 'HEAD'])
+	if result.exit_code != 0 { return error('could not create worktree at ${path}: ${result.output.trim_space()}') }
+	eprintln('Worktree: ${path} (branch ${branch})')
+	write_private_file(os.join_path(dir, 'session.json'), json2.encode(EditSession{
+		...session
+		worktree: path
+		branch: branch
+	}))!
+}
+
+fn enter_worktree(session EditSession) ! {
+	if session.worktree == '' { return }
+	os.chdir(session.worktree) or { return error('cannot enter saved worktree ${session.worktree}: ${err}') }
+	root := git_checkout_root() or { '' }
+	if root == '' || os.real_path(root) != session.worktree {
+		return error('saved worktree is no longer a Git checkout: ${session.worktree}')
+	}
+}

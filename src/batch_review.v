@@ -20,10 +20,6 @@ struct BatchReview {
 	changed_fields []string
 }
 
-fn start_cli_review(dir string, batch bool, as_json bool) ! {
-	return if batch { cli_review(dir, true, as_json) } else { resume_edit(dir, true) }
-}
-
 fn cli_review(dir string, run_ai bool, as_json bool) ! {
 	path := os.real_path(dir)
 	result := prepare_batch_review(path, run_ai) or {
@@ -51,6 +47,7 @@ fn prepare_batch_review(dir string, run_ai bool) !BatchReview {
 	guard.acquire()!
 	defer { guard.release() }
 	eprintln('Recovery files: ${dir}')
+	if run_ai { enter_worktree(session)! }
 	previous := os.signal_opt(.int, interrupt_edit)!
 	defer { os.signal_opt(.int, previous) or {} }
 	if session.kind == 'review' {

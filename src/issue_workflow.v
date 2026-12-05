@@ -24,8 +24,9 @@ fn start_issue_workflow(api Repository, cmd string, input string, ctx string, ba
 fn resume_implementation(dir string, session EditSession, run_ai bool, resume string) ! {
 	if run_ai {
 		if session.kind == 'follow-up' {
-			if (git_checkout_root() or { '' }) != session.id {
-				return error('run follow-up in the original checkout at ${session.id}')
+			checkout := if session.worktree == '' { session.id } else { session.worktree }
+			if (git_checkout_root() or { '' }) != checkout {
+				return error('run follow-up in the saved checkout at ${checkout}')
 			}
 		} else {
 			api := repository_location(session.repo, session.provider, session.host)!

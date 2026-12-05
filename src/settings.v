@@ -16,6 +16,7 @@ const project_settings = [
 	ProjectSetting{'label', '', 'issues and PRs/MRs tabs: label filter; empty shows all labels'},
 	ProjectSetting{'antfind', 'ANTFIND', 'directory searched for REPORT.md and RESULT.md files, relative to the project root'},
 	ProjectSetting{'attic', 'Attic', 'directory name (or path below antfind) skipped by Reports and Follow-ups; empty skips nothing'},
+	ProjectSetting{'worktree_dir', '/tmp', 'directory for AI worktrees; relative paths start at the main checkout'},
 ]
 
 fn git_checkout_root() ?string {
@@ -36,7 +37,16 @@ fn project_root() string {
 }
 
 fn settings_path() string {
-	return os.join_path(project_root(), settings_file)
+	root := project_root()
+	// A linked checkout has a .git file. Read settings from the main checkout.
+	if os.is_file(os.join_path(root, '.git')) {
+		r := os.exec(['git', 'worktree', 'list', '--porcelain', '-z'])
+		first := r.output.all_before('\x00')
+		if r.exit_code == 0 && first.starts_with('worktree ') && !r.output.starts_with(first + '\x00bare\x00') {
+			return os.join_path(first['worktree '.len..], settings_file)
+		}
+	}
+	return os.join_path(root, settings_file)
 }
 
 fn ini_key(line string) string {
