@@ -2,7 +2,6 @@ module main
 
 import os
 import term
-import time
 
 const sample_report = '```
 ============================================================================
@@ -242,12 +241,17 @@ fn test_fix_agent_reaches_report_directory() ! {
 	assert agent_command(agents[2], false, '', '') == agents[2]
 	os.chdir(checkout)!
 	stray := os.join_path(checkout, 'ADVISORY.md')
-	os.write_file(stray, 'summary: Overflow\n')!
-	recover_advisory(report, time.now().unix() + 60)
+	session := EditSession{kind: 'fix'}
+	os.write_file(stray, 'existing advisory\n')!
+	recover_advisory(report, checkout_advisory_fallback(session))
 	assert os.exists(stray) && !os.exists(advisory_path(report))
-	recover_advisory(report, time.now().unix() - 60)
+	os.rm(stray)!
+	draft := checkout_advisory_fallback(session)
+	os.write_file(stray, 'summary: Overflow\n')!
+	recover_advisory(report, draft)
 	assert !os.exists(stray) && os.read_file(advisory_path(report))! == 'summary: Overflow\n'
+	second_draft := checkout_advisory_fallback(session)
 	os.write_file(stray, 'other\n')!
-	recover_advisory(report, 0)
+	recover_advisory(report, second_draft)
 	assert os.exists(stray) && os.read_file(advisory_path(report))! == 'summary: Overflow\n'
 }
