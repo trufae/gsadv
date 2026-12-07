@@ -69,6 +69,7 @@ Keys:
 | `M` | compose an issue comment in Issues or squash the selected PR/MR locally with AI |
 | `D` | compose a PR/MR comment, then confirm posting |
 | `Q` | draft a quick PR/MR review from the description and diff |
+| `T` in GitHub Issues / PRs | classify the item with AI, then review and confirm label additions |
 | `W` | open the selected PR/MR's merge run in Agents |
 | `S` | implement the selected issue locally with the configured agent |
 | `R` | investigate issue requirements and draft a recommendation, or review a PR/MR for its contributor |

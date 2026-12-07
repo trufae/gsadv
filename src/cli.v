@@ -36,6 +36,7 @@ const help = 'Usage: gsadv [-r namespace/repo|url] [--provider github|gitlab] [-
   pr-review <PR URL|number> [context] [--batch] [--quick] draft a review comment
                            --quick uses only the description and diff
   pr-merge <PR URL|number> [context] squash locally with an AI-written commit message
+  classify <issue|PR URL> [context] propose GitHub labels and confirm changes
   comment <issue|PR URL> [text] edit a discussion comment, then confirm posting
   comment <issue|PR URL> --file <path|-> --yes  post prepared text
   issue-fix <issue URL|number> [context] implement the issue in the local checkout
@@ -129,7 +130,7 @@ fn cli_options(command string) []string {
 		'pr-review' { ['json', 'batch', 'worktree', 'detach', 'sandbox', 'box', 'quick'] }
 		'pr-merge' { ['json', 'batch', 'worktree', 'detach', 'sandbox'] }
 		'resume', 'apply-review' { ['json', 'batch'] }
-		'issue-fix', 'issue-related', 'similar', 'fix', 'quickfix', 'follow-up' { ['json', 'batch', 'worktree', 'detach', 'sandbox', 'box'] }
+		'issue-fix', 'issue-related', 'classify', 'similar', 'fix', 'quickfix', 'follow-up' { ['json', 'batch', 'worktree', 'detach', 'sandbox', 'box'] }
 		'post-review' { ['json', 'batch', 'yes'] }
 		'comment' { ['file', 'batch', 'yes', 'json'] }
 		'new' { ['file', 'batch', 'json', 'worktree', 'detach', 'sandbox', 'box'] }
@@ -188,7 +189,7 @@ fn parse_cli(args []string) !Cli {
 		'apply-review', 'post-review', 'unmark', 'cve', 'approve', 'draft', 'publish', 'close', 'reopen',
 		'agent-show', 'agent-log', 'agent-stop', 'agent-delete' { 1, 1 }
 		'mark', 'invalid', 'comment', 'review', 'pr-review', 'pr-merge', 'issue-fix', 'issue-review', 'issue-related',
-		'similar', 'fix', 'quickfix' { 1, -1 }
+		'classify', 'similar', 'fix', 'quickfix' { 1, -1 }
 		'follow-up' { 2, -1 }
 		'new', 'recover' { 0, -1 }
 		else { return error('unknown command ${cli.command}; see gsadv --help') }
@@ -215,7 +216,7 @@ fn parse_cli(args []string) !Cli {
 	if cli.has('sandbox') && cli.has('box') {
 		return error('choose --sandbox for the configured agent or --box for an explicit pmai box')
 	}
-	if cli.command in ['pr-merge', 'issue-fix', 'issue-related', 'similar', 'fix', 'quickfix', 'follow-up']
+	if cli.command in ['pr-merge', 'issue-fix', 'issue-related', 'classify', 'similar', 'fix', 'quickfix', 'follow-up']
 		&& cli.has('batch', 'json') && !cli.has('detach') {
 		return error('gsadv ${cli.command} requires --detach for batch or JSON use')
 	}
@@ -276,7 +277,7 @@ fn run_cli(cli Cli) ! {
 		else {}
 	}
 	input := if cli.command in ['new', 'review', 'pr-review', 'pr-merge', 'comment', 'similar', 'invalid', 'mark', 'unmark',
-		'issue', 'pr', 'issue-fix', 'issue-review', 'issue-related'] { id } else { '' }
+		'issue', 'pr', 'issue-fix', 'issue-review', 'issue-related', 'classify'] { id } else { '' }
 	api := configured_repository(input) or {
 		if cli.command == 'review' && (!cli.has('batch', 'json') || cli.has('detach')) {
 			if commit := local_commit_source(id) { return cmd_local_review(commit, cli.context(), cli) }

@@ -44,7 +44,7 @@ fn workflow_stays_on_source() bool {
 
 fn workflow_launch(args []string, initial []string) ?WorkflowLaunch {
 	command := args[0]
-	if command !in ['review', 'pr-review', 'pr-merge', 'issue-review', 'issue-fix', 'issue-related', 'similar',
+	if command !in ['review', 'pr-review', 'pr-merge', 'issue-review', 'issue-fix', 'issue-related', 'classify', 'similar',
 		'fix', 'quickfix', 'follow-up'] && !(command == 'new' && args.len > 1) {
 		return WorkflowLaunch{args: args, options: initial}
 	}
@@ -72,6 +72,7 @@ fn workflow_launch(args []string, initial []string) ?WorkflowLaunch {
 		'issue-review' { 'Investigate this issue and draft a comment' }
 		'issue-fix' { 'Implement the issue locally' }
 		'issue-related' { 'Find related issues and draft cross-references' }
+		'classify' { 'Classify with AI using GitHub labels' }
 		'review' { 'Review with AI' }
 		else { command }
 	}

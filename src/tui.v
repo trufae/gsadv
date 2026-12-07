@@ -498,6 +498,7 @@ fn run_tui_action(k string, api Repository, id string, input string, cached TuiP
 		'B' {
 			return workflow_pause(api, true, 'issue-related', input)
 		}
+		'T' { return workflow_pause(api, true, 'classify', input) }
 		'b' {
 			if input == '' {
 				return advisory_tui(api, id, k)
@@ -1573,8 +1574,9 @@ fn tui(label_override ?string) {
 					if record.active() { status = 'Wait for the agent to stop before resuming'; continue }
 					if !os.is_file(os.join_path(record.recovery, 'session.json')) { status = 'No recovery files for ${id_run}'; continue }
 					cooked()
-					workflow_pause(api, true, if k == 'C' { 'continue' } else { 'resume' }, record.recovery) or { status = err.msg(); WorkflowResult{} }
+					outcome := workflow_pause(api, true, if k == 'C' { 'continue' } else { 'resume' }, record.recovery) or { status = err.msg(); WorkflowResult{} }
 					raw()
+					if outcome.change == 'source' { sources.request(api, label, state_filters, true) }
 				}
 				else {}
 			}
@@ -1723,7 +1725,7 @@ fn tui(label_override ?string) {
 			changed = []bool{len: tui_tab_order.len, init: true}
 			continue
 		}
-		if pending_action != '' && (fix_command != '' || follow_up_fix || k in ['q', '\x03', 'c', 'd', 'p', 'x', 't', 'E', 'e', 'r', 'n', 'N', '+', 'C', 'M', 'Q', 'D', 'R', 'S', 'B', 'b', 'v']) {
+		if pending_action != '' && (fix_command != '' || follow_up_fix || k in ['q', '\x03', 'c', 'd', 'p', 'x', 't', 'E', 'e', 'r', 'n', 'N', '+', 'C', 'M', 'Q', 'D', 'R', 'S', 'B', 'T', 'b', 'v']) {
 			continue
 		}
 		if view == tui_follow_ups && (follow_up_fix || k in ['v', 'o']) {
@@ -1994,7 +1996,7 @@ fn tui(label_override ?string) {
 					if api.provider == 'gitlab' && view == 2 { loader.request(api, .advisories, true) }
 				}
 			}
-			'v', 'V', 'Y', 'e', 'r', 'b', 'n', 'N', '+', 's', 'C', 'M', 'Q', 'D', 'R', 'S', 'B', '?' {
+			'v', 'V', 'Y', 'e', 'r', 'b', 'n', 'N', '+', 's', 'C', 'M', 'Q', 'D', 'R', 'S', 'B', 'T', '?' {
 				if view == tui_follow_ups && k != '?' { continue }
 				if api.repo == '' && k != '?' && !(view == 1 && k in ['v', 'r']) {
 					status = 'Repository unavailable. Wait for loading or press Ctrl+R to retry.'
@@ -2003,6 +2005,10 @@ fn tui(label_override ?string) {
 				if k in ['M', 'R'] && (view !in [2, 3] || input == '') { status = 'select an issue or PR/MR'; continue }
 				if k in ['Q', 'D'] && (view != 3 || input == '') { status = 'select a PR/MR'; continue }
 				if k in ['S', 'B'] && (view != 2 || input == '') { status = 'select an issue'; continue }
+				if k == 'T' && (view !in [2, 3] || input == '' || api.provider != 'github') {
+					status = 'Select a GitHub issue or PR to classify'
+					continue
+				}
 				if id == '' && (k in ['e', 's', 'C', 'V', 'Y'] || (k in ['v', 'b', 'r'] && input == '')) {
 					status = 'no advisory selected; press N for a manual draft or n for AI'
 					continue

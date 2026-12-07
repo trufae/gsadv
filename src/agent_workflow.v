@@ -39,6 +39,10 @@ fn run_detached_workflow(path string, run AgentRun, session EditSession) ! {
 		return error_with_code(ai_error(dir, err.msg()).msg(), err.code())
 	}
 	match session.kind {
+		'classify' {
+			prepare_tracker_classification(dir, false, '')!
+			println('Label proposal ready. Open the saved result in Agents or run gsadv resume ${os.quoted_path(dir)} to review it.')
+		}
 		'new' {
 			prepare_advisory_edit(dir, session, '', false, '')!
 			store_review_draft(review_draft_path(dir, session)!, ReviewDraft{

@@ -82,6 +82,7 @@ fn tui_actions(api Repository, view int, input string, id string, lifecycle []st
 					actions << action_rows('Post', 'D post a discussion comment')
 				}
 				if view in [2, 3] { actions << action_rows('Edit', 't change title', 'E edit description in \$EDITOR') }
+				if view in [2, 3] && api.provider == 'github' { actions << action_rows('AI', 'T classify with AI and apply labels') }
 				if input != '' { actions << action_rows('AI', 'r review source with AI', 'b find similar bugs') }
 				if id != '' {
 					actions << action_rows('View', if input == '' { 'v view advisory' } else { 'V view linked advisory' }, 's status details')

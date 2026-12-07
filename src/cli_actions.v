@@ -75,6 +75,7 @@ fn dispatch_cli(cli Cli, api Repository) ! {
 		'review-drafts' { return cli_json(api.review_drafts()!) }
 		'pr-review' { return start_ai_workflow(start_pr_review(api, id, ctx, batch || cli.has('detach'), cli.has('quick'))!, cli) }
 		'pr-merge' { return start_ai_workflow(start_pr_merge(api, id, ctx)!, cli) }
+		'classify' { return start_ai_workflow(start_tracker_classification(api, id, ctx)!, cli) }
 		'comment' {
 			if file := cli.options['file'] {
 				target := api.discussion_source(id, .mixed)!

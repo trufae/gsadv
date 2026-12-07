@@ -104,6 +104,12 @@ confirm before gsadv posts it (`gsadv pr-review <PR URL|number> [context]`).
 Press `Q` for a quick review based on the description and diff
 (`gsadv pr-review <PR URL|number> --quick`). Press `D` to write a comment by hand.
 
+In GitHub Issues and PRs, press `T` or choose **Classify with AI and apply labels**
+from Actions. The agent sees the item's current labels and the repository's label
+catalog. Review the proposed additions and any new repository labels before applying
+them. Existing labels stay assigned. The CLI equivalent is `gsadv classify <issue-or-PR-URL> [context]`.
+For a background classification, press `r` on the finished run in Agents to review its proposal.
+
 Press `M` in PRs/MRs to squash the selected request into one local commit. Add
 optional instructions for conflict resolution, adjustments, or the commit message.
 Choose the current checkout or a new worktree from `HEAD`, and run in the foreground

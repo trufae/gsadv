@@ -229,6 +229,41 @@ fn (api GitHub) comment(s Source, body string) !string {
 		json2.encode({'body': body}), '.html_url')!.trim_space()
 }
 
+struct GitHubLabel {
+	name string
+	description string
+	archived bool
+}
+
+fn (api GitHub) label_catalog() ![]GitHubLabel {
+	output := api.request('--paginate', 'repos/${api.repo}/labels?per_page=100', '--jq',
+		'.[] | {name, description: (.description // ""), archived: (.archived_at != null)} | @json')!
+	mut labels := []GitHubLabel{}
+	for line in output.split_into_lines() {
+		if line != '' { labels << json2.decode[GitHubLabel](line)! }
+	}
+	return labels
+}
+
+// Pull requests share the issue labels endpoint and numbering.
+fn (api GitHub) issue_labels(s Source) ![]string {
+	return api.request('--paginate', 'repos/${api.repo}/issues/${s.ref}/labels?per_page=100', '--jq', '.[] | .name')!
+		.split_into_lines().filter(it != '')
+}
+
+fn (api GitHub) create_tracker_label(label NewTrackerLabel) ! {
+	created := api.send('POST', 'repos/${api.repo}/labels', json2.encode(label), '.name')!.trim_space()
+	if created.to_lower() != label.name.to_lower() { return error('GitHub did not confirm creation of ${label.name}') }
+}
+
+fn (api GitHub) add_tracker_labels(s Source, labels []string) ! {
+	if labels.len == 0 { return }
+	output := api.send('POST', 'repos/${api.repo}/issues/${s.ref}/labels', json2.encode({'labels': labels}), '.[] | .name')!
+	confirmed := output.split_into_lines().map(it.to_lower())
+	missing := labels.filter(it.to_lower() !in confirmed)
+	if missing.len > 0 { return error('GitHub did not confirm these labels on ${s.url}: ${missing.join(', ')}') }
+}
+
 fn (api GitHub) set_state(id string, state string) ! {
 	api.request('--method', 'PATCH', 'repos/${api.repo}/security-advisories/${id}', '-f', 'state=${state}')!
 }

@@ -96,7 +96,7 @@ fn start_session(session EditSession, orig string, prompt string) !string {
 fn cleanup_session(dir string) {
 	// A resumed session may also contain files the user added.
 	for name in ['session.json', 'prompt.txt', 'prompt.continue.txt', 'reply.txt', 'claude.jsonl', 'notes.txt', 'original.md',
-		'proposed.md', 'review.diff', 'result.md', 'result.commit', 'edit.md'] {
+		'proposed.md', 'review.diff', 'result.md', 'result.commit', 'edit.md', classification_plan_file] {
 		os.rm(os.join_path(dir, name)) or {}
 	}
 	os.rmdir(dir) or { eprintln('Saved; remaining recovery files kept in ${dir}') }
@@ -161,7 +161,7 @@ fn continue_edit(dir string, run_ai bool, resume string) ! {
 	local_review := session.kind == 'local-review'
 	follow_up := session.kind == 'follow-up'
 	if session.kind !in ['new', 'review', 'edit', 'similar', 'source-review', 'pr-review', 'comment', 'fix', 'quickfix',
-		'issue-fix', 'issue-review', 'issue-related', 'local-review', 'follow-up', 'pr-merge'] || (!local_review && !follow_up && session.repo == '')
+		'issue-fix', 'issue-review', 'issue-related', 'local-review', 'follow-up', 'pr-merge', 'classify'] || (!local_review && !follow_up && session.repo == '')
 		|| (local_review && !is_full_commit_sha(session.id))
 		|| (session.kind != 'new' && session.id == '') {
 		return error('invalid recovery session: ${dir}')
@@ -184,6 +184,7 @@ fn continue_edit(dir string, run_ai bool, resume string) ! {
 	}
 	if session.kind in ['issue-fix', 'follow-up'] { return resume_implementation(dir, session, run_ai, resume) }
 	if session.kind == 'issue-related' { return resume_related_issues(dir, session, run_ai, resume) }
+	if session.kind == 'classify' { return resume_tracker_classification(dir, session, run_ai, resume) }
 	fix := session.kind in ['fix', 'quickfix']
 	if fix || session.kind == 'similar' {
 		mut report_guard := if fix { lock_report_fix(session.id)! } else { filelock.FileLock{} }
