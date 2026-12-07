@@ -208,6 +208,9 @@ fn continue_edit(dir string, run_ai bool, resume string) ! {
 		return
 	}
 	orig := os.read_file(os.join_path(dir, 'original.md'))!
+	queued := review_draft_path(dir, session)!
+	pending := edited_review_draft(queued)
+	if draft := pending { write_private_file(os.join_path(dir, 'edit.md'), draft.body)! }
 	diff := prepare_advisory_edit(dir, session, orig, run_ai, resume)!
 	if session.kind == 'review' && diff == '' && !os.exists(os.join_path(dir, 'edit.md')) {
 		println(os.read_file(os.join_path(dir, 'notes.txt'))!)
@@ -220,7 +223,6 @@ fn continue_edit(dir string, run_ai bool, resume string) ! {
 	host := if session.host != '' { session.host } else if os.getenv('GH_HOST') != '' { os.getenv('GH_HOST') } else { 'github.com' }
 	api := repository_location('https://${host}/${session.repo}', session.provider, host)!
 	if session.advisory_label != '' { os.setenv('GSADV_ADVISORY_LABEL', session.advisory_label, true) }
-	queued := review_draft_path(dir, session)!
 	if queued != '' && os.is_file(queued + '.receipt') {
 		println('Draft outcome: ${os.read_file(queued + '.receipt')!}')
 		return
@@ -234,8 +236,9 @@ fn continue_edit(dir string, run_ai bool, resume string) ! {
 			result := api.submit_review_draft(queued, ReviewDraft{
 				url: if session.kind == 'new' { session.target } else { session.id }
 				body: os.read_file(os.join_path(dir, 'result.md'))!, kind: session.kind, original: orig,
+				updated: if draft := pending { draft.updated } else { 0 }
 				advisory_label: session.advisory_label
-			}, false)!
+			}, pending != none)!
 			println('Draft submitted: ${result}')
 		} else if session.kind == 'new' {
 			id := api.create_advisory(a) or {
@@ -1252,10 +1255,7 @@ fn resume_comment(dir string, session EditSession, run_ai bool, resume string) !
 		println('Draft outcome: ${os.read_file(draft + '.receipt')!}')
 		return
 	}
-	if draft != '' && os.is_file(draft) {
-		pending := json2.decode[ReviewDraft](os.read_file(draft)!)!
-		if pending.edited { write_private_file(os.join_path(dir, 'edit.md'), pending.body)! }
-	}
+	if pending := edited_review_draft(draft) { write_private_file(os.join_path(dir, 'edit.md'), pending.body)! }
 	path := prepare_comment(dir, session, run_ai, resume)!
 	if sh('${os.getenv_opt('EDITOR') or { 'vi' }} "\$1"', path) != 0 {
 		return error('editor failed; saved text is in ${path}')
@@ -1272,7 +1272,7 @@ fn resume_comment(dir string, session EditSession, run_ai bool, resume string) !
 				println('Comment saved in ${path}; resume when ready to post.')
 				return
 			}
-			url := post_saved_comment(api, s, dir, draft, body)!
+			url := post_saved_comment(api, s, dir, draft, body, none)!
 			println('Comment posted: ${url}')
 			return
 		}
@@ -1282,7 +1282,7 @@ fn resume_comment(dir string, session EditSession, run_ai bool, resume string) !
 }
 
 // A resumed draft has a stable session file to lock, including child drafts.
-fn post_saved_comment(api Repository, target Source, dir string, draft string, body string) !string {
+fn post_saved_comment(api Repository, target Source, dir string, draft string, body string, pending ?ReviewDraft) !string {
 	mut guard := filelock.new_file(os.join_path(dir, 'session.json'))
 	guard.acquire()!
 	defer { guard.release() }
@@ -1292,7 +1292,8 @@ fn post_saved_comment(api Repository, target Source, dir string, draft string, b
 		return os.read_file(receipt)
 	}
 	url := if draft == '' { api.comment(target, body)! } else {
-		api.submit_review_draft(draft, ReviewDraft{url: target.url, body: body}, false)!
+		stored := pending or { ReviewDraft{url: target.url} }
+		api.submit_review_draft(draft, ReviewDraft{...stored, body: body}, pending != none)!
 	}
 	record_tui_change('source')
 	write_private_file(receipt, url) or {

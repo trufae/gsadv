@@ -87,6 +87,14 @@ fn read_draft_version(path string, updated i64) !ReviewDraft {
 	return draft
 }
 
+fn edited_review_draft(path string) ?ReviewDraft {
+	if path == '' || !os.is_file(path) { return none }
+	content := os.read_file(path) or { return none }
+	draft := json2.decode[ReviewDraft](content) or { return none }
+	if draft.edited { return draft }
+	return none
+}
+
 fn edit_review_draft(path string, draft ReviewDraft, body string) ! {
 	if body.trim_space() == '' { return error('Draft is empty. Use Discard to remove it.') }
 	mut guard := acquire_local_guard(path + '.lock')!

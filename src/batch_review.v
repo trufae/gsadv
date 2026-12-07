@@ -60,8 +60,9 @@ fn finish_batch_review(dir string, session EditSession, run_ai bool) !BatchRevie
 		proposed := os.join_path(dir, 'proposed.md')
 		body := os.read_file(proposed)!
 		changes := advisory_changes(parse(original)!, parse(body)!)
-		if changes.len > 0 {
-			store_review_draft(review_draft_path(dir, session)!, ReviewDraft{
+		path := review_draft_path(dir, session)!
+		if changes.len > 0 && !os.is_file(path + '.receipt') && edited_review_draft(path) == none {
+			store_review_draft(path, ReviewDraft{
 				url: session.id, body: body, kind: 'review', original: original, advisory_label: session.advisory_label
 			})!
 		}
@@ -94,9 +95,11 @@ fn cli_apply_review(dir string, as_json bool) ! {
 	path := review_draft_path(dir, session)!
 	original := os.read_file(os.join_path(dir, 'original.md'))!
 	proposal := os.read_file(os.join_path(dir, 'proposed.md'))!
-	result := api.submit_review_draft(path, ReviewDraft{
+	pending := edited_review_draft(path)
+	draft := pending or { ReviewDraft{
 		url: session.id, body: proposal, original: original, kind: 'review', advisory_label: session.advisory_label
-	}, false)!
+	} }
+	result := api.submit_review_draft(path, draft, pending != none)!
 	if as_json { return cli_json({'id': session.id, 'result': result}) }
 	println(if result == 'saved' { 'Saved changes to ${session.id}.' } else { '${session.id} already matches the proposal.' })
 }
@@ -123,9 +126,10 @@ fn cli_post_review(dir string, as_json bool) ! {
 	api := repository_location(session.repo, session.provider, session.host)!
 	target := api.discussion_source(session.id, .mixed)!
 	draft := review_draft_path(dir, session)!
-	body := os.read_file(os.join_path(dir, 'edit.md'))!.trim_space()
+	pending := edited_review_draft(draft)
+	body := if edited := pending { edited.body.trim_space() } else { os.read_file(os.join_path(dir, 'edit.md'))!.trim_space() }
 	if body == '' { return error('review draft is empty') }
-	url := post_saved_comment(api, target, dir, draft, body)!
+	url := post_saved_comment(api, target, dir, draft, body, pending)!
 	if as_json { return cli_json({'url': url}) }
 	println('Comment posted: ${url}')
 }

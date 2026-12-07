@@ -226,6 +226,21 @@ def check(binary, root):
         ui.send('q')
         ui.finish()
 
+    # CLI submission consumes the same persistent edit as the TUI queue.
+    queued = json.loads(run('pr-review', PR, '--quick', '--batch', '--json'))
+    with Terminal(binary, repo, 'tui', env, size=(140, 30), controlling=True) as ui:
+        ui.expect('Reports')
+        ui.send('H\t\t')
+        ui.expect('Compatible parser')
+        ui.send('u')
+        ui.expect('old parser behavior')
+        ui.send('e')
+        ui.expect('Edited fixture review')
+        ui.send('q')
+        ui.finish()
+    run('post-review', queued['session'], '--yes')
+    assert json.loads((root / 'posted').read_text()) == {'body': 'Edited fixture review'}
+
 
 if __name__ == '__main__':
     if sys.argv[1] == 'forge':
