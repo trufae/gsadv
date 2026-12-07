@@ -55,6 +55,7 @@ struct EditSession {
 	worktree string
 	branch string
 	target string
+	source_key string
 	cwd string
 	agent string
 	isolation AgentIsolation
@@ -95,7 +96,7 @@ fn start_session(session EditSession, orig string, prompt string) !string {
 fn cleanup_session(dir string) {
 	// A resumed session may also contain files the user added.
 	for name in ['session.json', 'prompt.txt', 'prompt.continue.txt', 'reply.txt', 'claude.jsonl', 'notes.txt', 'original.md',
-		'proposed.md', 'review.diff', 'result.md', 'edit.md'] {
+		'proposed.md', 'review.diff', 'result.md', 'result.commit', 'edit.md'] {
 		os.rm(os.join_path(dir, name)) or {}
 	}
 	os.rmdir(dir) or { eprintln('Saved; remaining recovery files kept in ${dir}') }

@@ -6,7 +6,7 @@ import time
 
 fn agent_tui_rows(runs []AgentRun) [][]string {
 	return runs.map([it.id, it.state, it.kind, it.target, it.project, it.agent, it.isolation.describe(),
-		it.cwd, it.started.str(), it.finished.str(), agent_draft_id(it), it.recovery, it.isolation.kind])
+		it.cwd, it.started.str(), it.finished.str(), agent_draft_id(it), it.recovery, it.isolation.kind, it.source_key])
 }
 
 fn agent_tui_row(entry []string) string {
@@ -41,13 +41,34 @@ fn agent_source_runs(runs []AgentRun, api Repository, local_project string) map[
 	project := '${api.provider}:${api.host}/${api.repo}'.to_lower()
 	for run in runs {
 		if run.target == '' || (run.project != local_project && run.project.to_lower() != project) { continue }
-		target_id := agent_source_key(run.target)
+		target_id := agent_source_key(if run.source_key == '' { run.target } else { run.source_key })
 		if previous := linked[target_id] {
 			if previous.active() || (!run.active() && (run.kind != 'pr-merge' || previous.kind == 'pr-merge')) { continue }
 		}
 		linked[target_id] = run
 	}
 	return linked
+}
+
+fn (run AgentRun) has_checkout_diff() bool {
+	return run.id != '' && run.kind in ['issue-fix', 'follow-up', 'pr-merge', 'fix', 'quickfix'] && run.isolation.kind != 'pmai-box'
+}
+
+fn agent_checkout_diff(run AgentRun) !string {
+	if !run.has_checkout_diff() { return error('No local checkout changes for this run') }
+	git := ['git', '-C', run.cwd]
+	commit := (os.read_file(os.join_path(run.recovery, 'result.commit')) or { '' }).trim_space()
+	result := if is_full_commit_sha(commit) {
+		os.exec([...git, '--no-pager', 'show', '--no-color', commit, '--'])
+	} else {
+		base := if is_full_commit_sha(run.base_commit) { run.base_commit } else { 'HEAD' }
+		os.exec([...git, '--no-pager', 'diff', '--no-color', base, '--'])
+	}
+	if result.exit_code != 0 { return error(result.output.trim_space()) }
+	status := os.exec([...git, 'status', '--short'])
+	return if status.output.trim_space() != '' { status.output + '\n' + result.output } else if result.output == '' {
+		'No tracked edits in the checkout.'
+	} else { result.output }
 }
 
 fn agent_draft_id(run AgentRun) string {

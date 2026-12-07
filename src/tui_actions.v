@@ -17,7 +17,16 @@ fn (action TuiAction) hint() string {
 	return '${action.key} ${action.label}'
 }
 
-fn tui_actions(api Repository, view int, input string, id string, lifecycle []string, selected []string, run_id string) []TuiAction {
+fn tui_import_path(view int, entry []string) string {
+	if view == 1 { return entry[3] or { '' } }
+	if view == 4 && entry.len > 0 {
+		path := advisory_path(entry[0])
+		if os.is_file(path) { return path }
+	}
+	return ''
+}
+
+fn tui_actions(api Repository, view int, input string, id string, lifecycle []string, selected []string, run_id string, checkout_diff ...bool) []TuiAction {
 	mut actions := []TuiAction{}
 	if selected.len > 0 {
 		match view {
@@ -85,6 +94,8 @@ fn tui_actions(api Repository, view int, input string, id string, lifecycle []st
 			}
 		}
 		if run_id != '' { actions << action_rows('View', 'W open run in Agents') }
+		if checkout_diff[0] or { false } { actions << action_rows('View', 'z review checkout changes') }
+		if tui_import_path(view, selected) != '' { actions << action_rows('Advisory drafts', '+ import existing ADVISORY.md') }
 		if api.repo != '' && view !in [tui_unstaged, tui_agents] { actions << action_rows('Edit', 'm mark') }
 	}
 	if api.repo != '' && view !in [tui_agents, tui_unstaged, tui_follow_ups] {

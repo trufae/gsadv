@@ -16,12 +16,12 @@ mut:
 	box string
 }
 
-fn launch_settings(command string) LaunchSettings {
+fn launch_settings() LaunchSettings {
 	isolation := project_setting('ai_isolation')
 	return LaunchSettings{
 		background: project_setting('ai_execution') == 'background'
 		worktree: project_setting('ai_checkout') == 'worktree'
-		isolation: if isolation == 'sandbox' || (isolation == 'box' && command != 'pr-merge') { isolation } else { 'default' }
+		isolation: if isolation in ['sandbox', 'box'] { isolation } else { 'default' }
 		box: default_pmai_box()
 	}
 }
@@ -48,7 +48,7 @@ fn workflow_launch(args []string, initial []string) ?WorkflowLaunch {
 		'fix', 'quickfix', 'follow-up'] && !(command == 'new' && args.len > 1) {
 		return WorkflowLaunch{args: args, options: initial}
 	}
-	mut launch := launch_settings(command)
+	mut launch := launch_settings()
 	if '--quick' in initial && project_setting('ai_quick_launch') == 'direct' {
 		return WorkflowLaunch{args: args, options: [...initial, ...launch.options()]}
 	}
@@ -64,7 +64,8 @@ fn workflow_launch(args []string, initial []string) ?WorkflowLaunch {
 	}
 	mut screen := TuiScreen{}
 	mut agent := project_setting('ai')
-	branch := os.exec(['git', 'branch', '--show-current']).output.trim_space()
+	branch_lookup := os.exec(['git', 'branch', '--show-current'])
+	branch := if branch_lookup.exit_code == 0 { branch_lookup.output.trim_space() } else { '' }
 	title := match command {
 		'pr-merge' { 'Merge with AI into one local commit' }
 		'pr-review' { if '--quick' in initial { 'Quick review from description and diff' } else { 'Review the PR/MR for its contributor with AI' } }
@@ -82,16 +83,21 @@ fn workflow_launch(args []string, initial []string) ?WorkflowLaunch {
 		mode := if launch.background { 'Background' } else { 'Foreground' }
 		where := if launch.worktree { 'New worktree from HEAD' } else { 'Current checkout' }
 		isolation := if launch.isolation == 'box' { 'box ${launch.box}' } else { launch.isolation }
-		lines := ['f  Execution    ${mode}', 'c  Checkout     ${where}${if branch == '' { '' } else { ' (${branch})' }}',
+		mut lines := ['f  Execution    ${mode}', 'c  Checkout     ${where}${if branch == '' { '' } else { ' (${branch})' }}',
 			's  Isolation    ${isolation}', ',  Agent        ${agent}',
 			'e  Context      ${if ctx == '' { 'optional' } else { ctx }}',
 			'w worktree foreground   d current background   b worktree background']
+		box_merge := command == 'pr-merge' && launch.isolation == 'box'
+		if box_merge { lines.insert(0, 'Choose local isolation with s for a squash merge.') }
 		top = int_min(int_max(0, top), int_max(0, lines.len - layout.page))
 		screen.draw(list_frame(layout, [term.bold('AI run [${title}]'), args[1] or { '' }],
 			lines[top..int_min(lines.len, top + layout.page)], [key_hints(['Enter start', 'Esc cancel', 'j/k scroll'], width)]), w, h)
 		pressed := key(w, h)
 		match pressed {
-			'\n', '\r' { return WorkflowLaunch{args: [...args[..int_min(ctx_index, args.len)], ctx], options: [...initial, ...launch.options()]} }
+			'\n', '\r' {
+				if box_merge { continue }
+				return WorkflowLaunch{args: [...args[..int_min(ctx_index, args.len)], ctx], options: [...initial, ...launch.options()]}
+			}
 			'\x1b', '\x03', '\x04', 'q' { return none }
 			'j', '\x1b[B' { top++ }
 			'k', '\x1b[A' { top-- }
@@ -124,7 +130,7 @@ fn workflow_launch(args []string, initial []string) ?WorkflowLaunch {
 				screen.width = 0
 				mut live := map[string]string{}
 				if settings_tui(mut live, 'ai').len > 0 {
-					launch = launch_settings(command)
+					launch = launch_settings()
 					agent = project_setting('ai')
 				}
 			}

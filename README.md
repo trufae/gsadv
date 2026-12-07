@@ -135,6 +135,8 @@ in the log to switch to stdout. Press `x` to interrupt, `d` to delete a stopped
 run, or `r` to open saved output. `W` opens the linked run from any source tab.
 From Agents, use `O` to return to the source, `u` for its pending draft, and `D`
 for checkout changes when available. `P` filters to this project.
+From a source with a local implementation run, `z` opens its checkout diff.
+Use `+` on a report or commit that has an `ADVISORY.md` to import it directly.
 
 In extra-context prompts, forms, and viewer commands, use Left/Right to move and
 Home/End or `Ctrl+A`/`Ctrl+E` to jump to either end. Backspace and Delete remove a

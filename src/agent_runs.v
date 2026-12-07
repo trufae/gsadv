@@ -26,6 +26,7 @@ struct AgentRun {
 	id string
 	kind string
 	target string
+	source_key string
 	project string
 	agent string
 	cwd string
@@ -36,6 +37,7 @@ struct AgentRun {
 	detached bool
 	started i64
 	parent_pid int
+	base_commit string
 mut:
 	pid int
 	state string
@@ -156,10 +158,14 @@ fn create_agent_run(dir string, detached bool, invocation AgentInvocation) !(str
 		os.mkdir(saved, mode: 0o700)!
 		os.cp_all(dir, saved, false)!
 	}
+	base_revision := if session.kind in ['issue-fix', 'follow-up', 'pr-merge', 'fix', 'quickfix'] && session.isolation.kind != 'pmai-box' {
+		local_commit_sha_at(session.agent_cwd())
+	} else { '' }
 	run := AgentRun{
 		id: id
 		kind: session.kind
 		target: if session.target != '' { session.target } else { session.id }
+		source_key: session.source_key
 		project: if session.repo == '' { project_root() } else { '${session.provider}:${session.host}/${session.repo}' }
 		agent: session.configured_agent()
 		cwd: session.agent_cwd()
@@ -170,6 +176,7 @@ fn create_agent_run(dir string, detached bool, invocation AgentInvocation) !(str
 		detached: detached
 		started: time.now().unix()
 		parent_pid: os.getpid()
+		base_commit: base_revision
 		state: 'starting'
 	}
 	run.save(staging)!
@@ -181,6 +188,12 @@ fn create_agent_run(dir string, detached bool, invocation AgentInvocation) !(str
 	ready = true
 	if detached { cleanup_session(dir) }
 	return path, run
+}
+
+fn local_commit_sha_at(checkout string) string {
+	result := os.exec(['git', '-C', checkout, 'rev-parse', '--verify', 'HEAD'])
+	sha := result.output.trim_space()
+	return if result.exit_code == 0 && is_full_commit_sha(sha) { sha } else { '' }
 }
 
 fn spawn_agent_worker(path string) &os.Process {

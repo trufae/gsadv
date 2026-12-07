@@ -98,3 +98,10 @@ fn (api Repository) update_advisory(id string, a Adv) ! {
 	fields := advisory_changes(a, saved)
 	if fields.len > 0 { return error('Update accepted, but the reloaded advisory differs in: ${fields.join(', ')}') }
 }
+
+fn (api Repository) create_saved_advisory(a Adv, label string) !string {
+	if api.provider == 'gitlab' && label != '' {
+		return GitLab{repo: api.repo, host: api.host}.create_disclosure(a, label)
+	}
+	return api.create_advisory(a)
+}

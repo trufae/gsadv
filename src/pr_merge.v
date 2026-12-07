@@ -139,6 +139,7 @@ fn run_pr_merge(path string, run AgentRun, session EditSession) ! {
 	saved_message := pr_merge_git('log', '-1', '--format=%B', commit)!
 	result := '✅ Squashed ${target.url} into ${commit} on ${branch.all_after_first('refs/heads/')}\nCheckout: ${checkout}\n\n${saved_message}\n'
 	write_private_file(os.join_path(dir, 'result.md'), result)!
+	write_private_file(os.join_path(dir, 'result.commit'), commit) or { eprintln('Could not save result commit reference: ${err}') }
 	if run.detached { print(result) }
 }
 

@@ -159,6 +159,10 @@ def check(binary, root):
         assert '✅ Squashed' in run('agent-log', merge['id'], '--follow')
         ui.send('H\t\t')
         ui.expect('✅ Merge completed | W agent')
+        ui.send('z')
+        ui.expect('+compatible parser')
+        ui.send('q')
+        ui.expect('[PRs 1 (open)]')
         ui.send('q')
         ui.finish()
 

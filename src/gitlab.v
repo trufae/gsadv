@@ -320,7 +320,11 @@ fn (api GitLab) diff(path string) !string {
 }
 
 fn (api GitLab) create_advisory(a Adv) !string {
-	payload := GitLabCreate{title: a.summary, description: gitlab_description(a), labels: gitlab_advisory_label()}
+	return api.create_disclosure(a, gitlab_advisory_label())
+}
+
+fn (api GitLab) create_disclosure(a Adv, label string) !string {
+	payload := GitLabCreate{title: a.summary, description: gitlab_description(a), labels: label}
 	issue := json2.decode[GitLabIssue](api.send('POST', '${api.project()}/issues', json2.encode(payload))!)!
 	if issue.iid == 0 { return error('GitLab accepted creation but returned no issue IID; check the project before retrying') }
 	if !issue.confidential { return error('GL-${issue.iid} was created but GitLab did not confirm confidentiality; inspect ${issue.web_url}') }

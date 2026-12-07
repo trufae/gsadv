@@ -888,6 +888,7 @@ fn tui(label_override ?string) {
 	mut agent_rows := [][]string{}
 	mut local_project := ''
 	mut source_runs := map[string]AgentRun{}
+	mut pending_drafts_by_run := map[string]bool{}
 	mut agents_checked := time.now().add(-time.second)
 	mut agent_focus := ''
 	mut agent_reveal := ''
@@ -1140,6 +1141,10 @@ fn tui(label_override ?string) {
 						}
 					}
 					source_runs = new_runs.clone()
+					pending_drafts_by_run.clear()
+					for entry in fresh {
+						if entry[10] != '' { pending_drafts_by_run[entry[0]] = true }
+					}
 					for v in [0, 1, 2, 3, 4, tui_follow_ups] { lists[v].formatted.clear() }
 					agent_rows, changed[tui_agents], agents_changed = fresh.clone(), true, true
 				}
@@ -1246,7 +1251,7 @@ fn tui(label_override ?string) {
 		mut linked_run := source_runs[agent_source_key(source_id)]
 		if linked_run.id == '' && follow_up.len > 0 { linked_run = source_runs['${follow_up[1]}#item=${follow_up[4]}'] }
 		if linked_run.id == '' && id != '' { linked_run = source_runs[agent_source_key(id)] }
-		run_badge := agent_state_symbol(linked_run.state)
+		run_badge := if pending_drafts_by_run[linked_run.id] { status_icon('📝', '[draft]') } else { agent_state_symbol(linked_run.state) }
 		mut mark_target := if report.len > 0 { 'report:' + report[3] } else if follow_up.len > 0 { follow_up[0] } else { target }
 		mut mark_name := if report.len > 0 { report[3] } else if follow_up_name != '' { follow_up_name } else { target }
 		mut current := if view == 4 { marks[mark_key(report, 4)] or { Mark{} } } else { marks[invalid_key(mark_target)] or { Mark{} } }
@@ -1383,7 +1388,7 @@ fn tui(label_override ?string) {
 			} else { 'Agent runs across all projects' }
 		} else if linked_run.id != '' {
 			agent_name := term.strip_ansi(linked_run.agent).replace('\n', ' ').replace('\r', ' ')
-			merge_state := if linked_run.state == 'running' { 'in progress' } else { linked_run.state }
+			merge_state := if pending_drafts_by_run[linked_run.id] { 'ready for review' } else if linked_run.state == 'running' { 'in progress' } else { linked_run.state }
 			job_label := if linked_run.kind == 'pr-merge' { 'Merge' } else { linked_run.kind }
 			'${run_badge} ${job_label} ${merge_state} | W agent | ${agent_name}'
 		} else if id != '' {
@@ -1410,7 +1415,7 @@ fn tui(label_override ?string) {
 		// Keep the active view visible when a short terminal only has one header.
 		if !split && layout.head == 1 { headers[0] = headers[1] }
 		entry_actions := tui_actions(api, view, if view == tui_unstaged { draft_source } else { input }, id, actions,
-			if selected >= 0 { active_entries[selected] } else { []string{} }, linked_run.id)
+			if selected >= 0 { active_entries[selected] } else { []string{} }, linked_run.id, linked_run.has_checkout_diff())
 		item_hints := ['a actions', 'Enter preview', ...entry_actions.filter(it.group != 'Project').map(it.hint())]
 		mut frame := list_frame(layout, headers, body, [tui_status_style(filter_hint),
 			if mark_note != '' { mark_note } else { key_hints(item_hints, width) },
@@ -1518,7 +1523,7 @@ fn tui(label_override ?string) {
 					agent_focus = retry.id
 				}
 				'O' {
-					next_view, next_sel := tui_locate_source(entry[3], entries_by_view, visible) or {
+					next_view, next_sel := tui_locate_source(if entry[13] == '' { entry[3] } else { entry[13] }, entries_by_view, visible) or {
 						status = 'Source is outside the current lists or filters: ${entry[3]}'
 						continue
 					}
@@ -1537,10 +1542,10 @@ fn tui(label_override ?string) {
 					preview = TuiPreview{}
 				}
 				'D' {
-					if entry[12] == 'pmai-box' { status = 'Review the checkout in pmai'; continue }
-					diff := os.exec(['git', '-C', entry[7], 'diff', 'HEAD', '--'])
+					run := agent_status(agent_run_dir(id_run) or { status = err.msg(); continue }) or { status = err.msg(); continue }
+					diff := agent_checkout_diff(run) or { status = err.msg(); continue }
 					cooked()
-					view_text(if diff.output == '' { 'No tracked edits in the checkout.' } else { diff.output }, .diff) or { status = err.msg() }
+					view_text(diff, .diff) or { status = err.msg() }
 					raw()
 				}
 				'v' { agent_tui_log(id_run) or { status = err.msg() } }
@@ -1615,12 +1620,14 @@ fn tui(label_override ?string) {
 					if edited != draft.body {
 						edit_review_draft(path, draft, edited) or { status = err.msg(); continue }
 						status = 'Draft saved in Unstaged'
+						draft_focus = entry[3]
 					}
 				}
 				'p' {
 					if pending_action != '' { continue }
 					verb := if advisory { 'Apply advisory draft' } else { 'Post comment' }
-					if tui_dialog('${verb} for ${draft.url}? [y/N]\n\n${entry[1]}') != 'y' { continue }
+					submission, _ := review_draft_view(entry) or { status = err.msg(); continue }
+					if tui_dialog('${verb} for ${draft.url}? [y/N]\n\n${submission}') != 'y' { continue }
 					result := api.submit_review_draft(path, draft, true) or { status = err.msg(); continue }
 					status = if advisory { 'Advisory: ${result}' } else { 'Comment posted: ${result}' }
 					if advisory {
@@ -1652,6 +1659,14 @@ fn tui(label_override ?string) {
 			continue
 		}
 
+		if k == 'z' && linked_run.has_checkout_diff() {
+			diff := agent_checkout_diff(linked_run) or { status = err.msg(); continue }
+			screen.width = 0
+			cooked()
+			view_text(diff, .diff) or { status = err.msg() }
+			raw()
+			continue
+		}
 		if k == 'W' && view in [0, 1, 2, 3, 4, tui_follow_ups] {
 			if linked_run.id == '' { status = 'No agent run for this item' }
 			agent_focus = linked_run.id
@@ -1706,7 +1721,7 @@ fn tui(label_override ?string) {
 			changed = []bool{len: tui_tab_order.len, init: true}
 			continue
 		}
-		if pending_action != '' && (fix_command != '' || follow_up_fix || k in ['q', '\x03', 'c', 'd', 'p', 'x', 't', 'E', 'e', 'r', 'n', 'N', 'C', 'M', 'Q', 'D', 'R', 'S', 'B', 'b', 'v']) {
+		if pending_action != '' && (fix_command != '' || follow_up_fix || k in ['q', '\x03', 'c', 'd', 'p', 'x', 't', 'E', 'e', 'r', 'n', 'N', '+', 'C', 'M', 'Q', 'D', 'R', 'S', 'B', 'b', 'v']) {
 			continue
 		}
 		if view == tui_follow_ups && (follow_up_fix || k in ['v', 'o']) {
@@ -1977,7 +1992,7 @@ fn tui(label_override ?string) {
 					if api.provider == 'gitlab' && view == 2 { loader.request(api, .advisories, true) }
 				}
 			}
-			'v', 'V', 'Y', 'e', 'r', 'b', 'n', 'N', 's', 'C', 'M', 'Q', 'D', 'R', 'S', 'B', '?' {
+			'v', 'V', 'Y', 'e', 'r', 'b', 'n', 'N', '+', 's', 'C', 'M', 'Q', 'D', 'R', 'S', 'B', '?' {
 				if view == tui_follow_ups && k != '?' { continue }
 				if api.repo == '' && k != '?' && !(view == 1 && k in ['v', 'r']) {
 					status = 'Repository unavailable. Wait for loading or press Ctrl+R to retry.'
@@ -1998,24 +2013,23 @@ fn tui(label_override ?string) {
 						'a actions · q back or quit · Ctrl+R reload\n\nAgent: ${project_setting('ai')}')
 					continue
 				}
-				if k == 'n' {
-					draft := if view == 1 && input != '' {
-						commit_advisory(input)
-					} else if report.len > 0 && os.is_file(advisory_path(report[0])) {
-						advisory_path(report[0])
+				if k in ['n', '+'] {
+					draft := if selected >= 0 { tui_import_path(view, active_entries[selected]) } else { '' }
+					if k == '+' {
+						if draft == '' { status = 'No advisory file to import for the selected item'; continue }
+						k, show_input = 'import', draft
 					} else {
-						''
-					}
-					from := if input == '' { 'a commit, issue or PR/MR' } else { input }
-					choice := tui_dialog('New advisory\n\na generate a new AI advisory from ${from}\nm manual draft from the template\n' +
-						if draft == '' { '' } else { 'i import ${draft}\n' } + '\nChoose a key; Enter/Esc cancels.')
-					if choice == 'm' {
-						k = 'N'
-					} else if choice == 'i' && draft != '' {
-						k = 'import'
-						show_input = draft
-					} else if choice != 'a' {
-						continue
+						from := if input == '' { 'a commit, issue or PR/MR' } else { input }
+						choice := tui_dialog('New advisory\n\na generate a new AI advisory from ${from}\nm manual draft from the template\n' +
+							if draft == '' { '' } else { 'i import ${draft}\n' } + '\nChoose a key; Enter/Esc cancels.')
+						if choice == 'm' {
+							k = 'N'
+						} else if choice == 'i' && draft != '' {
+							k = 'import'
+							show_input = draft
+						} else if choice != 'a' {
+							continue
+						}
 					}
 				}
 				if k == 'C' && api.provider == 'gitlab' {

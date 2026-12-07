@@ -121,16 +121,9 @@ fn (api Repository) submit_review_draft(path string, draft ReviewDraft, check_ve
 	}
 	if check_version { read_draft_version(path, draft.updated)! }
 	if draft.body.trim_space() == '' { return error('Draft is empty') }
-	previous := os.getenv_opt('GSADV_ADVISORY_LABEL')
-	if draft.advisory_label != '' { os.setenv('GSADV_ADVISORY_LABEL', draft.advisory_label, true) }
-	defer {
-		if draft.advisory_label != '' {
-			if value := previous { os.setenv('GSADV_ADVISORY_LABEL', value, true) } else { os.unsetenv('GSADV_ADVISORY_LABEL') }
-		}
-	}
 	result := match draft.kind {
 		'review' { apply_review_proposal(api, draft.url, draft.original, draft.body)! }
-		'new' { api.create_advisory(parse(draft.body)!)! }
+		'new' { api.create_saved_advisory(parse(draft.body)!, draft.advisory_label)! }
 		else { api.comment(api.discussion_source(draft.url, .mixed)!, draft.body)! }
 	}
 	write_private_file(path + '.receipt', result) or { eprintln('Could not save submission receipt for ${result}: ${err}') }

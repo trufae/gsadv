@@ -77,6 +77,8 @@ Keys:
 | `a` | open the actions panel, including from split preview and empty tabs |
 | `m` | mark the selected item |
 | `V` / `Y` | view / AI-review the advisory linked to the selected source |
+| `+` | import the available local advisory draft for a report or commit |
+| `z` | inspect the local checkout changes associated with the source |
 | `i` | mark the selected advisory, commit or issue/PR invalid locally, or edit its reason |
 | `I` | remove the selected item's local invalid tag |
 | `c` | request a CVE when the selected advisory supports it |

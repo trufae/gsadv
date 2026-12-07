@@ -118,7 +118,8 @@ fn cmd_follow_up(path string, selector string, ctx string, cli Cli) ! {
 	}
 	root := git_checkout_root() or { return error('run follow-up in the checkout to fix') }
 	full := os.real_path(path)
-	items := parse_follow_ups(os.read_file(full)!)
+	text := os.read_file(full)!
+	items := parse_follow_ups(text)
 	index := if selector.starts_with('sha256:') {
 		items.index(items.filter(follow_up_digest(it) == selector)[0] or { '' })
 	} else {
@@ -128,6 +129,7 @@ fn cmd_follow_up(path string, selector string, ctx string, cli Cli) ! {
 	item := items[index]
 	prompt := render(prompt_follow_up, {'path': full, 'item': item, 'ctx': ctx})
 	number := index + 1
-	session := EditSession{id: root, kind: 'follow-up', target: '${full}#item=${number}'}
+	entry := follow_up_rows(full, reports_base(), text).filter(it[4].int() == number)[0] or { []string{} }
+	session := EditSession{id: root, kind: 'follow-up', target: '${full}#item=${number}', source_key: entry[0] or { '' }}
 	start_ai_workflow(start_session(session, item, prompt)!, cli)!
 }

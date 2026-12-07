@@ -146,6 +146,8 @@ fn settings_tui(mut live map[string]string, groups ...string) []string {
 				value, origin := setting_source(k.to_upper(), values) or { default, 'default' }
 				effective[k] = if current := live[k] {
 					'${current}  (${if current == value { origin } else { 'session' }})'
+				} else if stored := values[k] {
+					if stored != value { '${value}  (${origin}, project value: ${stored})' } else { '${value}  (${origin})' }
 				} else { '${value}  (${origin})' }
 			}
 		}
