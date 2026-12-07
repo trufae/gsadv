@@ -62,17 +62,7 @@ fn verify_issue_checkout(api Repository) ! {
 }
 
 fn verify_issue_checkout_at(api Repository, checkout string) ! {
-	git := ['git', '-C', checkout]
-	remotes := os.exec([...git, 'remote'])
-	if remotes.exit_code == 0 {
-		for name in remotes.output.split_into_lines() {
-			remote := os.exec([...git, 'remote', 'get-url', '--', name])
-			if remote.exit_code != 0 { continue }
-			location := repository_location(remote.output.trim_space(), api.provider, '') or { continue }
-			if location.host == api.host && location.repo.to_lower() == api.repo.to_lower() { return }
-		}
-	}
-	return error('Run issue-fix in a checkout with a remote for ${api.url()}')
+	api.checkout_remote(checkout) or { return error('Run issue-fix in a checkout with a remote for ${api.url()}') }
 }
 
 struct RelatedIssueComment {

@@ -295,6 +295,7 @@ fn execute_agent_worker(path string, run AgentRun) ! {
 	session := read_edit_session(run.recovery)!
 	enter_agent_checkout(session)!
 	if run.detached { return run_detached_workflow(path, run, session) }
+	if session.kind == 'pr-merge' { return run_pr_merge(path, run, session) }
 	invocation := json2.decode[AgentInvocation](os.read_file(os.join_path(path, 'invocation.json'))!)!
 	return run_agent(path, run, invocation)
 }

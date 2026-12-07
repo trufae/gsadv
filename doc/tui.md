@@ -62,7 +62,10 @@ Keys:
 | `N` | write a draft manually in `$EDITOR` from a template; no AI or source selection needed |
 | `e` | edit the linked advisory |
 | `r` | AI-review the selected advisory or source, including sources without a linked advisory |
-| `M` | compose a discussion comment on the selected issue/PR/MR, then confirm posting |
+| `M` | compose an issue comment in Issues or squash the selected PR/MR locally with AI |
+| `D` | compose a PR/MR comment, then confirm posting |
+| `Q` | draft a quick PR/MR review from the description and diff |
+| `W` | open the selected PR/MR's merge run in Agents |
 | `S` | implement the selected issue locally with the configured agent |
 | `R` | investigate issue requirements and draft a recommendation, or review a PR/MR for its contributor |
 | `u` | show Unstaged reviews for the selected issue or PR/MR |
@@ -97,6 +100,12 @@ Prefix a launch choice with `s` to use the configured agent's sandbox or `p` to
 choose an enabled pmai box. For example, `sd` starts a sandboxed background job,
 and `pb` starts a background job in a new worktree inside a pmai box.
 See [protected environments](ai-agent.md#protected-environments).
+
+For `M` in PRs/MRs, the launch choices apply to local checkouts and worktrees,
+with `s` for an optional local agent sandbox. The PR/MR row and status line show
+🤖 while a merge is running, ✅ on completion, 🛑 on interruption or ❌ on failure.
+The status names the agent, and `W` opens its exact run in Agents. When several
+runs exist for the same request, the newest active run takes precedence.
 
 Background launches take you to **Agents**, the last tab. Press `L` to open it from
 another tab. It lists runs across projects and refreshes as their status changes.
@@ -147,7 +156,7 @@ In the commit and issues/PRs views, advisory actions act on the advisory that re
 the selected item. If there is none, press `n` to prepare a draft, review it in `$EDITOR`,
 then `c` to request a CVE. Issue/PR links require their full URL in the advisory description.
 Creating a draft does not request a CVE, publish, or remove the label. Source reviews (`r`)
-and comments (`M`) work independently of linked advisories. Source reviews open as Markdown
+and comments (`M` in Issues, `D` in PRs/MRs) work independently of linked advisories. Source reviews open as Markdown
 in `$EDITOR`; posting to an issue/PR/MR requires confirming the preview. Commit reviews
 stay local. Use `--label ''` to include unlabelled items and `--grep ''` for all commits,
 or save those defaults with `git config --local gsadv.label ''` and `gsadv.grep ''`.

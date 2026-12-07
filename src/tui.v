@@ -268,7 +268,9 @@ n: new advisory: a AI draft, m manual draft, i import the ADVISORY.md of the fin
    referenced by the commit message (ANT-...) or of the selected report;
    the commits tab shows 📝 for a local draft, followed by the linked advisory ID when available
 N: write a draft manually from a template in \$EDITOR
-M: edit and post a discussion comment on the selected issue/PR/MR
+M: edit and post a discussion comment in Issues, or merge locally with AI in PRs/MRs
+In PRs/MRs, Q drafts a quick review from the description and diff, D writes a comment,
+and W opens the associated squash run in Agents when available.
 t: change the selected issue or pull/merge request title
 E: edit its description in \$EDITOR
 In Issues, S implements locally, R investigates requirements and B finds related issues.
@@ -385,15 +387,19 @@ enum WorkflowResult {
 }
 
 fn workflow_options(args []string) ?[]string {
-	if args[0] !in ['review', 'pr-review', 'issue-review', 'issue-fix', 'issue-related', 'similar',
+	if args[0] !in ['review', 'pr-review', 'pr-merge', 'issue-review', 'issue-fix', 'issue-related', 'similar',
 		'fix', 'quickfix', 'follow-up'] && !(args[0] == 'new' && args.len > 1) {
 		return []string{}
 	}
 	println('Choose a checkout and whether the agent runs in the foreground or background.')
 	println('Enter  Current checkout, foreground\nw      New worktree, foreground\nd      Current checkout, background\nb      New worktree, background')
-	println('Prefix with s for the agent sandbox or p for a pmai box. For example, sd starts a sandboxed background run.')
+	local_merge := args[0] == 'pr-merge'
+	println(if local_merge { 'Prefix with s for a local agent sandbox.' } else {
+		'Prefix with s for the agent sandbox or p for a pmai box. For example, sd starts a sandboxed background run.'
+	})
+	prefix_hint := if local_merge { 's' } else { 's/p' }
 	for {
-		answer := action_input('AI run [Enter/w/d/b or s/p prefix, Esc cancels]: ') or { return none }
+		answer := action_input('AI run [Enter/w/d/b or ${prefix_hint} prefix, Esc cancels]: ') or { return none }
 		mode := answer.trim_space().to_lower()
 		prefix := mode[..int_min(1, mode.len)]
 		checkout := if prefix in ['s', 'p'] { mode[1..] } else { mode }
@@ -406,6 +412,7 @@ fn workflow_options(args []string) ?[]string {
 		}
 		if prefix == 's' { options << '--sandbox' }
 		if prefix == 'p' {
+			if local_merge { continue }
 			default_box := default_pmai_box()
 			println('Pmai project path or ID. Enter uses ${default_box}.')
 			box := action_input('Pmai box: ') or { return none }
@@ -419,8 +426,13 @@ fn workflow_options(args []string) ?[]string {
 // Run a workflow and, with pause, keep its output on screen until it is acknowledged.
 // A failure is repeated in red and can be retried or resumed without the AI.
 fn workflow_pause(api Repository, pause bool, args ...string) !WorkflowResult {
+	return workflow_pause_options(api, pause, [], ...args)
+}
+
+fn workflow_pause_options(api Repository, pause bool, initial []string, args ...string) !WorkflowResult {
 	mut cmd := args.clone()
-	mut options := workflow_options(args) or { return .cancelled }
+	launch := workflow_options(args) or { return .cancelled }
+	mut options := [...initial, ...launch]
 	for {
 		tui_workflow(api, options, ...cmd) or {
 			if err.code() == 130 { return err }
@@ -428,7 +440,7 @@ fn workflow_pause(api Repository, pause bool, args ...string) !WorkflowResult {
 			agent := setting('AI') or { agents[0] }
 			// Continuing replays the saved Claude conversation; other agents start over.
 			saved := if resume == '' { '' } else { claude_session(os.join_path(resume, 'claude.jsonl')) }
-			keep := saved != '' && agent == agents[0]
+			keep := saved != '' && agent == agents[0] && args[0] != 'pr-merge'
 			match failure_prompt(cmd[0], err.msg(), resume != '', keep) {
 				'r' { continue }
 				'u' { cmd = ['resume', resume]; options = []; continue }
@@ -556,7 +568,16 @@ fn run_tui_action(k string, api Repository, id string, input string) !WorkflowRe
 			}
 		}
 		'M' {
+			if api.source(input)!.kind == 'issues' { return workflow_pause(api, true, 'comment', input) }
+			println('🤖 Merge with AI into one local commit. Choose a worktree to keep it on a separate branch.')
+			ctx := action_input('Custom merge instructions (optional, Esc cancels): ') or { return .cancelled }
+			return workflow_pause(api, true, 'pr-merge', input, ctx)
+		}
+		'D' {
 			return workflow_pause(api, true, 'comment', input)
+		}
+		'Q' {
+			return workflow_pause_options(api, true, ['--quick'], 'pr-review', input)
 		}
 		'S' {
 			ctx := action_input('Implement the issue locally. Extra context (optional, Esc cancels): ') or { return .cancelled }
@@ -948,7 +969,9 @@ fn tui(label_override ?string) {
 	mut drafts := [][]string{}
 	mut drafts_checked := time.now()
 	mut agent_rows := [][]string{}
+	mut merge_runs := map[string]AgentRun{}
 	mut agents_checked := time.now().add(-time.second)
+	mut agent_focus := ''
 	mut job_started := false
 	mut draft_source := ''
 	mut reports_dir := ''
@@ -992,17 +1015,21 @@ fn tui(label_override ?string) {
 		mut follow_ups_changed := false
 		mut agents_changed := false
 		mut agents_refreshed := false
-		previous_agent := if !job_started {
+		focus_agent := agent_focus != ''
+		previous_agent := if focus_agent {
+			agent_focus
+		} else if !job_started {
 			if index := lists[tui_agents].visible[sel[tui_agents]] {
 				if entry := agent_rows[index] { entry[0] } else { '' }
 			} else { '' }
 		} else { '' }
-		if job_started {
+		if job_started || focus_agent {
 			view = tui_agents
 			split = false
 			preview = TuiPreview{}
 			sel[view], top[view], state_filters[view], queries[view] = 0, 0, 0, ''
 			agents_checked = time.now().add(-time.second)
+			agent_focus = ''
 			job_started = false
 		}
 		previous_report := if index := lists[4].visible[sel[4]] {
@@ -1158,15 +1185,27 @@ fn tui(label_override ?string) {
 			if fresh != drafts { drafts, changed[tui_unstaged] = fresh.clone(), true }
 			loaded[tui_unstaged] = true
 		}
-		if view == tui_agents && time.since(agents_checked) >= time.second {
+		if view in [3, tui_agents] && time.since(agents_checked) >= time.second {
 			agents_checked = time.now()
 			agents_refreshed = true
-			fresh := agent_tui_rows() or {
+			if runs := agent_runs() {
+				fresh := agent_tui_rows(runs)
+				if fresh != agent_rows {
+					new_merges := pr_merge_runs(runs)
+					for target_url, old in merge_runs {
+						if old.active() && old.project == '${api.provider}:${api.host}/${api.repo}'
+							&& !new_merges[target_url].active() {
+							loader.request(api, .git_status, true)
+							loader.request(api, .commits, true)
+							break
+						}
+					}
+					merge_runs = new_merges.clone()
+					lists[3].formatted.clear()
+					agent_rows, changed[tui_agents], agents_changed = fresh.clone(), true, true
+				}
+			} else {
 				status = 'Agent runs: ${err}'
-				agent_rows
-			}
-			if fresh != agent_rows {
-				agent_rows, changed[tui_agents], agents_changed = fresh.clone(), true, true
 			}
 		}
 		// Fix runs, here or in other terminals, change a report's state.
@@ -1207,7 +1246,7 @@ fn tui(label_override ?string) {
 				}
 			}
 		}
-		if agents_changed && previous_agent != '' {
+		if (agents_changed || focus_agent) && previous_agent != '' {
 			for i, index in visible[tui_agents] {
 				if agent_rows[index][0] == previous_agent {
 					sel[tui_agents] = i
@@ -1250,6 +1289,8 @@ fn tui(label_override ?string) {
 		input := if view in [1, 2, 3] && selected >= 0 && active_entries[selected].len >= 3 {
 			active_entries[selected][0]
 		} else { '' }
+		merge_run := if view == 3 { merge_runs[input.to_lower()] } else { AgentRun{} }
+		merge_badge := pr_merge_symbol(merge_run.state)
 		ai := if selected >= 0 { lists[view].links[selected] } else { -1 }
 		id := if ai >= 0 && ai < advs.len && advs[ai].len >= 5 { advs[ai][0] } else { '' }
 		target := if input != '' { input } else { id }
@@ -1333,7 +1374,8 @@ fn tui(label_override ?string) {
 			if entry.index < 0 {
 				body << commit_tag_row(entry.tag, w)
 			} else {
-				body << lists[view].line(entry.index, active_entries, advs, view, w, entry.index == selected)
+				badge := if view == 3 { pr_merge_symbol(merge_runs[active_entries[entry.index][0].to_lower()].state) } else { '' }
+				body << lists[view].line(entry.index, active_entries, advs, view, w, entry.index == selected, badge)
 			}
 		}
 		if n == 0 {
@@ -1387,6 +1429,10 @@ fn tui(label_override ?string) {
 				entry := active_entries[selected]
 				[entry[0], entry[6], entry[4]].filter(it != '').join(' | ')
 			} else { 'Agent runs across all projects' }
+		} else if merge_run.id != '' {
+			agent_name := term.strip_ansi(merge_run.agent).replace('\n', ' ').replace('\r', ' ')
+			merge_state := if merge_run.state == 'running' { 'in progress' } else { merge_run.state }
+			'${merge_badge} Merge ${merge_state} | W agent | ${agent_name}'
 		} else if id != '' {
 			cve := match advs[ai][2] {
 				'requested*' { 'CVE request recorded locally. Ctrl+R reload, s status' }
@@ -1410,7 +1456,7 @@ fn tui(label_override ?string) {
 		}
 		// Keep the active view visible when a short terminal only has one header.
 		if !split && layout.head == 1 { headers[0] = headers[1] }
-		item_hints := if view == 4 {
+		mut item_hints := if view == 4 {
 			['a actions', 'm mark', 'Enter preview', 'v view', 'e edit', 'o result', 'd advisory', 'b similar', 's similar.md', 't attic']
 		} else if view == tui_follow_ups {
 			['a actions', 'm mark', 'Enter preview', 'v view', 'o result']
@@ -1421,10 +1467,11 @@ fn tui(label_override ?string) {
 		} else if view == 2 {
 			['u unstaged', 'a actions', 'Enter preview', 'M comment', 'S implement', 'R investigate', 'B related issues', 'm mark', 'n new']
 		} else if view == 3 {
-			['u unstaged', 'a actions', 'm mark', 'Enter conversation', 'v diff', 'e edit', 'r review', 'n new', 'N manual draft', 'A agent']
+			['M merge with AI', 'Q quick review', 'a actions', 'v diff', 'u unstaged', 'Enter conversation', 'm mark', 'e edit', 'r review', 'n new', 'N manual draft', 'A agent']
 		} else {
 			['a actions', 'm mark', 'Enter preview', 'v view', 'e edit', 'r review', 'n new', 'N manual draft', 'A agent']
 		}
+		if merge_run.id != '' { item_hints.insert(2, 'W merge agent') }
 		mut frame := list_frame(layout, headers, body, [filter_hint,
 			if mark_note != '' { mark_note } else { key_hints(item_hints, width) },
 			key_hints(['? help', 'q quit', 'hjkl move', '/ text', ', settings', 'f/F state', 'g/G first/last', 'Ctrl+R reload'], width)])
@@ -1438,7 +1485,10 @@ fn tui(label_override ?string) {
 					changed[2], changed[3] = true, true
 					continue
 				}
-				if h - frame.len > 2 { frame << term.inverse(' Preview ${preview.title} ') }
+				if h - frame.len > 2 {
+					badge := if merge_badge == '' { '' } else { merge_badge + ' ' }
+					frame << term.inverse(' Preview ${badge}${preview.title} ')
+				}
 			}
 			frame << preview.doc.frame(w, h - frame.len, true)
 		}
@@ -1453,9 +1503,9 @@ fn tui(label_override ?string) {
 		}
 		if k == '' { continue }
 		view_chosen = true
-		diff_key := k == 'v' && view == 3 && selected >= 0
+		pr_key := k in ['v', 'a', 'M', 'Q', 'W', 'D'] && view == 3 && selected >= 0
 		agent_key := view == tui_agents && selected >= 0 && k in ['v', 'd', 'x', 'r']
-		if split && (preview.doc.entering || (!diff_key && !agent_key && k !in ['\t', '\x1b[Z'])) {
+		if split && (preview.doc.entering || (!pr_key && !agent_key && k !in ['\t', '\x1b[Z'])) {
 			if !preview.doc.entering && k in ['j', 'k', '\x1b[A', '\x1b[B'] {
 				step := if k in ['j', '\x1b[B'] { 1 } else { -1 }
 				next := if selected < 0 { sel[view] } else { sel[view] + step }
@@ -1582,9 +1632,10 @@ fn tui(label_override ?string) {
 				what := ['', 'commit', 'issue', if api.provider == 'gitlab' { 'MR' } else { 'PR' }][view]
 				source_menu := if input == '' { '' } else {
 					'Selected ${what}:\n' +
-						if view >= 2 { 'M post a discussion comment\nt change title\nE edit description in \$EDITOR\n' } else { '' } +
-						if view == 2 { 'S implement the issue locally with AI\nR investigate requirements and draft a comment\nB find related issues and draft cross-references\n' } else { '' } +
-						if view == 3 { 'R review it and draft a comment for the contributor\n' } else { '' } +
+						if view == 2 { 'M post a discussion comment\nS implement the issue locally with AI\nR investigate requirements and draft a comment\nB find related issues and draft cross-references\n' } else { '' } +
+						if view == 3 { 'M merge with AI into one local commit\nQ quick review from description and diff\nR review it and draft a comment for the contributor\nD post a discussion comment\n' } else { '' } +
+						if view == 3 && merge_run.id != '' { 'W open the merge run in Agents\n' } else { '' } +
+						if view in [2, 3] { 't change title\nE edit description in \$EDITOR\n' } else { '' } +
 						'r AI review\nn draft an advisory from it with AI\nb find similar bugs using it as a template\n\n'
 				}
 				advisory_menu := if id == '' { '' } else {
@@ -1596,10 +1647,15 @@ fn tui(label_override ?string) {
 					source_menu + advisory_menu + 'N write a draft manually\nm mark (important, wip, pin, ignore, invalid${fixed_mark})\n\nChoose a key; Enter/Esc cancels.')
 				if k == 'v' && id != '' {
 					show_input = ''
-				} else if k !in ['s', 'e', 'r', 'b', 'C', 'M', 'R', 'S', 'B', 'N', 'n', 'm', 't', 'E'] && !actions.any(it.starts_with(k + ' ')) {
+				} else if k !in ['s', 'e', 'r', 'b', 'C', 'M', 'Q', 'D', 'W', 'R', 'S', 'B', 'N', 'n', 'm', 't', 'E'] && !actions.any(it.starts_with(k + ' ')) {
 					continue
 				}
 			}
+		}
+		if k == 'W' && view == 3 {
+			if merge_run.id == '' { status = 'No merge agent for this PR/MR' }
+			agent_focus = merge_run.id
+			continue
 		}
 		if api.repo != '' && k in ['m', 'i', 'I'] && report_offloaded(report) {
 			screen.width = 0
@@ -1650,7 +1706,7 @@ fn tui(label_override ?string) {
 			changed = []bool{len: tui_tab_order.len, init: true}
 			continue
 		}
-		if pending_action != '' && (fix_command != '' || follow_up_fix || k in ['q', '\x03', 'c', 'd', 'p', 'x', 't', 'E', 'e', 'r', 'n', 'N', 'C', 'M', 'R', 'S', 'B', 'b', 'v']) {
+		if pending_action != '' && (fix_command != '' || follow_up_fix || k in ['q', '\x03', 'c', 'd', 'p', 'x', 't', 'E', 'e', 'r', 'n', 'N', 'C', 'M', 'Q', 'D', 'R', 'S', 'B', 'b', 'v']) {
 			continue
 		}
 		if view == tui_follow_ups && (follow_up_fix || k in ['v', 'o']) {
@@ -1929,13 +1985,14 @@ fn tui(label_override ?string) {
 					if api.provider == 'gitlab' && view == 2 { loader.request(api, .advisories, true) }
 				}
 			}
-			'v', 'e', 'r', 'b', 'n', 'N', 's', 'C', 'M', 'R', 'S', 'B', '?' {
+			'v', 'e', 'r', 'b', 'n', 'N', 's', 'C', 'M', 'Q', 'D', 'R', 'S', 'B', '?' {
 				if view == tui_follow_ups && k != '?' { continue }
 				if api.repo == '' && k != '?' && !(view == 1 && k in ['v', 'r']) {
 					status = 'Repository unavailable. Wait for loading or press Ctrl+R to retry.'
 					continue
 				}
 				if k in ['M', 'R'] && (view !in [2, 3] || input == '') { status = 'select an issue or PR/MR'; continue }
+				if k in ['Q', 'D'] && (view != 3 || input == '') { status = 'select a PR/MR'; continue }
 				if k in ['S', 'B'] && (view != 2 || input == '') { status = 'select an issue'; continue }
 				if id == '' && (k in ['e', 's', 'C'] || (k in ['v', 'b', 'r'] && input == '')) {
 					status = 'no advisory selected; press N for a manual draft or n for AI'
@@ -1994,6 +2051,7 @@ fn tui(label_override ?string) {
 				}
 				if api.repo != '' { loader.request(api, .advisories, true) }
 				loader.request(api, .git_status, true)
+				if k == 'M' && view == 3 && outcome == .finished { loader.request(api, .commits, true) }
 			}
 			'c', 'd', 'p', 'x' {
 				if id == '' {

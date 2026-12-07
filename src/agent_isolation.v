@@ -35,8 +35,10 @@ fn default_pmai_box() string {
 fn prepare_agent_isolation(dir string, cli Cli) !AgentIsolation {
 	ai := setting('AI') or { agents[0] }
 	runner := if cli.has('box') { '' } else { os.getenv('GSADV_SANDBOX_RUNNER').trim_space() }
+	session := read_edit_session(dir)!
 	mut selected := ai
 	isolation := if cli.has('box') || (ai == agents[2] && runner == '') {
+		if session.kind == 'pr-merge' { return error('pr-merge stages and commits in a local checkout; select a local agent sandbox') }
 		selector := cli.options['box'] or { default_pmai_box() }
 		if selector.trim_space() == '' { return error('--box requires a pmai project path or box ID') }
 		box := pmai_box(selector)!
@@ -60,7 +62,6 @@ fn prepare_agent_isolation(dir string, cli Cli) !AgentIsolation {
 	} else {
 		return error('--sandbox needs a supported preset or an executable GSADV_SANDBOX_RUNNER')
 	}
-	session := read_edit_session(dir)!
 	if isolation.kind == 'pmai-box' && session.kind in ['fix', 'quickfix', 'follow-up'] {
 		prompt_path := os.join_path(dir, 'prompt.txt')
 		prompt := os.read_file(prompt_path)!

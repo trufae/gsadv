@@ -16,6 +16,7 @@ const prompt_source_review = $embed_file('prompts/source_review.txt').to_string(
 const prompt_similar = $embed_file('prompts/similar.txt').to_string().trim_right('\n')
 const prompt_fix = $embed_file('prompts/fix.txt').to_string().trim_right('\n')
 const prompt_pr_review = $embed_file('prompts/pr_review.txt').to_string().trim_right('\n')
+const prompt_pr_quick_review = $embed_file('prompts/pr_quick_review.txt').to_string().trim_right('\n')
 const prompt_issue_fix = $embed_file('prompts/issue_fix.txt').to_string().trim_right('\n')
 const prompt_issue_review = $embed_file('prompts/issue_review.txt').to_string().trim_right('\n')
 const prompt_issue_related = $embed_file('prompts/issue_related.txt').to_string().trim_right('\n')
@@ -140,6 +141,7 @@ fn cmd_continue(id string) ! {
 		return error('no saved Claude conversation in ${dir}; finish by hand with: gsadv resume ${os.quoted_path(dir)}')
 	}
 	saved := read_edit_session(dir)!
+	if saved.kind == 'pr-merge' { return error('Inspect the saved squash with gsadv resume ${os.quoted_path(dir)}') }
 	enter_agent_checkout(saved)!
 	if saved.configured_agent() != agents[0] {
 		return error('continuing needs the claude -p agent; configured agent is ${saved.configured_agent()}')
@@ -158,7 +160,7 @@ fn continue_edit(dir string, run_ai bool, resume string) ! {
 	local_review := session.kind == 'local-review'
 	follow_up := session.kind == 'follow-up'
 	if session.kind !in ['new', 'review', 'edit', 'similar', 'source-review', 'pr-review', 'comment', 'fix', 'quickfix',
-		'issue-fix', 'issue-review', 'issue-related', 'local-review', 'follow-up'] || (!local_review && !follow_up && session.repo == '')
+		'issue-fix', 'issue-review', 'issue-related', 'local-review', 'follow-up', 'pr-merge'] || (!local_review && !follow_up && session.repo == '')
 		|| (local_review && !is_full_commit_sha(session.id))
 		|| (session.kind != 'new' && session.id == '') {
 		return error('invalid recovery session: ${dir}')
@@ -169,6 +171,10 @@ fn continue_edit(dir string, run_ai bool, resume string) ! {
 	previous := os.signal_opt(.int, interrupt_edit)!
 	defer {
 		os.signal_opt(.int, previous) or {}
+	}
+	if session.kind == 'pr-merge' {
+		if run_ai { ask_ai(dir, false, true, '', '', '')! }
+		return show_pr_merge(dir, session)
 	}
 	if session.kind in ['source-review', 'pr-review', 'issue-review', 'comment', 'local-review'] {
 		resume_comment(dir, session, run_ai, resume)!
@@ -1174,8 +1180,15 @@ fn cmd_source_review(api Repository, input string, ctx string, cli Cli) ! {
 }
 
 // Draft a comment that helps the contributor of a pull/merge request get it merged.
-fn start_pr_review(api Repository, input string, ctx string, batch bool) !string {
+fn start_pr_review(api Repository, input string, ctx string, batch bool, quick bool) !string {
 	s := api.discussion_source(input, .pulls)!
+	if quick {
+		description := api.source_field(s, .description)!
+		diff := api.pr_diff(s.ref)!
+		evidence := 'Description:\n${description}\n\nDiff:\n${diff}'
+		prompt := render(prompt_pr_quick_review, {'url': s.url, 'ctx': ctx, 'evidence': evidence})
+		return start_edit(api, s.url, 'pr-review', evidence, review_prompt(prompt, batch))
+	}
 	evidence := api.source_text(s, true)!
 	prompt := render(prompt_pr_review, {
 		'what':     if api.provider == 'gitlab' { 'merge request' } else { 'pull request' }

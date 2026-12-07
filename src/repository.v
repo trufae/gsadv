@@ -31,6 +31,7 @@ interface Repository {
 	source_field(s Source, field SourceField) !string
 	update_source_field(s Source, field SourceField, value string) !
 	pr_diff(ref string) !string
+	pr_head_ref(number string) string
 	comment(s Source, body string) !string
 	create_advisory(a Adv) !string
 	write_advisory(id string, a Adv) !
@@ -42,6 +43,19 @@ interface Repository {
 
 fn (api Repository) url() string {
 	return 'https://${api.host}/${api.repo}'
+}
+
+fn (api Repository) checkout_remote(checkout string) ?string {
+	git := ['git', '-C', checkout]
+	remotes := os.exec([...git, 'remote'])
+	if remotes.exit_code != 0 { return none }
+	for name in remotes.output.split_into_lines() {
+		remote := os.exec([...git, 'remote', 'get-url', '--', name])
+		if remote.exit_code != 0 { continue }
+		location := repository_location(remote.output.trim_space(), api.provider, '') or { continue }
+		if location.host == api.host && location.repo.to_lower() == api.repo.to_lower() { return name }
+	}
+	return none
 }
 
 fn (api Repository) state_path(kind string, id string) string {

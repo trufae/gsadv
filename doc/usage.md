@@ -148,6 +148,28 @@ save a local Markdown draft without opening an editor. The drafts appear in
 `review-drafts` and the TUI's Unstaged tab. Inspect the returned `file`, then use
 `post-review <session> --yes --json` to post it and record a receipt. Use
 `comment <URL> --file <path|-> --yes` for a comment you prepared separately.
+Add `--quick` to `pr-review` to base the draft on the description and diff only.
+
+### Merge a PR or MR locally
+
+```sh
+gsadv pr-merge 42 'Keep the current parser API when resolving conflicts' --worktree
+gsadv pr-merge 42 --worktree --detach --json
+```
+
+Run from a checkout with a remote for the selected repository. The current checkout
+needs a branch and clean tracked files and index. `--worktree` creates a new branch
+from the current `HEAD`. gsadv fetches the PR/MR head using the Git remote's credentials
+and stages a squash. The agent
+can resolve conflicts and adjust the staged changes according to your instructions.
+gsadv uses the agent's message to create one local commit and prints its hash.
+
+Use `--sandbox` for a supported local agent sandbox. With `--detach`, use
+`gsadv agent-log <id> --follow` to monitor progress. An interrupted or failed run
+can leave staged changes or conflicts in its checkout. Use `gsadv resume <directory>`
+to read the saved result or reply, and inspect Git status in the checkout to finish
+the changes by hand. Both the checkout and recovery directory are listed by
+`gsadv agent-show <id>`.
 
 ## Typical flow
 

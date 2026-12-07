@@ -12,6 +12,10 @@ struct GitLab {
 	host string = 'gitlab.com'
 }
 
+fn (api GitLab) pr_head_ref(number string) string {
+	return 'refs/merge-requests/${number}/head'
+}
+
 fn (api GitLab) credits(_ string) ![]Credit {
 	return error('GitLab has no structured advisory credits; use edit to maintain attribution in the report')
 }

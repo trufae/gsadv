@@ -11,6 +11,10 @@ struct GitHub {
 	host string = 'github.com'
 }
 
+fn (api GitHub) pr_head_ref(number string) string {
+	return 'refs/pull/${number}/head'
+}
+
 const jq_text = '"# \\(.ghsa_id) \\(.state) \\(.cve_id // "no-cve") \\(.html_url)
 summary: \\(.summary)
 severity: \\(.severity // "")

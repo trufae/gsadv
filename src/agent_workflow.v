@@ -19,6 +19,7 @@ fn run_detached_workflow(path string, run AgentRun, session EditSession) ! {
 	mut guard := filelock.new_file(os.join_path(dir, 'session.json'))
 	if !guard.try_acquire() { return error('recovery session is unavailable or in use: ${dir}') }
 	defer { guard.release() }
+	if session.kind == 'pr-merge' { return run_pr_merge(path, run, session) }
 	fix := session.kind in ['fix', 'quickfix']
 	implementation := session.kind in ['issue-fix', 'follow-up']
 	if implementation { verify_implementation_checkout(session)! }

@@ -4,12 +4,36 @@ import os
 import term
 import time
 
-fn agent_tui_rows() ![][]string {
-	return agent_runs()!.map([it.id, it.state, it.kind, it.target, it.project, it.agent, it.isolation.describe()])
+fn agent_tui_rows(runs []AgentRun) [][]string {
+	return runs.map([it.id, it.state, it.kind, it.target, it.project, it.agent, it.isolation.describe()])
 }
 
 fn agent_tui_row(entry []string) string {
-	return '${entry[1]:-12} ${entry[2]} ${entry[3]}'.replace('\x1b', r'\x1b').replace('\n', ' ').replace('\r', ' ')
+	badge := if entry[2] == 'pr-merge' { pr_merge_symbol(entry[1]) + ' ' } else { '' }
+	return '${entry[1]:-12} ${badge}${entry[2]} ${entry[3]}'.replace('\x1b', r'\x1b').replace('\n', ' ').replace('\r', ' ')
+}
+
+fn pr_merge_symbol(state string) string {
+	return match state {
+		'starting', 'running' { '🤖' }
+		'completed' { '✅' }
+		'interrupting', 'interrupted' { '🛑' }
+		'failed', 'lost' { '❌' }
+		else { '' }
+	}
+}
+
+fn pr_merge_runs(runs []AgentRun) map[string]AgentRun {
+	mut merges := map[string]AgentRun{}
+	for run in runs {
+		if run.kind != 'pr-merge' { continue }
+		target_url := run.target.to_lower()
+		if previous := merges[target_url] {
+			if previous.active() || !run.active() { continue }
+		}
+		merges[target_url] = run
+	}
+	return merges
 }
 
 fn agent_log_tail(path string, name string) !string {

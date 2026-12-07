@@ -98,6 +98,18 @@ In the PRs/MRs tab, `R` asks the AI to review the selected pull/merge request fo
 contributor: merge blockers, logic bugs and similar bugs nearby, questions about the
 approach and follow-ups, written as a short comment. You edit it in `$EDITOR` and
 confirm before gsadv posts it (`gsadv pr-review <PR URL|number> [context]`).
+Press `Q` for a quick review based on the description and diff
+(`gsadv pr-review <PR URL|number> --quick`). Press `D` to write a comment by hand.
+
+Press `M` in PRs/MRs to squash the selected request into one local commit. Add
+optional instructions for conflict resolution, adjustments, or the commit message.
+Choose the current checkout or a new worktree from `HEAD`, and run in the foreground
+or background. The agent reviews the staged squash and writes a commit message in
+the repository's style. The commit stays local. A background merge shows 🤖 on the
+PR/MR row and in the status line. Press `W` to see its run in **Agents**. Use
+`gsadv pr-merge <PR URL|number> [context] --worktree --detach` for the same workflow
+from the CLI. [Merge and recovery details](doc/usage.md#merge-a-pr-or-mr-locally).
+
 Unposted issue and PR/MR reviews appear under **Unstaged**, linked to the source
 URL. Press `u` on a source to filter to its reviews. Enter previews the selected
 draft and `v` opens its full text. Successful posting clears that draft from the

@@ -86,7 +86,7 @@ fn unread_badge(n int) string {
 	}
 }
 
-fn issue_row(item []string, a []string, w int, unread int) string {
+fn issue_row(item []string, a []string, w int, unread int, task_badge ...string) string {
 	if item.len < 5 {
 		return clip_line(item.join(' '), line_width(w))
 	}
@@ -94,7 +94,8 @@ fn issue_row(item []string, a []string, w int, unread int) string {
 	comments := if item.len > 5 { item[5] } else { '-' }
 	badge := unread_badge(unread)
 	styled := term.can_show_color_on_stdout() && badge != ''
-	title := if styled { term.bold(item[4]) } else { item[4] }
+	task := task_badge[0] or { '' }
+	title := (if task == '' { '' } else { task + ' ' }) + if styled { term.bold(item[4]) } else { item[4] }
 	news := if badge == '' { '' } else if styled { ' ' + term.red(badge) } else { ' ' + badge }
 	pad := ' '.repeat(int_max(0, 8 - comments.len - if badge == '' { 0 } else { 1 + badge.runes().len }))
 	line := if w < 40 { '#${item[1]}${news} ${title}' } else if w < 80 {

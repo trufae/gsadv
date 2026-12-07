@@ -1003,7 +1003,7 @@ if path.name == 'view.md':
         until('[MRs ')
         os.write(master, b'a')
         menu = until('Choose a key')
-        assert 'M post a discussion comment' in menu
+        assert 'M merge with AI' in menu and 'Q quick review' in menu and 'D post a discussion comment' in menu
         os.write(master, b'\x1b')
         until('[MRs ')
         os.write(master, b'/')
