@@ -36,6 +36,7 @@ fn test_clip_terminal_cells_and_styles() {
 	assert clip_line('ab界cd', 3) == 'ab'
 	assert clip_line('🟠 fix', 2) == '🟠'
 	assert clip_line('🟠 fix', 1) == ''
+	assert clip_line('✅x', 2) == '✅'
 	assert clip_line('e\u0301x', 1) == 'e\u0301'
 	assert clip_line('👩🏽‍💻x', 2) == '👩🏽‍💻'
 	assert clip_line('🇯🇵x', 2) == '🇯🇵'
@@ -103,7 +104,11 @@ fn test_tracker_badges_share_the_messages_cell() {
 	wide := term.strip_ansi(issue_row(entry, [], 100, 2, false, badges))
 	assert wide.contains('3 ❷ ✅ [run] 2026-12-05')
 	assert wide.ends_with('Fix parser')
-	assert tui_text_width(wide.all_before('2026-12-05')) == tui_text_width(tracker_columns(100).all_before('UPDATED'))
+	// Substitute ASCII cells so the assertions do not depend on the formatter's width calculation.
+	visible := wide.replace_each(['❷', 'x', '✅', 'xx'])
+	columns := tracker_columns(100)
+	assert visible.all_before('2026-12-05').len == columns.all_before('UPDATED').len
+	assert visible.all_before('@parser-dev').len == columns.all_before('AUTHOR').len
 	assert term.strip_ansi(issue_row(entry, [], 60, 2, false, badges)) == '#7 open 3 ❷ ✅ [run] Fix parser'
 	assert term.strip_ansi(issue_row(entry, [], 35, 2, false, badges)) == '#7 3 ❷ ✅ [run] Fix parser'
 }

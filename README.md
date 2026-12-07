@@ -203,8 +203,8 @@ also have a merged filter. Each tab remembers its state and text filters.
 The Issues and PRs/MRs tabs show the item number and title, with state and comment
 count when space allows. The `MSGS` column shows the count, unread updates,
 agent status and GitHub PR review status. Wider terminals show the last update
-date and author's username. In narrow terminals these details appear in the
-status line for the selected row.
+date and author's username in fixed columns. In narrow terminals these details
+appear in the status line for the selected row.
 Results load in the background. The last complete result for each repository,
 label and state appears immediately on later runs while gsadv refreshes it.
 The cache lives under `$XDG_CACHE_HOME/gsadv/` or `~/.cache/gsadv/` by default.

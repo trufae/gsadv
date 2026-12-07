@@ -16,7 +16,8 @@ fn cell_width(grapheme string) int {
 		if rune_width > 0 {
 			width = int_max(width, int_max(rune_width, east_asian.display_width(r.str(), 1)))
 		}
-		if r == 0xfe0f || (r >= 0x1f1e6 && r <= 0x1f1ff) { width = 2 }
+		// V's width helpers can report one cell for the approval emoji.
+		if r == `✅` || r == 0xfe0f || (r >= 0x1f1e6 && r <= 0x1f1ff) { width = 2 }
 	}
 	return width
 }
