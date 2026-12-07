@@ -4,7 +4,8 @@ import json2
 import os
 
 enum PrDocumentKind {
-	conversation
+	description
+	comments
 	diff
 }
 
@@ -27,9 +28,17 @@ fn read_pr_document(path string) ?PrDocument {
 }
 
 fn (api Repository) fetch_pr_document(row []string, kind PrDocumentKind) !string {
-	if kind == .conversation { return api.source_text(api.source(row[0])!, false) }
-	patch := api.pr_diff(row[1])!
-	return if patch.trim_space() == '' { 'No changes in this diff.' } else { patch }
+	match kind {
+		.description { return api.source_description(api.source(row[0])!) }
+		.comments {
+			comments := api.source_comments(api.source(row[0])!)!
+			return if comments.trim_space() == '' { 'No discussion comments yet.' } else { comments.trim_left('\n') }
+		}
+		.diff {
+			patch := api.pr_diff(row[1])!
+			return if patch.trim_space() == '' { 'No changes in this diff.' } else { patch }
+		}
+	}
 }
 
 fn (api Repository) pr_document(row []string, kind PrDocumentKind) !string {

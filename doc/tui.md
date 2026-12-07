@@ -59,15 +59,15 @@ Keys:
 | mouse wheel down / up | move one row, like `j` / `k` |
 | `J` / `K` | move ten rows |
 | `g` / `G` | jump to the first / last row in the current list |
-| `tab` / `shift-tab` | cycle views forward / backward, wrapping at either end and selecting a linked entry in the destination view when one exists |
+| `tab` / `shift-tab` | cycle views forward / backward, or cycle Description, Comments and Diff inside a PR/MR preview |
 | Enter | preview the selected advisory, commit, issue, PR/MR or report below the list |
 | `v` | open the selected item in the full-screen viewer |
 | `n` | draft from the selected commit or issue/PR; in the advisory view, prompt for a commit or URL and optional context |
 | `N` | write a draft manually in `$EDITOR` from a template; no AI or source selection needed |
 | `e` | edit the linked advisory |
 | `r` | AI-review the selected advisory or source, including sources without a linked advisory |
-| `M` | compose an issue comment in Issues or squash the selected PR/MR locally with AI |
-| `D` | compose a PR/MR comment, then confirm posting |
+| `M` | squash the selected PR/MR locally with AI, or compose a comment in Issues |
+| `D` | compose an issue or PR/MR comment in `$EDITOR` from the list or split preview, then confirm posting |
 | `Q` | draft a quick PR/MR review from the description and diff |
 | `T` in GitHub Issues / PRs | classify the item with AI, then review and confirm label additions |
 | `W` | open the selected PR/MR's merge run in Agents |
@@ -141,8 +141,9 @@ See [agent runs](ai-agent.md#agent-runs).
 
 ## List and preview navigation
 
-In the split preview, Tab and Shift-Tab switch tabs and preview the selected
-item there. Down/Up or `j`/`k` select the next or previous item in the filtered
+In a PR/MR split preview, Tab and Shift-Tab cycle Description, Comments and Diff.
+In other split previews they switch the top tabs and preview the selected item there.
+Down/Up or `j`/`k` select the next or previous item in the filtered
 list. Enter and `n` scroll the preview down one line and `p` scrolls up. Use
 `h`/`l` to scroll by page.
 Press `q` or Escape to return to the full list.
@@ -156,7 +157,7 @@ Remote previews wait briefly for the selection to settle. Full-screen views reus
 recent preview data when available, and `Ctrl+R` clears it. Completed actions
 refresh the affected lists and checkout status.
 
-The Issues action menu offers `M`, `S`, `R` and `B` even for issues without a
+The Issues action menu offers `D`, `S`, `R` and `B` even for issues without a
 linked advisory. `S` runs in a checkout with a remote for the issue's repository.
 The agent follows `AGENTS.md`, makes changes in the working tree and shows a summary.
 `R` uses the issue discussion, code and `AGENTS.md` to recommend an approach.
@@ -173,7 +174,7 @@ In the commit and issues/PRs views, advisory actions act on the advisory that re
 the selected item. If there is none, press `n` to prepare a draft, review it in `$EDITOR`,
 then `c` to request a CVE. Issue/PR links require their full URL in the advisory description.
 Creating a draft does not request a CVE, publish, or remove the label. Source reviews (`r`)
-and comments (`M` in Issues, `D` in PRs/MRs) work independently of linked advisories. Source reviews open as Markdown
+and comments (`D` in Issues and PRs/MRs) work independently of linked advisories. Source reviews open as Markdown
 in `$EDITOR`; posting to an issue/PR/MR requires confirming the preview. Commit reviews
 stay local. Use `--label ''` to include unlabelled items and `--grep ''` for all commits,
 or save those defaults with `git config --local gsadv.label ''` and `gsadv.grep ''`.

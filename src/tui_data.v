@@ -195,9 +195,13 @@ struct TuiPreviewResult {
 	err string
 }
 
-fn preview_cache_key(view int, entry []string) string {
+fn preview_cache_key(view int, entry []string, pr_kind ...PrDocumentKind) string {
 	if view !in [0, 1, 2, 3] || entry.len == 0 { return '' }
-	updated := if view == 3 { pr_row_version(entry) } else if view == 2 { entry[6] or { '' } } else { '' }
+	if view == 3 {
+		kind := pr_kind[0] or { PrDocumentKind.description }
+		return '${view}:${entry[0]}:${pr_row_version(entry)}:${kind}'
+	}
+	updated := if view == 2 { entry[6] or { '' } } else { '' }
 	return '${view}:${entry[0]}:${updated}'
 }
 
@@ -212,6 +216,7 @@ struct TuiPreview {
 	title string
 	result chan TuiPreviewResult
 	seen_row []string
+	pr_kind PrDocumentKind
 mut:
 	doc DocumentView
 	cache_key string
@@ -225,7 +230,7 @@ fn tui_entry_id(view int, entry []string) string {
 	return entry[index] or { '' }
 }
 
-fn start_preview(view int, entry []string, cache map[string]TuiPreviewResult) ?TuiPreview {
+fn start_preview(view int, entry []string, cache map[string]TuiPreviewResult, pr_kind ...PrDocumentKind) ?TuiPreview {
 	min_fields := match view {
 		0 { 5 }
 		4 { 9 }
@@ -243,9 +248,10 @@ fn start_preview(view int, entry []string, cache map[string]TuiPreviewResult) ?T
 		else { ref }
 	}
 	result := chan TuiPreviewResult{cap: 1}
+	kind := pr_kind[0] or { PrDocumentKind.description }
 	mut preview := TuiPreview{ref: ref, title: title, result: result,
 		seen_row: if view == 3 { entry.clone() } else { []string{} },
-		cache_key: preview_cache_key(view, entry), requested: true}
+		pr_kind: kind, cache_key: preview_cache_key(view, entry, kind), requested: true}
 	if view == tui_follow_ups {
 		preview.doc.set_text(follow_up_text(entry), .markdown, true)
 		return preview
@@ -264,12 +270,13 @@ fn start_preview(view int, entry []string, cache map[string]TuiPreviewResult) ?T
 		result <- cached
 	} else {
 		if view == 3 {
-			if cached := read_pr_document(pr_document_path(ref, .conversation)) {
+			if cached := read_pr_document(pr_document_path(ref, kind)) {
+				vf := pr_document_format(kind)
 				if cached.version == pr_row_version(entry) {
-					result <- TuiPreviewResult{text: cached.text, vf: .markdown}
+					result <- TuiPreviewResult{text: cached.text, vf: vf}
 					return preview
 				}
-				preview.doc.set_text(cached.text, .markdown, true)
+				preview.doc.set_text(cached.text, vf, true)
 				preview.refreshing = true
 			}
 		}
@@ -287,10 +294,14 @@ fn (mut preview TuiPreview) request(api Repository, view int) {
 	if !preview.due() { return }
 	preview.requested = true
 	if view == 3 {
-		spawn load_pr_document(api, preview.seen_row, .conversation, preview.result)
+		spawn load_pr_document(api, preview.seen_row, preview.pr_kind, preview.result)
 	} else {
 		spawn load_preview(api, view, preview.ref, preview.result)
 	}
+}
+
+fn pr_document_format(kind PrDocumentKind) ViewFormat {
+	return if kind == .diff { .diff } else { .markdown }
 }
 
 fn load_pr_document(api Repository, row []string, kind PrDocumentKind, results chan TuiPreviewResult) {
@@ -298,7 +309,7 @@ fn load_pr_document(api Repository, row []string, kind PrDocumentKind, results c
 		results <- TuiPreviewResult{err: err.msg()}
 		return
 	}
-	results <- TuiPreviewResult{text: text, vf: if kind == .diff { .diff } else { .markdown }}
+	results <- TuiPreviewResult{text: text, vf: pr_document_format(kind)}
 }
 
 fn tui_pr_diff(api Repository, row []string) !TuiPreviewResult {
@@ -362,7 +373,7 @@ fn (mut preview TuiPreview) poll(mut cache map[string]TuiPreviewResult) bool {
 	if preview.result.try_pop(mut result) != .success { return false }
 	if result.err != '' {
 		if preview.refreshing {
-			preview.doc.status = 'Preview refresh failed · showing cached conversation'
+			preview.doc.status = 'Preview refresh failed · showing cached ${preview.pr_kind}'
 			preview.requested = false
 			preview.request_after = time.now().add(time.minute)
 		} else {

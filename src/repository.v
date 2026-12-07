@@ -28,6 +28,8 @@ interface Repository {
 	list_issues(query IssueQuery) ![][]string
 	issue_page(query IssueQuery, page int) !([][]string, bool)
 	source_text(s Source, with_patch bool) !string
+	source_description(s Source) !string
+	source_comments(s Source) !string
 	source_field(s Source, field SourceField) !string
 	update_source_field(s Source, field SourceField, value string) !
 	pr_diff(ref string) !string

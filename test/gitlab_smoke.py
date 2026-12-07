@@ -943,7 +943,7 @@ if path.name == 'view.md':
         assert '2026-11-30' in issues and '@reporter' in issues
         os.write(master, b'a')
         menu = until('Choose a key')
-        assert 'M post a discussion comment' in menu and 'S implement the issue locally' in menu
+        assert 'D post a discussion comment' in menu and 'S implement the issue locally' in menu
         assert 'R investigate requirements' in menu and 'B find related issues' in menu
         os.write(master, b'R')
         until('AI run [Investigate this issue and draft a comment]')
@@ -995,8 +995,14 @@ if path.name == 'view.md':
         until('[MRs 1 (all)]')
         os.write(master, b'\r')
         preview = until('Merge request report')
-        assert '+fixed' not in preview, preview
-        os.write(master, b'l')
+        assert '[Description]' in preview and '+fixed' not in preview and 'Follow-up evidence' not in preview, preview
+        os.write(master, b'\t')
+        comments = until('Follow-up evidence')
+        assert '[Comments]' in comments, comments
+        os.write(master, b'\t')
+        diff = until('+fixed')
+        assert '[Diff]' in diff, diff
+        os.write(master, b'\x1b[Z')
         until('Follow-up evidence')
         seen, = [item for path in seen_dir.glob('*.json') for item in json.loads(path.read_text())]
         assert seen['url'].endswith('/-/merge_requests/42') and seen['comments'] == 2, seen

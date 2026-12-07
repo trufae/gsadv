@@ -60,15 +60,21 @@ fn (api GitHub) source_text(s Source, with_patch bool) !string {
 		patch := api.request_diff('repos/${api.repo}/commits/${s.ref}', 'patch')!
 		return patch#[..200000]
 	}
-	mut text := api.request(api.source_path(s), '--jq', jq_source)!
-	comments := api.request('--paginate', 'repos/${api.repo}/issues/${s.ref}/comments?per_page=100',
-		'--jq', '.[] | "### @\\(.user.login)\n\\(.html_url)\n\n\\(.body // "")\n"')!
-	text += '\n## Discussion\n${comments}'
+	mut text := api.source_description(s)! + '\n## Discussion\n' + api.source_comments(s)!
 	if s.kind == 'pull' && with_patch {
 		patch := api.request_diff('repos/${api.repo}/pulls/${s.ref}', 'patch')!
 		text += '\nPR patch:\n${patch#[..200000]}'
 	}
 	return text
+}
+
+fn (api GitHub) source_description(s Source) !string {
+	return api.request(api.source_path(s), '--jq', jq_source)
+}
+
+fn (api GitHub) source_comments(s Source) !string {
+	return api.request('--paginate', 'repos/${api.repo}/issues/${s.ref}/comments?per_page=100',
+		'--jq', '.[] | "### @\\(.user.login)\n\\(.html_url)\n\n\\(.body // "")\n"')
 }
 
 fn (api GitHub) source_path(s Source) string {

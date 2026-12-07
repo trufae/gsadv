@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Verify TUI PR caching and review badges with a stub GitHub API."""
+"""Verify TUI PR tabs, comments, caching, and review badges with a stub GitHub API."""
 
 import json
 import os
@@ -13,6 +13,18 @@ from credits import Terminal
 
 PR = 'https://github.com/owner/repo/pull/42'
 OTHER = 'https://github.com/owner/repo/pull/43'
+ISSUE = 'https://github.com/owner/repo/issues/44'
+REPO = 'https://github.com/owner/repo'
+COMMENT = 'Thanks for the update.'
+
+
+def comment_path(number):
+    return f'repos/owner/repo/issues/{number}/comments'
+
+
+def posted(root, number):
+    calls = root / 'reads'
+    return calls.exists() and comment_path(number) in calls.read_text().splitlines()
 
 
 def forge():
@@ -44,19 +56,37 @@ def forge():
         return
     endpoint = next(arg for arg in args if arg.startswith('repos/'))
     if '/issues?' in endpoint:
-        print(f'{PR}\t42\tPR\topen\tImprove parser\t{generation}\t{updated}\talice')
+        comments = generation + posted(root, 42)
+        print(f'{PR}\t42\tPR\topen\tImprove parser\t{comments}\t{updated}\talice')
         print(f'{OTHER}\t43\tPR\topen\tDraft parser\t0\t2026-01-01T00:00:00Z\tbob')
+        print(f'{ISSUE}\t44\tissue\topen\tParser follow-up\t0\t{updated}\talice')
     elif endpoint == 'repos/owner/repo/pulls/42':
         if 'Accept: application/vnd.github.diff' in args:
             record(root, 'diff')
             print(f'diff --git a/parser b/parser\n@@ -1 +1 @@\n-old\n+patch-generation-{generation}')
         else:
-            record(root, 'conversation')
+            record(root, 'description')
             if (root / 'offline').exists():
                 sys.exit('fixture offline')
-            print(f'# Conversation generation {generation}')
-    elif '/issues/42/comments?' in endpoint:
-        print('Fixture discussion')
+            print(f'# Description generation {generation}')
+    elif '--method' in args and args[args.index('--method') + 1] == 'POST':
+        assert endpoint in (comment_path(42), comment_path(44))
+        payload = json.loads(Path(args[args.index('--input') + 1]).read_text())
+        assert payload == {'body': COMMENT}, payload
+        record(root, endpoint)
+        print((PR if '/42/' in endpoint else ISSUE) + '#issuecomment-99')
+    elif endpoint == 'repos/owner/repo/issues/44':
+        print('# Parser follow-up description')
+    elif '/comments?' in endpoint:
+        if '/42/' in endpoint:
+            record(root, 'comments')
+            print(f'Fixture discussion generation {generation}')
+            if posted(root, 42):
+                print(COMMENT)
+        else:
+            assert '/44/' in endpoint, endpoint
+            if posted(root, 44):
+                print(COMMENT)
     else:
         assert endpoint.endswith('/security-advisories'), args
 
@@ -68,7 +98,7 @@ def record(root, name):
 
 def counts(root):
     calls = (root / 'reads').read_text().splitlines()
-    return tuple(calls.count(name) for name in ['conversation', 'diff', 'reviews'])
+    return tuple(calls.count(name) for name in ['description', 'comments', 'diff', 'reviews'])
 
 
 def open_pr(ui):
@@ -85,51 +115,98 @@ def checks(binary, root):
     generation = root / 'generation'
     generation.write_text('1')
     env = {'GSADV_ICONS': 'text', 'PAGER': '', 'XDG_STATE_HOME': str(root / 'state')}
-    with Terminal(binary, root, 'tui', env, size=(140, 30)) as ui:
+    with Terminal(binary, root, 'tui', env, size=(140, 30), repo=REPO) as ui:
         open_pr(ui)
-        ui.expect('[reply] Improve parser')
-        ui.expect('[draft] Draft parser')
+        ui.expect('[reply]')
+        ui.expect('[draft]')
         ui.send('\n')
-        ui.expect('Conversation generation 1')
+        description = ui.expect('Description generation 1')
+        assert '[Description]  Comments  Diff' in description and 'Fixture discussion' not in description
+        ui.send('\t')
+        comments = ui.expect('Fixture discussion generation 1')
+        assert 'Description  [Comments]  Diff' in comments and 'Description generation' not in comments
+        ui.send('\t')
+        assert 'Description  Comments  [Diff]' in ui.expect('patch-generation-1')
+        ui.send('\t')
+        ui.expect('Description generation 1')
+        ui.send('\x1b[Z')
+        ui.expect('patch-generation-1')
         ui.send('v')
         ui.expect('patch-generation-1')
         ui.send('q')
-        ui.expect('Conversation generation 1')
+        ui.expect('patch-generation-1')
         ui.send('qq')
         ui.finish()
-    assert counts(root) == (1, 1, 1), counts(root)
+    assert counts(root) == (1, 1, 1, 1), counts(root)
 
-    with Terminal(binary, root, 'tui', env, size=(140, 30)) as ui:
+    with Terminal(binary, root, 'tui', env, size=(140, 30), repo=REPO) as ui:
         open_pr(ui)
-        ui.expect('[reply] Improve parser')
+        ui.expect('[reply]')
         ui.send('\n')
-        ui.expect('Conversation generation 1')
+        ui.expect('Description generation 1')
+        ui.send('\t')
+        ui.expect('Fixture discussion generation 1')
         ui.send('v')
         ui.expect('patch-generation-1')
         ui.send('q')
-        ui.expect('Conversation generation 1')
-        assert counts(root) == (1, 1, 1), counts(root)
+        ui.expect('Fixture discussion generation 1')
+        assert counts(root) == (1, 1, 1, 1), counts(root)
 
         generation.write_text('2')
         ui.send('\x12')
-        ui.expect('Conversation generation 2')
-        ui.expect('[recheck] Improve parser')
+        ui.expect('Fixture discussion generation 2')
+        ui.expect('[recheck]')
         ui.send('v')
         ui.expect('patch-generation-2')
         ui.send('q')
-        ui.expect('Conversation generation 2')
-        assert counts(root) == (2, 2, 2), counts(root)
+        ui.expect('Fixture discussion generation 2')
+        ui.send('\x1b[Z')
+        ui.expect('Description generation 2')
+        assert counts(root) == (2, 2, 2, 2), counts(root)
 
         (root / 'offline').touch()
         generation.write_text('3')
         ui.send('\x12')
         ui.expect('Preview refresh failed')
-        saved = root / 'cached-conversation.md'
+        saved = root / 'cached-description.md'
         ui.send(f':w {saved}\n')
         ui.expect('Saved ')
-        assert 'Conversation generation 2' in saved.read_text()
+        assert 'Description generation 2' in saved.read_text()
         ui.send('qq')
         ui.finish()
+
+    (root / 'offline').unlink()
+    editor = f"printf '%s\\n' {shlex.quote(COMMENT)} >"
+    with Terminal(binary, root, 'tui', env | {'EDITOR': editor}, size=(140, 30), repo=REPO) as ui:
+        open_pr(ui)
+        ui.send('\n\t')
+        ui.expect('Fixture discussion generation 3')
+        ui.send('D')
+        ui.expect(f'Post this comment to {PR}?')
+        ui.send('y\n')
+        ui.expect(f'Comment posted: {PR}#issuecomment-99')
+        ui.expect('Press Enter to return')
+        ui.send('\n')
+        ui.expect('Description  [Comments]  Diff')
+        ui.expect(COMMENT)
+        ui.send('q')
+        ui.expect('[PRs 2 (open)]')
+        ui.send('\x1b[Z')
+        ui.expect('[issues 1 (open)]')
+        ui.send('\n')
+        ui.expect('Parser follow-up description')
+        ui.send('D')
+        ui.expect(f'Post this comment to {ISSUE}?')
+        ui.send('y\n')
+        ui.expect(f'Comment posted: {ISSUE}#issuecomment-99')
+        ui.expect('Press Enter to return')
+        ui.send('\n')
+        ui.expect(COMMENT)
+        ui.send('qq')
+        ui.finish()
+    calls = (root / 'reads').read_text().splitlines()
+    for number in [42, 44]:
+        assert calls.count(comment_path(number)) == 1, calls
 
 
 if __name__ == '__main__':

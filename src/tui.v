@@ -456,8 +456,7 @@ fn run_tui_action(k string, api Repository, id string, input string, cached TuiP
 			return workflow_pause(api, true, command, input)
 		}
 		'M' {
-			command := if api.source(input)!.kind == 'issues' { 'comment' } else { 'pr-merge' }
-			return workflow_pause(api, true, command, input)
+			return workflow_pause(api, true, 'pr-merge', input)
 		}
 		'D' {
 			return workflow_pause(api, true, 'comment', input)
@@ -1184,7 +1183,7 @@ fn tui(label_override ?string) {
 		active_entries := entries_by_view[view]
 		mut selected := if n > 0 { visible[view][sel[view]] } else { -1 }
 		if split && preview.ref == '' && selected >= 0 {
-			if loaded_preview := start_preview(view, active_entries[selected], content_cache) {
+			if loaded_preview := start_preview(view, active_entries[selected], content_cache, preview.pr_kind) {
 				preview = loaded_preview
 			}
 		}
@@ -1198,8 +1197,8 @@ fn tui(label_override ?string) {
 				}
 			}
 		}
-		if split && view == 3 && selected >= 0 && preview.cache_key != preview_cache_key(view, active_entries[selected]) {
-			if mut updated := start_preview(view, active_entries[selected], content_cache) {
+		if split && view == 3 && selected >= 0 && preview.cache_key != preview_cache_key(view, active_entries[selected], preview.pr_kind) {
+			if mut updated := start_preview(view, active_entries[selected], content_cache, preview.pr_kind) {
 				if preview.doc.can_save {
 					updated.doc = preview.doc
 					updated.refreshing = true
@@ -1388,7 +1387,7 @@ fn tui(label_override ?string) {
 		} else if !loaded[view] && loading != '' {
 			loading
 		} else if view == 3 && selected >= 0 {
-			'Enter previews conversation · v opens diff'
+			'Enter previews PR/MR · v opens diff · D comments'
 		} else {
 			'No advisory selected; N writes a draft manually; n drafts from a commit, issue or PR'
 		}
@@ -1426,16 +1425,18 @@ fn tui(label_override ?string) {
 				if preview.doc.text != message { preview.doc.set_text(message, .plain, false) }
 			} else {
 				preview.request(api, view)
-				if preview.poll(mut content_cache) && view == 3 {
+				if preview.poll(mut content_cache) && view == 3 && preview.pr_kind != .diff {
 					api.mark_seen(preview.seen_row) or { status = 'seen state: ${err}' }
 					changed[2], changed[3] = true, true
 					continue
 				}
-				if h - frame.len > 2 {
+				preview_header_min := if view == 3 { 3 } else { 2 }
+				if h - frame.len > preview_header_min {
 					badge := if run_badge == '' { '' } else { ' ' + run_badge }
 					refreshing := if preview.refreshing && preview.requested { ' · refreshing…' } else { '' }
 					frame << term.inverse(' Preview ${preview.title}${badge}${refreshing} ')
 				}
+				if view == 3 && h - frame.len > 1 { frame << pr_preview_tab_line(preview.pr_kind, width) }
 			}
 			frame << preview.doc.frame(w, h - frame.len, true)
 		}
@@ -1450,6 +1451,15 @@ fn tui(label_override ?string) {
 		}
 		if k == '' { continue }
 		view_chosen = true
+		if split && view == 3 && !preview.doc.entering && k in ['\t', '\x1b[Z'] {
+			if selected >= 0 {
+				step := if k == '\t' { 1 } else { pr_preview_tabs.len - 1 }
+				next := (pr_preview_tabs.index(preview.pr_kind) + step) % pr_preview_tabs.len
+				preview = start_preview(view, active_entries[selected], content_cache, pr_preview_tabs[next]) or { continue }
+			}
+			continue
+		}
+		if view == 2 && k == 'M' && !preview.doc.entering { k = 'D' }
 		list_action := k in ['a', ',', '?', '\x12', '\t', '\x1b[Z'] ||
 			((k !in ['n', 'p'] || (view == tui_unstaged && k == 'p')) && entry_actions.any(it.key == k && it.key !in ['f', 'F']))
 		if split && (preview.doc.entering || !list_action) {
@@ -1457,7 +1467,7 @@ fn tui(label_override ?string) {
 				step := if k in ['j', '\x1b[B'] { 1 } else { -1 }
 				next := if selected < 0 { sel[view] } else { sel[view] + step }
 				if next >= 0 && next < n {
-					preview = start_preview(view, active_entries[visible[view][next]], content_cache) or { continue }
+					preview = start_preview(view, active_entries[visible[view][next]], content_cache, preview.pr_kind) or { continue }
 					sel[view] = next
 				}
 			} else {
@@ -1935,7 +1945,7 @@ fn tui(label_override ?string) {
 			}
 			'\x12' {
 				content_cache.clear()
-				if split && (view != 3 || !preview.doc.can_save) { preview = TuiPreview{} }
+				if split && (view != 3 || !preview.doc.can_save) { preview = TuiPreview{pr_kind: preview.pr_kind} }
 				agents_checked = time.now().add(-time.second)
 				loader.request(api, .reports, false)
 				loader.request(api, .follow_ups, true)
@@ -2000,8 +2010,8 @@ fn tui(label_override ?string) {
 					status = 'Repository unavailable. Wait for loading or press Ctrl+R to retry.'
 					continue
 				}
-				if k in ['M', 'R'] && (view !in [2, 3] || input == '') { status = 'select an issue or PR/MR'; continue }
-				if k in ['Q', 'D'] && (view != 3 || input == '') { status = 'select a PR/MR'; continue }
+				if k in ['D', 'R'] && (view !in [2, 3] || input == '') { status = 'select an issue or PR/MR'; continue }
+				if k in ['M', 'Q'] && (view != 3 || input == '') { status = 'select a PR/MR'; continue }
 				if k in ['S', 'B'] && (view != 2 || input == '') { status = 'select an issue'; continue }
 				if k == 'T' && (view !in [2, 3] || input == '' || api.provider != 'github') {
 					status = 'Select a GitHub issue or PR to classify'
@@ -2020,6 +2030,7 @@ fn tui(label_override ?string) {
 					} else { '' }
 					tui_dialog('Keys for ${tabs[view]}\n\n${action_help}\n\n' +
 						'Tab/Shift-Tab change tabs · j/k move · Enter preview · / filter · f/F state\n' +
+						if view == 3 { 'Inside a PR/MR preview, Tab/Shift-Tab cycle Description, Comments and Diff.\n' } else { '' } +
 						'a actions · q back or quit · Ctrl+R reload\n\nAgent: ${project_setting('ai')}${review_help}')
 					continue
 				}
@@ -2083,7 +2094,14 @@ fn tui(label_override ?string) {
 						content_cache.delete('0:${id}:')
 						loader.request(api, .advisories, true)
 					}
-					'source' { sources.request(api, label, state_filters, true) }
+					'source' {
+						sources.request(api, label, state_filters, true)
+						if k == 'D' && view == 2 && selected >= 0 {
+							entry := active_entries[selected]
+							content_cache.delete(preview_cache_key(view, entry))
+							if split { preview = start_preview(view, entry, content_cache) or { TuiPreview{} } }
+						}
+					}
 					'git' {
 						loader.request(api, .git_status, true)
 						if k == 'M' { loader.request(api, .commits, true) }

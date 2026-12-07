@@ -219,6 +219,8 @@ def check(binary, root):
         ui.send('Compatible parser\n')
         ui.expect('/Compatible parser')
         ui.send('\n')
+        ui.expect(DESCRIPTION)
+        ui.send('\t')
         ui.expect('Fixture discussion')
         ui.send('Q')
         ui.expect('Agent run ')

@@ -7,6 +7,19 @@ const tui_follow_ups = 5
 const tui_unstaged = 6
 const tui_agents = 7
 const tui_tab_order = [1, 2, 3, 0, 4, tui_follow_ups, tui_unstaged, tui_agents]
+const pr_preview_tabs = [PrDocumentKind.description, .comments, .diff]
+
+fn pr_preview_tab_line(active PrDocumentKind, width int) string {
+	mut labels := []string{cap: pr_preview_tabs.len}
+	active_label := '[${active.str().capitalize()}]'
+	for kind in pr_preview_tabs {
+		labels << if kind == active { term.inverse(active_label) } else { kind.str().capitalize() }
+	}
+	line := labels.join('  ')
+	if tui_text_width(line) > width { return term.inverse(clip_line(active_label, width)) }
+	hints := key_hints(['D comment', 'Tab/Shift-Tab switch'], width - tui_text_width(line) - 2)
+	return if hints == '' { line } else { line + '  ' + hints }
+}
 
 struct TuiTab {
 	title   string

@@ -279,17 +279,35 @@ fn (api GitLab) source_text(s Source, with_patch bool) !string {
 		commit := json2.decode[GitLabCommit](api.request(path)!)!
 		return '# ${commit.id}\nAuthor: ${commit.author_name}\nURL: ${commit.web_url}\n\n${commit.message}\n\n' + diff_evidence(api.diff('${path}/diff?per_page=100')!)
 	}
-	path := api.source_path(s)
-	item := json2.decode[GitLabIssue](api.request(path)!)!
+	item := json2.decode[GitLabIssue](api.request(api.source_path(s))!)!
+	mut text := gitlab_source_description(item, s.kind) + '\n\n## Discussion\n' +
+		api.source_notes(s, item.web_url)!
+	if s.kind == 'merge_requests' && with_patch { text += '\nMR patch:\n' + diff_evidence(api.pr_diff(s.ref)!) }
+	return text
+}
+
+fn gitlab_source_description(item GitLabIssue, kind string) string {
 	mut text := '# ${item.title}\n\nURL: ${item.web_url}\nAuthor: @${item.author.username}\nState: ${item.state}\nConfidential: ${item.confidential}\n'
-	if s.kind == 'merge_requests' {
+	if kind == 'merge_requests' {
 		text += 'Merged: ${item.state == 'merged'}\nMerged at: ${item.merged_at}\nMerge commit: ${item.merge_commit_sha}\nBase: ${item.target_branch}\nHead: ${item.source_branch}\n'
 	}
-	text += '\n${item.description}\n\n## Discussion\n'
-	for note in api.list[GitLabNote]('${path}/notes?per_page=100&sort=asc')! {
-		text += '\n### @${note.author.username}\n${item.web_url}#note_${note.id}\n\n${note.body}\n'
+	return text + '\n${item.description}'
+}
+
+fn (api GitLab) source_description(s Source) !string {
+	item := json2.decode[GitLabIssue](api.request(api.source_path(s))!)!
+	return gitlab_source_description(item, s.kind)
+}
+
+fn (api GitLab) source_comments(s Source) !string {
+	return api.source_notes(s, s.url)
+}
+
+fn (api GitLab) source_notes(s Source, url string) !string {
+	mut text := ''
+	for note in api.list[GitLabNote]('${api.source_path(s)}/notes?per_page=100&sort=asc')! {
+		text += '\n### @${note.author.username}\n${url}#note_${note.id}\n\n${note.body}\n'
 	}
-	if s.kind == 'merge_requests' && with_patch { text += '\nMR patch:\n' + diff_evidence(api.pr_diff(s.ref)!) }
 	return text
 }
 

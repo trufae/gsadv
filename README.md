@@ -92,17 +92,18 @@ Panels use colors for action groups and state, and document views support `[` an
 In Issues and PRs/MRs, choose `t` to change the title or `E` to edit the
 description in `$EDITOR`. Both actions start with the current text and ask for
 confirmation before saving.
-In Issues, `M` writes a comment, `S` asks the agent to implement the issue in the
+In Issues, `S` asks the agent to implement the issue in the
 local checkout, `R` investigates requirements against `AGENTS.md` and drafts a
 recommendation, and `B` searches for related issues and drafts useful cross-references.
-`S` leaves edits in the working tree. Each comment opens in `$EDITOR` and requires
-confirmation before posting.
+`S` leaves edits in the working tree. Press `D` in the Issues or PRs/MRs list or
+split preview to write a comment in `$EDITOR`, then confirm posting. In Issues,
+`M` also opens the comment editor.
 In the PRs/MRs tab, `R` asks the AI to review the selected pull/merge request for its
 contributor: merge blockers, logic bugs and similar bugs nearby, questions about the
 approach and follow-ups, written as a short comment. You edit it in `$EDITOR` and
 confirm before gsadv posts it (`gsadv pr-review <PR URL|number> [context]`).
 Press `Q` for a quick review based on the description and diff
-(`gsadv pr-review <PR URL|number> --quick`). Press `D` to write a comment by hand.
+(`gsadv pr-review <PR URL|number> --quick`).
 
 In GitHub Issues and PRs, press `T` or choose **Classify with AI and apply labels**
 from Actions. The agent sees the item's current labels and the repository's label
@@ -152,8 +153,7 @@ character, `Ctrl+W` deletes the previous word, `Ctrl+K` deletes to the end of th
 line, and `Ctrl+U` clears the line. Enter accepts and Esc or `Ctrl+C` cancels.
 
 Press `v` to open the full-screen viewer. In PRs/MRs, `v` opens the colored diff
-from the list or preview. Press Enter in the list to preview the description and
-conversation.
+from the list or preview.
 Use Enter to scroll down one line. Use `j`/`k`, the arrows, the mouse wheel or Page Down/Page Up to scroll, and
 `g`/`G` to jump to the beginning/end. Lines wrap to the terminal width and the
 viewer keeps your place when the window resizes. Type `:e` and press Enter to
@@ -164,8 +164,9 @@ to close. `NO_COLOR=1` shows the source in the viewer. Set `PAGER` to open the
 original text in an external pager.
 
 Press Enter to preview the selected item. The list stays above and the preview takes roughly
-the lower two thirds of the terminal. Tab and Shift-Tab switch tabs and preview
-the selected item there. Use Down/Up or `j`/`k` to select the next or previous
+the lower two thirds of the terminal. In a PR/MR preview, Tab and Shift-Tab cycle
+through Description, Comments and Diff. In other split previews, Tab and Shift-Tab
+switch the top tabs and preview the selected item there. Use Down/Up or `j`/`k` to select the next or previous
 item. Enter or `n` scrolls the preview down one line and `p` scrolls up.
 Use `h`/`l`, Left/Right or Page Up/Page Down to scroll by page. Use `:e` to edit a copy,
 `:w <path>` to save it, or `q` to close the preview and return to the full list.
@@ -182,11 +183,11 @@ status line for the selected row.
 Results load in the background. The last complete result for each repository,
 label and state appears immediately on later runs while gsadv refreshes it.
 The cache lives under `$XDG_CACHE_HOME/gsadv/` or `~/.cache/gsadv/` by default.
-PR/MR conversations and diffs also reuse cached copies across runs. While the
-PRs/MRs tab is open, gsadv checks for tracker updates every minute. A changed
-row refreshes its open conversation in the background and refreshes the diff
-the next time you open it. If a refresh fails, the last cached copy is available.
-Viewing an issue with `v` or opening a PR/MR conversation preview records its
+PR/MR descriptions, discussion comments and diffs reuse cached copies across runs.
+While the PRs/MRs tab is open, gsadv checks for tracker updates every minute.
+A changed row refreshes the visible preview tab in the background and refreshes
+the other preview tabs when you open them. If a refresh fails, the last cached copy
+is available. Viewing an issue with `v` or opening a PR/MR description or comments tab records its
 update time and comment count there. When it changes later, its title turns bold
 and a red badge shows the new comments (`❶`..`❿`, `❿+`), or `●` for other updates.
 Items never viewed are not badged.

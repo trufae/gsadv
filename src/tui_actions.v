@@ -73,13 +73,12 @@ fn tui_actions(api Repository, view int, input string, id string, lifecycle []st
 				if view in [1, 3] { actions << action_rows('View', 'v view diff') }
 				if view == 2 { actions << action_rows('View', 'v view conversation') }
 				if view in [2, 3] { actions << action_rows('View', 'u unstaged reviews') }
+				if view in [2, 3] { actions << action_rows('Post', 'D post a discussion comment') }
 				if view == 2 {
 					actions << action_rows('AI', 'S implement the issue locally with AI', 'R investigate requirements and draft a comment', 'B find related issues and draft cross-references')
-					actions << action_rows('Post', 'M post a discussion comment')
 				}
 				if view == 3 {
 					actions << action_rows('AI', 'M merge with AI into one local commit', 'Q quick review from description and diff', 'R review for the contributor')
-					actions << action_rows('Post', 'D post a discussion comment')
 				}
 				if view in [2, 3] { actions << action_rows('Edit', 't change title', 'E edit description in \$EDITOR') }
 				if view in [2, 3] && api.provider == 'github' { actions << action_rows('AI', 'T classify with AI and apply labels') }
