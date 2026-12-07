@@ -81,8 +81,8 @@ fn (api GitHub) source_comments(s Source) !string {
 }
 
 fn (api GitHub) discussion_comments(ref string) !string {
-	return api.request('--paginate', 'repos/${api.repo}/issues/${ref}/comments?per_page=100',
-		'--jq', '.[] | "### @\\(.user.login)\n\\(.html_url)\n\n\\(.body // "")\n"')
+	comments := api.comments_at('issues/${ref}')!
+	return comments.map(it.markdown()).join('\n')
 }
 
 struct GitHubComment {
@@ -96,7 +96,8 @@ struct GitHubComment {
 }
 
 fn (comment GitHubComment) markdown() string {
-	mut text := '### @${comment.author}\n${comment.html_url}\n'
+	heading := source_comment_heading(comment.author, comment.created_at)
+	mut text := '${heading}\n${comment.html_url}\n'
 	if path := comment.path {
 		location := if line := comment.line { '${path}:${line}' } else if line := comment.original_line {
 			'${path}:${line} (original line)'

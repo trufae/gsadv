@@ -170,7 +170,8 @@ original text in an external pager.
 
 Press Enter to preview the selected item. The list stays above and the preview takes roughly
 the lower two thirds of the terminal. Issue and PR/MR descriptions and comments
-render as Markdown, including when colors are disabled. In a PR/MR preview, Tab
+render as Markdown, including when colors are disabled. Comment headings show the
+creation time in UTC as `YYYY-MM-DD HH:mm:ss @author`. In a PR/MR preview, Tab
 and Shift-Tab cycle through Description, Comments and Diff. The GitHub PR Comments
 tab shows conversation and inline review comments in chronological order, with file
 locations for inline comments. In other split previews, Tab and Shift-Tab switch

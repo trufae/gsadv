@@ -2,6 +2,7 @@ module main
 
 import os
 import net.urllib
+import time
 
 struct Source {
 	repo string
@@ -19,6 +20,11 @@ enum SourceField {
 
 fn (s Source) label() string {
 	return if s.url == '' { 'local commit ${s.ref}' } else { s.url }
+}
+
+fn source_comment_heading(author string, created_at string) string {
+	created := time.parse_rfc3339(created_at) or { return '### @${author}' }
+	return '### ${time.unix(created.unix()).format_ss()} @${author}'
 }
 
 // Compatibility helper for callers that only supply a GitHub repository path.

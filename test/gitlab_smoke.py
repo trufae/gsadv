@@ -97,7 +97,8 @@ def stub():
                 assert set(payload) == {'body'} and payload['body'].strip()
                 print(f'https://{host}/owner/repo/pull/42#issuecomment-99')
             else:
-                print('### @alice\nDiscussion evidence')
+                print(json.dumps(dict(author='alice', html_url=f'https://{host}/owner/repo/pull/42#issuecomment-1',
+                                      created_at='2026-12-01T10:00:00Z', body='Discussion evidence')))
             return
         if path.startswith('repos/owner/repo/issues?'):
             if os.environ.get('BATCH_FIXTURE'):
@@ -195,8 +196,10 @@ def stub():
         else:
             result = mr
     elif endpoint.endswith('/notes'):
-        result = [dict(id=1, body='Reproduction evidence', author={'username': 'alice'}),
-                  dict(id=2, body='*Follow-up evidence*', author={'username': 'bob'})]
+        result = [dict(id=1, body='Reproduction evidence', author={'username': 'alice'},
+                       created_at='2026-12-01T09:00:00.123Z'),
+                  dict(id=2, body='*Follow-up evidence*', author={'username': 'bob'},
+                       created_at='2026-12-01T12:05:07.456+02:00')]
     elif endpoint.endswith(('/diffs', '/diff')):
         result = [dict(old_path='parser.c', new_path='parser.c', diff='@@ -1 +1 @@\n-old\n+fixed'),
                   dict(old_path='large.c', new_path='large.c', diff='', too_large=True)]
@@ -589,7 +592,9 @@ def batch_checks(binary, root, env, calls):
     assert [r['url'] for r in js(*github, 'prs')] == [pull]
     assert 'Discussion evidence' in js(*github, 'pr', '42')['text']
     assert 'diff --git' in batch(*github, 'pr', '42', '--diff').stdout
-    assert 'Follow-up evidence' in js('issue', '42')['text']
+    discussion = js('issue', '42')['text']
+    assert 'Follow-up evidence' in discussion
+    assert '### 2026-12-01 10:05:07 @bob' in discussion
     merge_request = js('prs', '--state', 'merged')[0]
     assert merge_request['kind'] == 'mr' and merge_request['author'] == 'alice'
 
@@ -1000,6 +1005,7 @@ if path.name == 'view.md':
         os.write(master, b'\t')
         comments = until('Follow-up evidence')
         assert '[Comments]' in comments and '\x1b[0;3mFollow-up evidence\x1b[0m' in comments, comments
+        assert '2026-12-01 09:00:00 @alice' in comments and '2026-12-01 10:05:07 @bob' in comments, comments
         os.write(master, b'\t')
         diff = until('+fixed')
         assert '[Diff]' in diff, diff

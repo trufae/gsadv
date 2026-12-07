@@ -32,7 +32,9 @@ def forge():
         assert '.user.login' in args[args.index('--jq') + 1]
         print(f'{PR}\t42\tPR\topen\tCompatible parser\t0\t2026-01-01T00:00:00Z\tparser-dev')
     elif endpoint.startswith('repos/owner/repo/issues/42/comments?'):
-        print('Fixture discussion')
+        print(json.dumps(dict(author='alice', created_at='2026-01-01T00:00:00Z', body='Fixture discussion')))
+    elif endpoint.startswith('repos/owner/repo/pulls/42/comments?'):
+        return
     elif endpoint == 'repos/owner/repo/pulls/42':
         kind = 'diff' if 'Accept: application/vnd.github.diff' in args else 'description'
         with (root / 'reads').open('a') as log:

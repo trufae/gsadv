@@ -95,9 +95,13 @@ def forge():
             print(json.dumps(dict(author='alice', html_url=PR + '#issuecomment-99', body=COMMENT,
                                   created_at='2026-01-05T00:00:00Z')))
     elif endpoint == comment_path(44) + '?per_page=100':
-        print('### @alice\n\n**Issue discussion** with a [reference](https://example.test/reference).')
+        assert '--paginate' in args and '| @json' in args[-1]
+        print(json.dumps(dict(author='alice', html_url=ISSUE + '#issuecomment-1',
+                              created_at='2026-01-02T09:08:07Z',
+                              body='**Issue discussion** with a [reference](https://example.test/reference).')))
         if posted(root, 44):
-            print(COMMENT)
+            print(json.dumps(dict(author='alice', html_url=ISSUE + '#issuecomment-99',
+                                  created_at='2026-01-05T00:00:00Z', body=COMMENT)))
     else:
         assert endpoint.endswith('/security-advisories'), args
 
@@ -125,11 +129,11 @@ def checks(binary, root):
     gh.chmod(0o700)
     generation = root / 'generation'
     generation.write_text('1')
-    legacy_cache = root / 'cache' / 'gsadv' / 'pr-documents-v1'
+    legacy_cache = root / 'cache' / 'gsadv' / 'pr-documents-v2'
     legacy_cache.mkdir(parents=True)
     legacy_key = hashlib.sha256(json.dumps([PR, 'comments'], separators=(',', ':')).encode()).hexdigest()
     (legacy_cache / f'{legacy_key}.json').write_text(json.dumps({
-        'version': '2026-01-02T00:00:00Z:1:open', 'text': 'Old conversation only',
+        'version': '2026-01-02T00:00:00Z:1:open', 'text': 'Old undated discussion',
         'updated_at': '2026-01-02T00:00:00Z',
     }))
     env = {'GSADV_ICONS': 'text', 'PAGER': '', 'NO_COLOR': '', 'VCOLORS': '',
@@ -144,7 +148,8 @@ def checks(binary, root):
         ui.send('\t')
         comments = ui.expect('A second paragraph.')
         assert 'Description  [Comments]  Diff' in comments and 'Description generation' not in comments
-        assert 'libr/arch/p/s390/plugin.c:301' in comments and 'Old conversation only' not in comments
+        assert 'libr/arch/p/s390/plugin.c:301' in comments and 'Old undated discussion' not in comments
+        assert comments.index('2026-01-02 00:00:00 @alice') < comments.index('2026-01-02 12:00:00 @maintainer')
         assert comments.index('Reply with a reference (https://example.test/reference).') < comments.index(INLINE_URL)
         assert '\x1b[0;1mInline review evidence\x1b[0m' in ui.buffer
         ui.send('\t')
@@ -218,7 +223,8 @@ def checks(binary, root):
         ui.expect('[issues 1 (open)]')
         ui.send('\n')
         ui.expect('Issue details and a guide (https://example.test/guide).')
-        ui.expect('Issue discussion with a reference (https://example.test/reference).')
+        preview = ui.expect('Issue discussion with a reference (https://example.test/reference).')
+        assert '2026-01-02 09:08:07 @alice' in preview, preview
         ui.send('v')
         ui.expect('Issue discussion with a reference (https://example.test/reference).')
         ui.send('q')
@@ -244,6 +250,7 @@ def checks(binary, root):
     with Terminal(binary, root, 'issue', env, repo=REPO, arguments=('44', '--batch')) as ui:
         ui.finish()
         assert '**Issue details** and a [guide](https://example.test/guide).' in ui.buffer
+        assert '### 2026-01-02 09:08:07 @alice' in ui.buffer
 
 
 if __name__ == '__main__':

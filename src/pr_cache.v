@@ -20,9 +20,9 @@ fn pr_row_version(row []string) string {
 }
 
 fn pr_document_path(url string, kind PrDocumentKind) string {
-	if kind == .comments && url.all_before_last('/').ends_with('/pull') {
-		// Older GitHub comment documents only contain the issue conversation.
-		return cache_path('pr-documents-v2', [url, kind.str()])
+	if kind == .comments {
+		// Older comment documents have no timestamps.
+		return cache_path('pr-documents-v3', [url, kind.str()])
 	}
 	return cache_path('pr-documents-v1', [url, kind.str()])
 }

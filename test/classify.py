@@ -56,7 +56,7 @@ def github_fixture():
     elif path == 'pulls/42':
         print('Fixture parser diff' if '-H' in args else 'Fixture PR about the parser')
     elif path.endswith('/comments'):
-        print('Fixture discussion')
+        print(json.dumps(dict(author='alice', created_at='2026-01-01T00:00:00Z', body='Fixture discussion')))
     else:
         assert path == 'security-advisories', args
 

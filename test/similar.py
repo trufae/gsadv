@@ -45,7 +45,7 @@ elif endpoint == 'repos/owner/repo/security-advisories/GHSA-test':
 elif '/commits/' in endpoint or ('/pulls/' in endpoint and '-H' in args):
     print((root / 'patch').read_text(), end='')
 elif '/comments?' in endpoint:
-    print('Discussion: examine sibling readers')
+    print(json.dumps(dict(author='alice', created_at='2026-01-01T00:00:00Z', body='Discussion: examine sibling readers')))
 elif '/issues/' in endpoint or '/pulls/' in endpoint:
     print('Source report: missing bounds check')
 else:

@@ -54,6 +54,7 @@ struct GitLabNote {
 	id int
 	body string
 	author GitLabUser
+	created_at string
 }
 
 struct GitLabDiff {
@@ -306,7 +307,8 @@ fn (api GitLab) source_comments(s Source) !string {
 fn (api GitLab) source_notes(s Source, url string) !string {
 	mut text := ''
 	for note in api.list[GitLabNote]('${api.source_path(s)}/notes?per_page=100&sort=asc')! {
-		text += '\n### @${note.author.username}\n${url}#note_${note.id}\n\n${note.body}\n'
+		heading := source_comment_heading(note.author.username, note.created_at)
+		text += '\n${heading}\n${url}#note_${note.id}\n\n${note.body}\n'
 	}
 	return text
 }
