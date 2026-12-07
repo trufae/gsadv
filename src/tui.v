@@ -867,6 +867,7 @@ fn tui(label_override ?string) {
 	mut local_project := ''
 	mut source_runs := map[string]AgentRun{}
 	mut pending_drafts_by_run := map[string]bool{}
+	mut pr_preview_runs := []AgentRun{}
 	mut agents_checked := time.now().add(-time.second)
 	mut agent_focus := ''
 	mut agent_reveal := ''
@@ -1097,6 +1098,7 @@ fn tui(label_override ?string) {
 			agents_checked = time.now()
 			agents_refreshed = true
 			if runs := agent_runs() {
+				pr_preview_runs = runs.clone()
 				if local_project == '' && runs.any(os.is_abs_path(it.project)) { local_project = project_root() }
 				fresh := agent_tui_rows(runs)
 				if fresh != agent_rows || linked_project != api.url() {
@@ -1109,11 +1111,6 @@ fn tui(label_override ?string) {
 								|| agent_rows.any(it[0] == run.id && it[1] == 'completed')
 								|| !os.is_file(os.join_path(run.recovery, 'posted.txt')) { continue }
 							refresh_tracker = true
-							for cache_key in content_cache.keys() {
-								if cache_key.starts_with('3:${run.target}:') && cache_key.ends_with(':comments') {
-									content_cache.delete(cache_key)
-								}
-							}
 							if view == 3 && split && preview.ref == run.target && preview.pr_kind == .comments {
 								preview = start_preview(view, preview.seen_row, content_cache, .comments) or { TuiPreview{} }
 							}
@@ -1238,6 +1235,14 @@ fn tui(label_override ?string) {
 				preview = TuiPreview{}
 			}
 		}
+		if view == 3 && split && preview.ref != '' && preview.pr_kind == .agent
+			&& (agents_refreshed || preview.doc.text == '') {
+			document := pr_agent_document(pr_preview_runs, api, preview.ref)
+			body := document or { 'No saved agent document for this PR/MR.' }
+			if preview.doc.text != body {
+				preview.doc.set_text(body, if document == none { .plain } else { .markdown }, document != none)
+			}
+		}
 		rows := lists[view].rows
 		selected_row := lists[view].positions[sel[view]] or { 0 }
 		list_top_row := list_top(if sel[view] == 0 { 0 } else { top[view] }, selected_row, rows.len, page)
@@ -1338,7 +1343,8 @@ fn tui(label_override ?string) {
 				body << commit_tag_row(entry.tag, w)
 			} else {
 				agent_badge := if view in [0, 1, 2, 3, 4, tui_follow_ups] {
-					agent_state_symbol(source_runs[agent_source_key(active_entries[entry.index][0])].state)
+					run := source_runs[agent_source_key(active_entries[entry.index][0])]
+					if pending_drafts_by_run[run.id] { status_icon('📝', '[draft]') } else { agent_state_symbol(run.state) }
 				} else { '' }
 				review_badge := if view == 3 { pr_reviews.stamps[active_entries[entry.index][0]].status.symbol() } else { '' }
 				body << lists[view].line(entry.index, active_entries, advs, view, w, entry.index == selected,
@@ -1432,7 +1438,7 @@ fn tui(label_override ?string) {
 		if draft_hint != '' && status in ['', tui_background_run_hint] && pending_action == '' {
 			filter_hint = '${draft_hint} | ${filter_hint}'
 		}
-		if w < tracker_details_width && view in [2, 3] && selected >= 0 && status == '' && pending_action == '' {
+		if w < tracker_details_width() && view in [2, 3] && selected >= 0 && status == '' && pending_action == '' {
 			date, author := tracker_row_details(active_entries[selected])
 			filter_hint = '${date} ${author} | ${filter_hint}'
 		}
@@ -1456,14 +1462,14 @@ fn tui(label_override ?string) {
 				if preview.doc.text != message { preview.doc.set_text(message, .plain, false) }
 			} else {
 				preview.request(api, view)
-				if preview.poll(mut content_cache) && view == 3 && preview.pr_kind != .diff {
+				if preview.poll(mut content_cache) && view == 3 && preview.pr_kind in [.description, .comments] {
 					api.mark_seen(preview.seen_row) or { status = 'seen state: ${err}' }
 					changed[2], changed[3] = true, true
 					continue
 				}
 				preview_header_min := if view == 3 { 3 } else { 2 }
 				if h - frame.len > preview_header_min {
-					badge := if run_badge == '' { '' } else { ' ' + run_badge }
+					badge := if run_badge == '' || view in [2, 3] { '' } else { ' ' + run_badge }
 					refreshing := if preview.refreshing && preview.requested { ' · refreshing…' } else { '' }
 					title := ' Preview ${preview.title}${badge}${refreshing} '
 					frame << term.inverse(if draft_hint == '' { title } else {
@@ -2064,7 +2070,7 @@ fn tui(label_override ?string) {
 					} else { '' }
 					tui_dialog('Keys for ${tabs[view]}\n\n${action_help}\n\n' +
 						'Tab/Shift-Tab change tabs · j/k move · Enter preview · / filter · f/F state\n' +
-						if view == 3 { 'Inside a PR/MR preview, Tab/Shift-Tab cycle Description, Comments and Diff.\n' } else { '' } +
+						if view == 3 { 'Inside a PR/MR preview, Tab/Shift-Tab cycle Description, Comments, Diff and Agent.\n' } else { '' } +
 						'a actions · q back or quit · Ctrl+R reload\n\nAgent: ${project_setting('ai')}${review_help}')
 					continue
 				}

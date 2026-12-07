@@ -86,10 +86,16 @@ fn unread_badge(n int) string {
 	}
 }
 
-const tracker_details_width = 72
 const tracker_advisory_width = 110
 const tracker_author_width = 15
-const tracker_comments_width = 6
+
+fn tracker_messages_width() int {
+	return if status_icon('icon', 'text') == 'text' { 28 } else { 16 }
+}
+
+fn tracker_details_width() int {
+	return 56 + tracker_messages_width()
+}
 
 struct TuiRowBadges {
 	task   string
@@ -103,14 +109,15 @@ fn tracker_row_details(item []string) (string, string) {
 }
 
 fn tracker_columns(w int) string {
-	if w < 40 { return 'NUMBER TITLE' }
-	comments := status_icon('💬', 'CMTS')
-	if w < tracker_details_width { return 'NUMBER STATE ${comments} TITLE' }
+	if w < 40 { return 'NUMBER MSGS TITLE' }
+	if w < tracker_details_width() { return 'NUMBER STATE MSGS TITLE' }
 	linked := if w >= tracker_advisory_width { '${'ADVISORY':-20} ' } else { '' }
-	return '${'NUMBER':-8} ${'STATE':-7} ${tracker_comments_cell(comments, tracker_comments_width)} ${'UPDATED':-10} ${table_cell('AUTHOR', tracker_author_width)} ${linked}TITLE'
+	return '${'NUMBER':-8} ${'STATE':-7} ${tracker_messages_cell('MSGS', '', tracker_messages_width())} ${'UPDATED':-10} ${table_cell('AUTHOR', tracker_author_width)} ${linked}TITLE'
 }
 
-fn tracker_comments_cell(text string, width int) string {
+fn tracker_messages_cell(count string, badges string, width int) string {
+	max_count := width - tui_text_width(badges)
+	text := (if tui_text_width(count) > max_count { clip_line(count, max_count - 1) + '…' } else { count }) + badges
 	return ' '.repeat(int_max(0, width - tui_text_width(text))) + text
 }
 
@@ -121,21 +128,23 @@ fn issue_row(item []string, a []string, w int, unread int, show_type bool, badge
 	badge := unread_badge(unread)
 	styled := term.can_show_color_on_stdout() && badge != ''
 	row_badges := badges[0] or { TuiRowBadges{} }
-	title := (if row_badges.task == '' { '' } else { row_badges.task + ' ' }) + if styled { term.bold(item[4]) } else { item[4] }
+	title := if styled { term.bold(item[4]) } else { item[4] }
 	news := if badge == '' { '' } else if styled { ' ' + term.red(badge) } else { ' ' + badge }
 	review := if row_badges.review == '' { '' } else { ' ' + row_badges.review }
-	if w < 40 { return clip_line('#${item[1]}${news}${review} ${title}', line_width(w)) }
-	comments := (item[5] or { '-' }) + news + review
-	if w < tracker_details_width {
+	task := if row_badges.task == '' { '' } else { ' ' + row_badges.task }
+	badge_text := news + review + task
+	count := item[5] or { '-' }
+	if w < 40 { return clip_line('#${item[1]} ${count}${badge_text} ${title}', line_width(w)) }
+	if w < tracker_details_width() {
 		kind := if show_type { '${item[2]} ' } else { '' }
-		return clip_line('#${item[1]} ${kind}${item[3]} ${comments} ${title}', line_width(w))
+		return clip_line('#${item[1]} ${kind}${item[3]} ${count}${badge_text} ${title}', line_width(w))
 	}
 	kind := if show_type { '${item[2]:-5} ' } else { '' }
-	comments_cell := tracker_comments_cell(comments, if show_type { 8 } else { tracker_comments_width })
+	messages := if show_type { '${count:8}' + badge_text } else { tracker_messages_cell(count, badge_text, tracker_messages_width()) }
 	date, author := tracker_row_details(item)
 	author_cell := if w >= 500 { table_cell(author, int_max(tracker_author_width, tui_text_width(author))) } else { table_cell(author, tracker_author_width) }
 	mark := if w < tracker_advisory_width { '' } else if a.len < 5 { term.dim('${'-':-20}') + ' ' } else { color(a[1], '${a[0]:-20}') + ' ' }
-	line := '${'#' + item[1]:-8} ${kind}${item[3]:-7} ${comments_cell} ${table_cell(date, 10)} ${author_cell} ${mark}${title}'
+	line := '${'#' + item[1]:-8} ${kind}${item[3]:-7} ${messages} ${table_cell(date, 10)} ${author_cell} ${mark}${title}'
 	return clip_line(line, line_width(w))
 }
 

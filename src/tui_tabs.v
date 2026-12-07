@@ -7,7 +7,7 @@ const tui_follow_ups = 5
 const tui_unstaged = 6
 const tui_agents = 7
 const tui_tab_order = [1, 2, 3, 0, 4, tui_follow_ups, tui_unstaged, tui_agents]
-const pr_preview_tabs = [PrDocumentKind.description, .comments, .diff]
+const pr_preview_tabs = [PrDocumentKind.description, .comments, .diff, .agent]
 
 fn pr_preview_tab_line(active PrDocumentKind, width int) string {
 	mut labels := []string{cap: pr_preview_tabs.len}

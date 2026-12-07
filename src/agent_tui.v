@@ -115,6 +115,22 @@ fn agent_preview_text(id string) string {
 	return '${run.kind} | ${run.state} | ${run.target}\n\n' + if log == '' { 'Waiting for output...' } else { log }
 }
 
+// Runs arrive newest first. Show the newest available saved document for this PR/MR.
+fn pr_agent_document(runs []AgentRun, api Repository, target string) ?string {
+	project := '${api.provider}:${api.host}/${api.repo}'.to_lower()
+	target_key := agent_source_key(target)
+	for run in runs {
+		if run.active() || run.recovery == '' || run.project.to_lower() != project { continue }
+		run_target := if run.source_key == '' { run.target } else { run.source_key }
+		if agent_source_key(run_target) != target_key { continue }
+		for name in ['result.md', 'edit.md', 'proposed.md', 'reply.txt'] {
+			body := os.read_file(os.join_path(run.recovery, name)) or { continue }
+			if body.trim_space() != '' { return '## ${run.kind} · ${run.id}\n\n${body}' }
+		}
+	}
+	return none
+}
+
 fn agent_tui_log(id string) ! {
 	path := agent_run_dir(id)!
 	mut screen := TuiScreen{}

@@ -186,7 +186,8 @@ Press Enter to preview the selected item. The list stays above and the preview t
 the lower two thirds of the terminal. Issue and PR/MR descriptions and comments
 render as Markdown, including when colors are disabled. Comment headings show the
 creation time in UTC as `YYYY-MM-DD HH:mm:ss @author`. In a PR/MR preview, Tab
-and Shift-Tab cycle through Description, Comments and Diff. The GitHub PR Comments
+and Shift-Tab cycle through Description, Comments, Diff and Agent. The Agent tab
+shows the newest saved agent document for that request. The GitHub PR Comments
 tab shows conversation and inline review comments in chronological order, with file
 locations for inline comments. In other split previews, Tab and Shift-Tab switch
 the top tabs and preview the selected item there. Use Down/Up or `j`/`k`
@@ -200,8 +201,8 @@ by default, which shows all labels. The Issues and PRs/MRs tabs load open items 
 Press `f` for closed items or `F` for all states from the default view. GitLab MRs
 also have a merged filter. Each tab remembers its state and text filters.
 The Issues and PRs/MRs tabs show the item number and title, with state and comment
-count when space allows. The comment column is marked with 💬 and also shows the
-GitHub PR review status when available. Wider terminals show the last update
+count when space allows. The `MSGS` column shows the count, unread updates,
+agent status and GitHub PR review status. Wider terminals show the last update
 date and author's username. In narrow terminals these details appear in the
 status line for the selected row.
 Results load in the background. The last complete result for each repository,
@@ -217,7 +218,7 @@ and a red badge shows the new comments (`❶`..`❿`, `❿+`), or `●` for othe
 Items never viewed are not badged.
 The `gsadv issues` CLI command lists all states.
 
-GitHub PR rows also show a review badge beside the title. Statuses load in the
+GitHub PR review badges appear in `MSGS`. Statuses load in the
 background for the visible rows, and the selected row's status line explains
 its badge.
 

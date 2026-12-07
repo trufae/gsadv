@@ -59,7 +59,7 @@ Keys:
 | mouse wheel down / up | move one row, like `j` / `k` |
 | `J` / `K` | move ten rows |
 | `g` / `G` | jump to the first / last row in the current list |
-| `tab` / `shift-tab` | cycle views forward / backward, or cycle Description, Comments and Diff inside a PR/MR preview |
+| `tab` / `shift-tab` | cycle views forward / backward, or cycle Description, Comments, Diff and Agent inside a PR/MR preview |
 | Enter | preview the selected advisory, commit, issue, PR/MR or report below the list |
 | `v` | open the selected item in the full-screen viewer |
 | `n` | draft from the selected commit or issue/PR; in the advisory view, prompt for a commit or URL and optional context |
@@ -145,7 +145,10 @@ See [agent runs](ai-agent.md#agent-runs).
 
 ## List and preview navigation
 
-In a PR/MR split preview, Tab and Shift-Tab cycle Description, Comments and Diff.
+In a PR/MR split preview, Tab and Shift-Tab cycle Description, Comments, Diff and Agent.
+Agent shows the newest saved agent document for the selected request, such as a
+review draft or squash result. The preview updates when a newer document is saved.
+The Issues and PRs/MRs lists show message counts and status badges in `MSGS`.
 In other split previews they switch the top tabs and preview the selected item there.
 Down/Up or `j`/`k` select the next or previous item in the filtered
 list. Enter and `n` scroll the preview down one line and `p` scrolls up. Use

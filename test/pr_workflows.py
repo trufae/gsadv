@@ -378,6 +378,15 @@ def check(binary, root):
         ui.send('\n')
         ui.expect('Agent run ')
         ui.expect(env['PR_FIXTURE_REVIEW'])
+        ui.send('\t')
+        ui.expect('[Diff]')
+        ui.send('\t')
+        ui.expect('[Agent]')
+        ui.expect(env['PR_FIXTURE_REVIEW'])
+        env['PR_FIXTURE_REVIEW'] = 'Newest saved review document.'
+        latest = json.loads(run('pr-review', '42', '--quick', '--detach', '--json'))
+        assert 'Review draft:' in run('agent-log', latest['id'], '--follow')
+        ui.expect(env['PR_FIXTURE_REVIEW'])
         ui.send('qq')
         ui.finish()
 

@@ -72,39 +72,40 @@ fn test_rows_fit_every_width() {
 	assert row(a, 30).starts_with('Fix')
 	assert commit_row(['short', 'date', title], a, 80).contains('short')
 	entry := ['url', '7', 'PR', 'open', 'Fix', '3']
-	assert issue_row(entry, []string{}, 100, 0, false).starts_with('#7       open         3 ')
+	assert issue_row(entry, []string{}, 100, 0, false).starts_with('#7       open    ' + ' '.repeat(tracker_messages_width() - 1) + '3 ')
 	assert issue_row(entry, []string{}, 60, 0, false) == '#7 open 3 Fix'
-	assert term.strip_ansi(issue_row(entry, []string{}, 100, 2, false)).starts_with('#7       open       3 ❷ ')
+	assert term.strip_ansi(issue_row(entry, []string{}, 100, 2, false)).starts_with('#7       open    ' + ' '.repeat(tracker_messages_width() - 3) + '3 ❷ ')
 	assert term.strip_ansi(issue_row(entry, []string{}, 60, -1, false)) == '#7 open 3 ● Fix'
 	assert issue_row(entry, []string{}, 999, 0, true).starts_with('#7       PR    open           3 ')
 }
 
 fn test_tracker_metadata_in_responsive_rows() {
 	entry := ['https://example.com/pull/42', '42', 'MR', 'opened', 'Fix parser', '3', '2026-12-05T12:30:46Z', 'parser-dev']
-	for width in [72, 100, 110, 140] {
+	for width in [tracker_details_width(), 100, 110, 140] {
 		columns := tracker_columns(width)
 		formatted := term.strip_ansi(issue_row(entry, []string{}, width, 0, false))
 		assert !columns.contains('TYPE')
-		assert !columns.contains('COMMENTS')
+		assert columns.contains('MSGS')
 		assert (formatted.index('2026-12-05') or { -1 }) == tui_text_width(columns.all_before('UPDATED'))
 		assert (formatted.index('@parser-dev') or { -1 }) == tui_text_width(columns.all_before('AUTHOR'))
 		assert (formatted.index('Fix parser') or { -1 }) == tui_text_width(columns.all_before('TITLE'))
 	}
-	assert tracker_columns(60) == 'NUMBER STATE ${status_icon('💬', 'CMTS')} TITLE'
+	assert tracker_columns(60) == 'NUMBER STATE MSGS TITLE'
+	assert tracker_columns(35) == 'NUMBER MSGS TITLE'
 	assert issue_row(entry, []string{}, 60, 0, false) == '#42 opened 3 Fix parser'
 	date, author := tracker_row_details(entry[..7])
 	assert date == '2026-12-05' && author == '-'
 }
 
-fn test_review_badge_shares_the_comments_cell() {
+fn test_tracker_badges_share_the_messages_cell() {
 	entry := ['url', '7', 'PR', 'open', 'Fix parser', '3', '2026-12-05', 'parser-dev']
 	badges := TuiRowBadges{task: '[run]', review: '✅'}
 	wide := term.strip_ansi(issue_row(entry, [], 100, 2, false, badges))
-	assert wide.contains('3 ❷ ✅ 2026-12-05')
-	assert wide.ends_with('[run] Fix parser')
+	assert wide.contains('3 ❷ ✅ [run] 2026-12-05')
+	assert wide.ends_with('Fix parser')
 	assert tui_text_width(wide.all_before('2026-12-05')) == tui_text_width(tracker_columns(100).all_before('UPDATED'))
 	assert term.strip_ansi(issue_row(entry, [], 60, 2, false, badges)) == '#7 open 3 ❷ ✅ [run] Fix parser'
-	assert term.strip_ansi(issue_row(entry, [], 35, 2, false, badges)) == '#7 ❷ ✅ [run] Fix parser'
+	assert term.strip_ansi(issue_row(entry, [], 35, 2, false, badges)) == '#7 3 ❷ ✅ [run] Fix parser'
 }
 
 fn test_unread_counts_changes_since_last_view() {

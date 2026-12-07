@@ -7,6 +7,7 @@ enum PrDocumentKind {
 	description
 	comments
 	diff
+	agent
 }
 
 struct PrDocument {
@@ -50,6 +51,7 @@ fn (api Repository) fetch_pr_document(row []string, kind PrDocumentKind) !string
 			patch := api.pr_diff(row[1])!
 			return if patch.trim_space() == '' { 'No changes in this diff.' } else { patch }
 		}
+		.agent { return error('Agent documents are loaded from local runs') }
 	}
 }
 

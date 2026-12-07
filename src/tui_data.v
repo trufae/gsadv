@@ -252,6 +252,7 @@ fn start_preview(view int, entry []string, cache map[string]TuiPreviewResult, pr
 	mut preview := TuiPreview{ref: ref, title: title, result: result,
 		seen_row: if view == 3 { entry.clone() } else { []string{} },
 		pr_kind: kind, cache_key: preview_cache_key(view, entry, kind), requested: true}
+	if view == 3 && kind == .agent { return preview }
 	if view == tui_follow_ups {
 		preview.doc.set_text(follow_up_text(entry), .markdown, true)
 		return preview

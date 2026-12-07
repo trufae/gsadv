@@ -144,7 +144,7 @@ def checks(binary, root):
         ui.expect('[draft]')
         ui.send('\n')
         description = ui.expect('Rendering a guide (https://example.test/guide).')
-        assert '[Description]  Comments  Diff' in description and 'Fixture discussion' not in description
+        assert '[Description]  Comments  Diff  Agent' in description and 'Fixture discussion' not in description
         ui.send('\t')
         comments = ui.expect('A second paragraph.')
         assert 'Description  [Comments]  Diff' in comments and 'Description generation' not in comments
@@ -155,7 +155,11 @@ def checks(binary, root):
         ui.send('\t')
         assert 'Description  Comments  [Diff]' in ui.expect('patch-generation-1')
         ui.send('\t')
+        assert 'Description  Comments  Diff  [Agent]' in ui.expect('No saved agent document for this PR/MR.')
+        ui.send('\t')
         ui.expect('Description generation 1')
+        ui.send('\x1b[Z')
+        ui.expect('No saved agent document for this PR/MR.')
         ui.send('\x1b[Z')
         ui.expect('patch-generation-1')
         ui.send('v')
