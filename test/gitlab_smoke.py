@@ -1215,12 +1215,8 @@ if path.name == 'view.md':
         os.write(master, b'\x1b[Z')
         issues = until('[issues ')
         assert 'Reviewed report' in issues and 'Fix parser' not in issues
-        # h/l and the arrows are aliases for shift-tab/tab.
+        # h/l are aliases for shift-tab/tab.
         os.write(master, b'l')
-        until('[MRs ')
-        os.write(master, b'\x1b[D')
-        until('[issues ')
-        os.write(master, b'\x1b[C')
         until('[MRs ')
         os.write(master, b'h')
         until('[issues ')

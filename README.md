@@ -146,7 +146,8 @@ per repository and remain available after deleting an agent log.
 Use `J`/`K` or AvPág/RePág (Page Down/Page Up) to move down/up ten rows.
 Use `g`/`G` to jump to the first/last row in the current list. `Ctrl+R` reloads the lists.
 Press `Ctrl+Z` to suspend the interface and return to the shell; use `fg` to resume.
-Switch to the next/previous tab with Tab/Shift-Tab, `l`/`h` or the right/left arrows.
+Switch to the next/previous tab with Tab/Shift-Tab or `l`/`h`.
+The left and right arrows are ignored in the tab lists.
 `H`/`L` jump to the first/last tab.
 The tabs are ordered Commits, Issues, PRs/MRs, Advisories/Disclosures, Reports,
 Follow-ups, Unstaged, and Agents. Each tab has an icon. The selected tab shows

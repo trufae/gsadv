@@ -160,6 +160,13 @@ def checks(binary, root):
         ui.send('k')
         assert not ui.read(0.3)
 
+        # Stray horizontal arrows between wheel events leave the active tab alone.
+        for key, selected in [('\x1b[C\x1b[<65;1;1M', 1), ('\x1b[D\x1b[<64;1;1M', 0)]:
+            ui.send(key)
+            ui.expect(f'GHSA-test-{selected:02} | draft')
+            frame(ui, screen)
+            assert any(f'{selected:02} Vulnerability' in row for row in screen.rows), screen.rows
+
         ui.send('m')
         ui.expect('f ✓ fixed')
         ui.send('f')

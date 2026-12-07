@@ -1490,7 +1490,7 @@ fn tui(label_override ?string) {
 			nw, nh := terminal_size()
 			if k != '' || nw != w || nh != h || time.since(marks_checked) >= time.second { break }
 		}
-		if k == '' { continue }
+		if k == '' || (!split && k in ['\x1b[C', '\x1b[D', '\x1bOC', '\x1bOD']) { continue }
 		view_chosen = true
 		if split && view == 3 && !preview.doc.entering && k in ['\t', '\x1b[Z'] {
 			if selected >= 0 {
@@ -1890,9 +1890,9 @@ fn tui(label_override ?string) {
 			'K', '\x1b[5~' { sel[view] -= 10 }
 			'g' { sel[view] = 0 }
 			'G' { sel[view] = int_max(0, n - 1) }
-			'\t', '\x1b[Z', 'l', 'h', '\x1b[C', '\x1b[D', 'H', 'L' {
+			'\t', '\x1b[Z', 'l', 'h', 'H', 'L' {
 				// Jump to a linked entry in the destination view when there is one.
-				step := if k in ['\t', 'l', '\x1b[C'] { 1 } else { tabs.len - 1 }
+				step := if k in ['\t', 'l'] { 1 } else { tabs.len - 1 }
 				next_tab := match k {
 					'H' { 0 }
 					'L' { tabs.len - 1 }
