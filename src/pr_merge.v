@@ -40,6 +40,22 @@ fn check_pr_merge_checkout(git_dir string) ! {
 	}
 }
 
+fn pr_merge_authors(base string, head string) ![]string {
+	author_format := '--format=%an <%ae>%n%(trailers:key=Co-authored-by,valueonly,unfold=true)'
+	mut identities := pr_merge_git('log', '--no-show-signature', '--reverse', '--topo-order',
+		'--no-merges', author_format, '${base}..${head}', '--')!
+	if identities == '' {
+		identities = pr_merge_git('log', '--no-show-signature', '-1', author_format, head, '--')!
+	}
+	mut authors := []string{}
+	for line in identities.split_into_lines() {
+		identity := line.trim_space()
+		if identity != '' && identity !in authors { authors << identity }
+	}
+	if authors.len == 0 { return error('Could not read the source commit author') }
+	return authors
+}
+
 // Fetch into a run-specific ref so fetches in other worktrees cannot change the input.
 fn fetch_pr_merge_head(path string, run AgentRun, remote string, source string, dest string) ! {
 	mut process := os.new_process('git')
@@ -101,6 +117,7 @@ fn run_pr_merge(path string, run AgentRun, session EditSession) ! {
 		if os.is_file(squash_message) { os.rm(squash_message)! }
 		return error('The PR/MR has no changes to squash onto this branch')
 	}
+	authors := pr_merge_authors(base, head)!
 	dir := run.recovery
 	ctx := os.read_file(os.join_path(dir, 'original.md'))!
 	write_private_file(os.join_path(dir, 'prompt.txt'), render(prompt_pr_merge, {
@@ -129,9 +146,13 @@ fn run_pr_merge(path string, run AgentRun, session EditSession) ! {
 		return error('The agent did not return a plain commit message')
 	}
 	message_path := os.join_path(dir, 'edit.md')
-	write_private_file(message_path, message + '\n')!
+	mut commit_message := message + '\n'
+	if authors.len > 1 {
+		commit_message += '\n' + authors[1..].map('Co-authored-by: ${it}').join('\n') + '\n'
+	}
+	write_private_file(message_path, commit_message)!
 	if run.stop_requested(path) { return error_with_code('Merge interrupted', 130) }
-	println(pr_merge_git('commit', '--cleanup=whitespace', '--file', message_path)!)
+	println(pr_merge_git('commit', '--cleanup=whitespace', '--author', authors[0], '--file', message_path)!)
 	commit := pr_merge_git('rev-parse', 'HEAD')!
 	if pr_merge_git('symbolic-ref', 'HEAD')! != branch || pr_merge_git('rev-list', '--parents', '-1', commit)! != '${commit} ${base}' {
 		return error('The result is not a single commit on the starting branch. Inspect ${checkout}.')

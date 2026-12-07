@@ -119,8 +119,9 @@ For a background classification, press `r` on the finished run in Agents to revi
 Press `M` in PRs/MRs to squash the selected request into one local commit. Add
 optional instructions for conflict resolution, adjustments, or the commit message.
 Choose the current checkout or a new worktree from `HEAD`, and run in the foreground
-or background. The agent reviews the staged squash and writes a commit message in
-the repository's style. The commit stays local. A background merge shows 🤖 on the
+or background. The agent writes a commit message from the staged squash. gsadv
+keeps the first source commit's author and credits additional contributors with
+`Co-authored-by` trailers. The commit stays local. A background merge shows 🤖 on the
 PR/MR row and in the status line. Press `W` to see its run in **Agents**. Use
 `gsadv pr-merge <PR URL|number> [context] --worktree --detach` for the same workflow
 from the CLI. [Merge and recovery details](doc/usage.md#merge-a-pr-or-mr-locally).

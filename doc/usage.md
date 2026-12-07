@@ -163,6 +163,10 @@ from the current `HEAD`. gsadv fetches the PR/MR head using the Git remote's cre
 and stages a squash. The agent
 can resolve conflicts and adjust the staged changes according to your instructions.
 gsadv uses the agent's message to create one local commit and prints its hash.
+The squash uses the first non-merge commit's author in PR/MR history, or the head
+commit's author for merge-only history. gsadv credits additional authors and
+existing `Co-authored-by` contributors from those commits in the squash message.
+Git uses the local committer identity.
 
 Use `--sandbox` for a supported local agent sandbox. With `--detach`, use
 `gsadv agent-log <id> --follow` to monitor progress. An interrupted or failed run

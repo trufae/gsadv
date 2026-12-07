@@ -75,7 +75,8 @@ def check(binary, root):
     repo.mkdir()
     upstream = root / 'upstream'
     env = {k: v for k, v in os.environ.items()
-           if not k.startswith(('GSADV_', 'GHADV_')) and k not in ('GH_HOST', 'GITLAB_HOST')}
+           if not k.startswith(('GSADV_', 'GHADV_', 'GIT_AUTHOR_', 'GIT_COMMITTER_'))
+           and k not in ('GH_HOST', 'GITLAB_HOST')}
     cmd = shlex.join([sys.executable, str(Path(__file__).resolve())])
     env.update(TMPDIR=str(root), XDG_STATE_HOME=str(root / 'state'), XDG_CACHE_HOME=str(root / 'cache'),
                PATH=str(root) + os.pathsep + env['PATH'], PR_FIXTURE=str(root), EDITOR='true',
@@ -89,6 +90,17 @@ def check(binary, root):
 
     def git(*args, cwd=repo):
         return subprocess.check_output(['git', *args], cwd=cwd, env=env, text=True).strip()
+
+    def check_attribution(cwd=repo):
+        assert git('log', '-1', '--format=%an <%ae>%n%cn <%ce>', cwd=cwd).splitlines() == [
+            'Parser Author <parser@example.invalid>',
+            'Fixture <fixture@example.invalid>',
+        ]
+        trailers = git('log', '-1', '--format=%(trailers:key=Co-authored-by)', cwd=cwd)
+        assert trailers.splitlines() == [
+            'Co-authored-by: Fixture Author <fixture-author@example.invalid>',
+            'Co-authored-by: Fixture Reviewer <reviewer@example.invalid>',
+        ]
 
     def run(*args, expected=0):
         result = subprocess.run([binary, *args], cwd=repo, env=env, input='', capture_output=True,
@@ -110,10 +122,12 @@ def check(binary, root):
     base = git('rev-parse', 'HEAD')
     git('switch', '-qc', 'feature')
     parser.write_text('compatible parser\n')
-    git('commit', '-qam', 'Update the parser')
+    git('commit', '-qa', '--author', 'Parser Author <parser@example.invalid>', '-m', 'Update the parser')
     (repo / 'fixture.txt').write_text('new fixture\n')
     git('add', 'fixture.txt')
-    git('commit', '-qm', 'Add a fixture')
+    git('commit', '-q', '--author', 'Fixture Author <fixture-author@example.invalid>', '-m', 'Add a fixture',
+        '-m', 'Co-authored-by: Fixture Reviewer <reviewer@example.invalid>\n'
+              'Co-authored-by: Parser Author <parser@example.invalid>')
     git('push', '-q', str(upstream), 'feature:refs/pull/42/head', 'feature:refs/merge-requests/42/head')
     git('switch', '-q', 'main')
 
@@ -184,6 +198,7 @@ def check(binary, root):
     assert parser.read_text() == 'uncommitted local changes\n' and git('rev-parse', 'HEAD') == base
     worktree = Path(merge['worktree'])
     assert git('log', '-1', '--format=%s', cwd=worktree) == SUBJECT
+    check_attribution(worktree)
     assert git('rev-list', '--count', f'{base}..HEAD', cwd=worktree) == '1'
     assert git('rev-parse', 'HEAD^', cwd=worktree) == base
     assert git('status', '--porcelain', cwd=worktree) == ''
@@ -207,6 +222,7 @@ def check(binary, root):
     out = run('pr-merge', 'https://gitlab.com/group/repo/-/merge_requests/42', TOPIC)
     assert '✅ Squashed https://gitlab.com/' in out, out
     assert git('rev-parse', 'HEAD^') == base and git('log', '-1', '--format=%s') == SUBJECT
+    check_attribution()
     assert parser.read_text() == 'compatible parser and local behavior\n'
     assert git('status', '--porcelain') == '' and git('for-each-ref', 'refs/gsadv') == ''
 
