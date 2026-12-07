@@ -105,8 +105,10 @@ split preview to write a comment in `$EDITOR`, then confirm posting. In Issues,
 `M` also opens the comment editor.
 In the PRs/MRs tab, `R` asks the AI to review the selected pull/merge request for its
 contributor: merge blockers, logic bugs and similar bugs nearby, questions about the
-approach and follow-ups, written as a short comment. You edit it in `$EDITOR` and
-confirm before gsadv posts it (`gsadv pr-review <PR URL|number> [context]`).
+approach and follow-ups, written as a short comment. In the foreground, edit it in
+`$EDITOR` and confirm posting (`gsadv pr-review <PR URL|number> [context]`). A
+background review saves its final response as an unposted draft. From the PR/MR,
+press `u` to open it and `p` to confirm posting.
 Press `Q` for a quick review based on the description and diff
 (`gsadv pr-review <PR URL|number> --quick`).
 
@@ -144,8 +146,9 @@ runs out.
 The AI launch panel shows the target and agent before starting. Change execution,
 checkout and isolation independently, and press `e` to add instructions. Press
 `,` to choose the agent and save defaults for future launches, or Enter to run with
-the displayed choices. Background runs keep the current tab and selection. In
-**Agents**, you can preview progress with Enter or open the live log with `v`. Press `o`
+the displayed choices. Background runs keep the current tab and selection.
+The **Agents** tab lists the local start date (`YYYY-MM-DD`) first.
+Preview progress with Enter or open the live log with `v`. Press `o`
 in the log to switch to stdout. Press `x` to interrupt, `d` to delete a stopped
 run, or `r` to open saved output. `W` opens the linked run from any source tab.
 From Agents, use `O` to return to the source, `u` for its pending draft, and `D`

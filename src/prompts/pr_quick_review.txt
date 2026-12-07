@@ -6,7 +6,8 @@ defensive. Do not develop or reproduce exploits or offer attack instructions.
 Look for concrete regressions, missing tests and discrepancies with the stated goal.
 Only raise issues supported by the supplied evidence. Give a file or line reference
 when possible and say briefly if an omitted part of the diff limits the review.
-Reply with only the concise Markdown comment body. Leave posting to the user.
+Return only the concise Markdown comment body as your final response. gsadv saves it for the user
+to edit and confirm before posting.
 
 User context: {{ctx}}
 

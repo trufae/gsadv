@@ -835,6 +835,8 @@ fn credits_tui(api Repository, id string) ! {
 	}
 }
 
+const tui_background_run_hint = '🤖 Started background run | W run · L Agents'
+
 fn tui(label_override ?string) {
 	mut api := Repository(GitHub{})
 	mut label := label_override or { '' }
@@ -915,7 +917,7 @@ fn tui(label_override ?string) {
 		mut agents_refreshed := false
 		if pr_reviews.poll() { lists[3].formatted.clear() }
 		if job_started {
-			status = '🤖 Started background run | W run · L Agents'
+			status = tui_background_run_hint
 			agents_checked = time.now().add(-time.second)
 			job_started = false
 		}
@@ -1078,7 +1080,7 @@ fn tui(label_override ?string) {
 				}
 			}
 		}
-		if api.repo != '' && (view == tui_unstaged || !loaded[tui_unstaged])
+		if api.repo != '' && (view in [3, tui_unstaged] || !loaded[tui_unstaged])
 			&& time.since(drafts_checked) >= time.second {
 			drafts_checked = time.now()
 			fresh := api.review_rows() or {
@@ -1297,7 +1299,7 @@ fn tui(label_override ?string) {
 		} else if view == tui_unstaged {
 			'SOURCE / REVIEW'
 		} else if view == tui_agents {
-			'STATE        TASK / TARGET'
+			'${'DATE':-10} ${'STATE':-12} TASK / TARGET'
 		} else if view == 1 {
 			if w < 40 { 'SUBJECT' } else if w < 80 { '   COMMIT     SUBJECT' } else {
 				'   ${'COMMIT':-10} ${'DATE':-10} ${table_cell('ADVISORY', commit_advisory_width)} SUBJECT'
@@ -1401,6 +1403,12 @@ fn tui(label_override ?string) {
 				filter_hint = '${review.status.symbol()} ${review_hint} | ${filter_hint}'
 			}
 		}
+		draft_hint := if view == 3 && input != '' && drafts.any(it[0] == input) {
+			'Unposted draft · u opens it, then p confirms posting'
+		} else { '' }
+		if draft_hint != '' && status in ['', tui_background_run_hint] && pending_action == '' {
+			filter_hint = '${draft_hint} | ${filter_hint}'
+		}
 		if w < tracker_details_width && view in [2, 3] && selected >= 0 && status == '' && pending_action == '' {
 			date, author := tracker_row_details(active_entries[selected])
 			filter_hint = '${date} ${author} | ${filter_hint}'
@@ -1434,7 +1442,10 @@ fn tui(label_override ?string) {
 				if h - frame.len > preview_header_min {
 					badge := if run_badge == '' { '' } else { ' ' + run_badge }
 					refreshing := if preview.refreshing && preview.requested { ' · refreshing…' } else { '' }
-					frame << term.inverse(' Preview ${preview.title}${badge}${refreshing} ')
+					title := ' Preview ${preview.title}${badge}${refreshing} '
+					frame << term.inverse(if draft_hint == '' { title } else {
+						clip_line(title, width - tui_text_width(draft_hint) - 2) + '· ' + draft_hint
+					})
 				}
 				if view == 3 && h - frame.len > 1 { frame << pr_preview_tab_line(preview.pr_kind, width) }
 			}
@@ -2100,6 +2111,8 @@ fn tui(label_override ?string) {
 							entry := active_entries[selected]
 							content_cache.delete(preview_cache_key(view, entry))
 							if split { preview = start_preview(view, entry, content_cache) or { TuiPreview{} } }
+						} else if view == 3 && selected >= 0 && split && preview.pr_kind == .comments {
+							preview = start_preview(view, active_entries[selected], content_cache, .comments) or { TuiPreview{} }
 						}
 					}
 					'git' {

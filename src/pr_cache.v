@@ -31,6 +31,14 @@ fn read_pr_document(path string) ?PrDocument {
 	return json2.decode[PrDocument](os.read_file(path) or { return none }) or { return none }
 }
 
+fn invalidate_pr_comments(target Source) {
+	if target.kind !in ['pull', 'merge_requests'] { return }
+	path := pr_document_path(target.url, .comments)
+	mut guard := acquire_local_guard(path + '.lock') or { return }
+	defer { guard.release() }
+	os.rm(path) or {}
+}
+
 fn (api Repository) fetch_pr_document(row []string, kind PrDocumentKind) !string {
 	match kind {
 		.description { return api.source_description(api.source(row[0])!) }

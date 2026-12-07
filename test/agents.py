@@ -73,6 +73,7 @@ def check(binary, root):
     gh.write_text(f"""#!/bin/sh
 case "$*" in
     *"/issues?"*) printf '%s\\t42\\tissue\\topen\\tFixture issue\\t0\\n' '{ISSUE}' ;;
+    *"/issues/42/comments?"*) ;;
     *"/issues/42"*) printf 'Fixture issue evidence\\n' ;;
 esac
 """)
@@ -197,6 +198,9 @@ esac
             ui.expect('Agents')
             ui.send('L')
             ui.expect('[Agents 1 (all)]')
+            ui.expect(f'{"DATE":<10} {"STATE":<12} TASK / TARGET')
+            started = time.strftime('%Y-%m-%d', time.localtime(job['started']))
+            ui.expect(f'{started} {"running":<12} issue-fix {ISSUE}')
             ui.expect(job['id'])
             ui.send('x')
             ui.expect('Interrupt agent run')

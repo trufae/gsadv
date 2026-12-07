@@ -129,12 +129,17 @@ fn (api Repository) submit_review_draft(path string, draft ReviewDraft, check_ve
 	}
 	if check_version { read_draft_version(path, draft.updated)! }
 	if draft.body.trim_space() == '' { return error('Draft is empty') }
+	mut comment_target := Source{}
 	result := match draft.kind {
 		'review' { apply_review_proposal(api, draft.url, draft.original, draft.body)! }
 		'new' { api.create_saved_advisory(parse(draft.body)!, draft.advisory_label)! }
-		else { api.comment(api.discussion_source(draft.url, .mixed)!, draft.body)! }
+		else {
+			comment_target = api.discussion_source(draft.url, .mixed)!
+			api.comment(comment_target, draft.body)!
+		}
 	}
 	write_private_file(path + '.receipt', result) or { eprintln('Could not save submission receipt for ${result}: ${err}') }
 	remove_review_draft(path) or { eprintln('Could not clear the submitted draft: ${err}') }
+	invalidate_pr_comments(comment_target)
 	return result
 }

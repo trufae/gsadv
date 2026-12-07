@@ -53,6 +53,9 @@ fn run_detached_workflow(path string, run AgentRun, session EditSession) ! {
 		'review', 'pr-review', 'issue-review' {
 			result := finish_batch_review(dir, session, false)!
 			println('Review draft: ${result.file}')
+			if session.kind == 'pr-review' {
+				println('Open the draft in Unstaged and press p to confirm posting, or run gsadv post-review ${os.quoted_path(dir)} --yes.')
+			}
 		}
 		'local-review', 'source-review' {
 			file := prepare_comment(dir, session, false, '')!

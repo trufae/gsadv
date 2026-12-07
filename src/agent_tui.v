@@ -10,6 +10,8 @@ fn agent_tui_rows(runs []AgentRun) [][]string {
 }
 
 fn agent_tui_row(entry []string) string {
+	started := entry[8].i64()
+	date := if started > 0 { time.unix(started).local().get_fmt_date_str(.hyphen, .yyyymmdd) } else { '-' }
 	badge := if entry[10] == '' { agent_state_symbol(entry[1]) } else { status_icon('📝', '[draft]') }
 	target := entry[3].replace('\x1b', r'\x1b').replace('\n', ' ').replace('\r', ' ')
 	label := if entry[2] == 'pr-merge' { '${badge} ${entry[2]} ${target}' } else { '${entry[2]} ${target} ${badge}' }
@@ -19,7 +21,7 @@ fn agent_tui_row(entry []string) string {
 		'interrupting', 'interrupted' { '33' }
 		else { '36' }
 	}
-	return '${tui_accent('${entry[1]:-12}', accent)} ${label}'
+	return '${date:-10} ${tui_accent('${entry[1]:-12}', accent)} ${label}'
 }
 
 fn agent_state_symbol(state string) string {

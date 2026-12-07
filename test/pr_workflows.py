@@ -18,6 +18,7 @@ TOPIC = 'Keep the compatible parser behavior'
 SUBJECT = 'Add the compatible parser behavior'
 DESCRIPTION = 'The parser should keep accepting fixtures.'
 DIFF = 'diff --git a/parser.txt b/parser.txt\n-old parser\n+compatible parser'
+REVIEW = 'Please include a fixture covering the old parser behavior.'
 
 
 def forge():
@@ -33,22 +34,31 @@ def forge():
         print(f'{PR}\t42\tPR\topen\tCompatible parser\t0\t2026-01-01T00:00:00Z\tparser-dev')
     elif endpoint.startswith('repos/owner/repo/issues/42/comments?'):
         print(json.dumps(dict(author='alice', created_at='2026-01-01T00:00:00Z', body='Fixture discussion')))
+        posted = root / 'posted'
+        if posted.exists():
+            print(json.dumps(dict(author='reviewer', created_at='2026-01-01T00:00:01Z',
+                                  body=json.loads(posted.read_text())['body'])))
     elif endpoint.startswith('repos/owner/repo/pulls/42/comments?'):
         return
     elif endpoint == 'repos/owner/repo/pulls/42':
-        kind = 'diff' if 'Accept: application/vnd.github.diff' in args else 'description'
+        kind = 'diff' if any(f'Accept: application/vnd.github.{fmt}' in args for fmt in ('diff', 'patch')) else 'description'
         with (root / 'reads').open('a') as log:
             print(kind, file=log)
-        print(DIFF if kind == 'diff' else json.dumps({'body': DESCRIPTION}))
+        if kind == 'diff':
+            print(DIFF)
+        elif '--jq' in args:
+            print(DESCRIPTION)
+        else:
+            print(json.dumps({'body': DESCRIPTION}))
     elif not endpoint.endswith('/security-advisories'):
         raise AssertionError(args)
 
 
 def agent():
     prompt = sys.stdin.read()
-    if 'Write a quick review' in prompt:
+    if prompt.startswith('Review pull request') or 'Write a quick review' in prompt:
         assert DESCRIPTION in prompt and DIFF in prompt, prompt
-        print('Please include a fixture covering the old parser behavior.')
+        print(REVIEW)
         return
     assert TOPIC in prompt and 'git merge --squash' in prompt, prompt
     parser = Path('parser.txt')
@@ -244,17 +254,23 @@ def check(binary, root):
         ui.expect('Agent run ')
         screen = ui.expect('Fixture discussion')
         assert '[PRs 1 (open)]' in screen and 'Preview ' + PR in screen, screen
+        ui.expect('Unposted draft · u opens it, then p confirms posting')
+        assert not (root / 'posted').exists()
         ui.send('u')
         ui.expect('old parser behavior')
         ui.send('e')
         ui.expect('Edited fixture review')
         ui.send('p')
         ui.expect('Post comment for ' + PR)
+        assert not (root / 'posted').exists()
         ui.send('y')
         ui.expect('No review drafts for this source')
         assert json.loads((root / 'posted').read_text()) == {'body': 'Edited fixture review\n'}
         ui.send('O')
         ui.expect('[PRs 1 (open)]')
+        ui.expect(DESCRIPTION)
+        ui.send('\t')
+        ui.expect('Edited fixture review')
         ui.send('q')
         ui.expect('/Compatible parser')
         ui.send('q')
@@ -274,6 +290,31 @@ def check(binary, root):
         ui.finish()
     run('post-review', queued['session'], '--yes')
     assert json.loads((root / 'posted').read_text()) == {'body': 'Edited fixture review'}
+
+    env.update(EDITOR='true', GSADV_AI_EXECUTION='foreground')
+    with Terminal(binary, repo, 'tui', env, size=(140, 30), controlling=True) as ui:
+        ui.expect('Reports')
+        ui.send('H\t\t')
+        ui.expect('Compatible parser')
+        ui.send('\n')
+        ui.expect(DESCRIPTION)
+        ui.send('\t')
+        ui.expect('Edited fixture review')
+        ui.send('R')
+        ui.expect('Execution    Foreground')
+        ui.send('\n')
+        ui.expect('Post this comment to ' + PR)
+        ui.expect(REVIEW)
+        assert json.loads((root / 'posted').read_text()) == {'body': 'Edited fixture review'}
+        ui.send('y\n')
+        ui.expect(f'Comment posted: {PR}#issuecomment-1')
+        ui.expect('Press Enter to return')
+        ui.send('\n')
+        ui.expect('[Comments]')
+        ui.expect(REVIEW)
+        assert json.loads((root / 'posted').read_text()) == {'body': REVIEW}
+        ui.send('qq')
+        ui.finish()
 
 
 if __name__ == '__main__':

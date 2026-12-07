@@ -388,7 +388,8 @@ fn (mut preview TuiPreview) poll(mut cache map[string]TuiPreviewResult) bool {
 		preview.doc.status = ''
 		preview.refreshing = false
 	}
-	cache_preview(mut cache, preview.cache_key, result)
+	// PR/MR comments use the disk cache so a post can invalidate the saved snapshot.
+	if preview.seen_row.len == 0 || preview.pr_kind != .comments { cache_preview(mut cache, preview.cache_key, result) }
 	return true
 }
 

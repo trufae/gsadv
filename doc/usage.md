@@ -149,6 +149,8 @@ save a local Markdown draft without opening an editor. The drafts appear in
 `post-review <session> --yes --json` to post it and record a receipt. Use
 `comment <URL> --file <path|-> --yes` for a comment you prepared separately.
 Add `--quick` to `pr-review` to base the draft on the description and diff only.
+For `pr-review --detach`, use the recovery path from the completed agent run as
+the session for `post-review`.
 
 ### Merge a PR or MR locally
 

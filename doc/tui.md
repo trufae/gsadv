@@ -118,7 +118,8 @@ runs exist for the same request, the newest active run takes precedence.
 
 Background launches keep the current tab, selection and preview. Press `W` to
 open the selected item's run or `L` to open the **Agents** tab. It lists runs
-across projects and refreshes as their status changes.
+across projects and refreshes as their status changes. The first column shows
+each run's local start date (`YYYY-MM-DD`).
 Use `/` to find a task and `f`/`F` to cycle through states.
 
 | Key | Action |
