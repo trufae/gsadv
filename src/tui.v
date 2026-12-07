@@ -249,69 +249,6 @@ fn tui_dialog(text string) string {
 	return ''
 }
 
-const tui_help = 'tab/shift-tab, l/h or right/left: next/previous view (commits/issues/PRs or MRs/advisories/Reports/Follow-ups/Unstaged/Agents)
-H/L: first/last view
-j/k or mouse wheel: move; J/K or PgDn/PgUp (AvPág/RePág): move ten rows
-g/G jump to the first/last row
-a: actions for the selected item; the panel lists only what applies to the current tab
-m: mark the selected item for everyone using gsadv on this repository (other terminals
-   update within a second): * important, @ work in progress, 📌 pin to the top,
-   - ignore (dim, sort last), ! invalid (with a reason), ✓ fixed (advisories and follow-ups).
-   In the mark menu, f sets fixed and u removes the mark.
-   The mark, who set it, when and its note appear below the list.
-   Marks are manual triage decisions, separate from advisory and release state.
-Enter: preview the selected item below the list
-   Up/Down or j/k select items. Enter or n/p scroll by line. h/l scroll by page. q closes the preview.
-v: full-screen view; e: edit advisory or report; r: AI review
-In the pull/merge requests tab, Enter previews the conversation and v opens the diff.
-n: new advisory: a AI draft, m manual draft, i import the ADVISORY.md of the finding
-   referenced by the commit message (ANT-...) or of the selected report;
-   the commits tab shows 📝 for a local draft, followed by the linked advisory ID when available
-N: write a draft manually from a template in \$EDITOR
-M: edit and post a discussion comment in Issues, or merge locally with AI in PRs/MRs
-In PRs/MRs, Q drafts a quick review from the description and diff, D writes a comment,
-and W opens the associated squash run in Agents when available.
-t: change the selected issue or pull/merge request title
-E: edit its description in \$EDITOR
-In Issues, S implements locally, R investigates requirements and B finds related issues.
-R and B draft comments for review. In PRs/MRs, R drafts a review for the contributor.
-Unstaged shows unposted issue and PR/MR reviews. Press u in Issues or PRs/MRs
-   to find drafts for the selected item. Enter previews a draft; v opens the full text.
-b: find similar bugs using the selected advisory or source as a template
-C: manage advisory credits (finder, reporter, fix developer and other roles)
-c: request CVE; d: accept/reopen as draft; p: publish; x: close
-i: mark the selected item invalid (with a reason); I: remove its mark
-s: advisory status; f/F: next/previous state filter in the current tab
-Issues and PRs/MRs start with open items. Each tab remembers its state filter.
-/: filter the current list by text (Enter applies; empty clears; Esc cancels)
-Ctrl+R reloads. A cycles the AI agent.
-,: project settings saved in .gsadv.ini: issues/PRs/MRs label (empty shows all labels),
-   commits git log -E --grep regex (empty shows all), antfind and attic directories
-Reports: REPORT.md files under antfind, skipping attic; Enter previews, e edits, f/F severity,
-   a then f confirms the bug, then fixes and commits locally (OSS-SCAN - <id>).
-   a then F reviews and applies the suggested patch without building or running it, then drafts
-   the advisory from the files already in the report directory.
-   a false positive is marked invalid. w views agent output (WIP.txt), o views the result (RESULT.md),
-   and d views the advisory draft (ADVISORY.md); n on the fix commit or report imports it or
-   drafts the advisory from it with AI.
-   STATE: 🤖 agent running, 🛑 stopped, 👍 confirmed, 📝 advisory draft, ❌ invalid or false positive,
-   🔧 already fixed, ❓ inconclusive, ✅ finished without a verdict.
-   b saves similar bugs to SIMILAR.md (s views it). t moves the report to the attic.
-Follow-ups: items under Left unfixed in RESULT.md files. Enter previews the item,
-   o opens RESULT.md, a then f asks AI for a local fix, and m then f marks it fixed.
-   Use f/F in the list to filter open or fixed items.
-?: this help; q or Ctrl+C: quit
-
-Severity: 🔴 critical, 🟠 high, 🟡 medium, 🟢 low, ⚪ unknown.
-Commit circles use linked advisory severity or a keyword estimate from the subject.
-Release: 🟢 released, 🟡 prerelease, 🔵 draft, 🟠 upcoming,
-🔴 no release, 🟣 mixed, ⚪ unknown.
-States: triage (private report), draft, published, closed.
-CVE assignment is separate from the advisory state and happens asynchronously.
-Use s to check the assigned CVE; GitHub REST does not expose pending requests.
-requested* means gsadv recorded an accepted request locally, across restarts.
-It is not a live queue status; s shows when the request was accepted.'
-
 // Suggested actions depend on the advisory lifecycle, independently of CVE assignment.
 fn advisory_actions(a []string) []string {
 	if a.len < 5 {
@@ -1854,12 +1791,6 @@ fn tui(label_override ?string) {
 					loader.request(api, .reports, true)
 					loader.request(api, .follow_ups, true)
 				}
-			}
-			'A' {
-				// cycle the agent; a custom GSADV_AI is replaced by the presets
-				cur := agents.index(setting('AI') or { agents[0] })
-				os.setenv('GSADV_AI', agents[(cur + 1) % agents.len], true)
-				status = 'agent: ${os.getenv('GSADV_AI')}'
 			}
 			'\x12' {
 				agents_checked = time.now().add(-time.second)

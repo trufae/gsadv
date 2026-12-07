@@ -87,7 +87,6 @@ Keys:
 | `f` / `F` | cycle all / triage / draft / published / closed forward / backward, wrapping at either end |
 | `/` | enter a case-insensitive text filter for the current list; empty input clears it |
 | `,` | edit project settings, including the shared issues/PRs/MRs label |
-| `A` | cycle the AI agent preset |
 | `Ctrl+R` | reload the current queries and local Git status |
 | `?` | show all keys and the active AI agent |
 | `q` / `Ctrl+C` | quit from the main list |
@@ -298,7 +297,6 @@ It refreshes with `Ctrl+R` and after returning from a viewer, editor or AI workf
 Tabs occupy the second row, with the active view in brackets and the advisory state filter
 and issue label shown when space permits. Narrow windows omit counts and filters before
 falling back to the active tab; short windows prioritize the tab row over repository details.
-Pressing `A`
-cycles through `claude -p`, `codex exec -`, `pmai --progress "$(cat)"` and
-`opencode run "$(cat)"`; a custom `GSADV_AI` is
-replaced by the first preset. The selected agent appears in the status line and `?` help.
+Choose the agent in Settings (`,`). The saved project choice and any active
+environment override appear on the `ai` row. The launch panel and `?` help
+show the effective agent.

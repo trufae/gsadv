@@ -126,7 +126,7 @@ Follow-ups, Unstaged, and Agents.
 
 The AI launch panel shows the target and agent before starting. Change execution,
 checkout and isolation independently, and press `e` to add instructions. Press
-`,` to save project defaults for future launches, or Enter to run with the displayed
+`,` to choose the agent and save project defaults for future launches, or Enter to run with the displayed
 choices. The default background destination is **Agents**, where
 you can preview progress with Enter or open the live log with `v`. Press `o`
 in the log to switch to stdout. Press `x` to interrupt, `d` to delete a

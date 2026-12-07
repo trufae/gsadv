@@ -9,7 +9,7 @@ The agent is any command that reads the prompt on stdin. Set it with `GSADV_AI`.
 | `pmai --progress "$(cat)"` | progress on stderr; reads the prompt from the argument instead of stdin |
 | `opencode run "$(cat)"` | OpenCode noninteractive mode; passes the prompt as one argument |
 
-In the TUI, `A` cycles between these four presets.
+In the TUI, press `,` for Settings and select `ai` to choose a preset or enter a custom command. Settings also opens from the Actions and launch panels.
 
 ## Progress and recovery
 
