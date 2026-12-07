@@ -34,6 +34,10 @@ position. They request open items at startup. Press `f` for closed items or `F` 
 all states from the default view. On GitHub, `closed` includes merged and unmerged PRs.
 GitLab MRs also have a merged filter.
 
+At 72 columns or more the lists include **UPDATED** (YYYY-MM-DD) and **AUTHOR**.
+In narrower terminals the selected row's date and author appear in the status line.
+At 110 columns or more, the linked advisory also has its own column.
+
 Press `,` to edit the shared label in project settings. Ctrl+U then Enter clears
 the label to include all labels. Escape or Ctrl+C cancels. Changing the label resets
 both lists to their first row and preserves their state filters and text searches.

@@ -8,6 +8,7 @@ struct TrackerItem {
 	title string
 	comments int
 	updated_at string
+	author string
 	mark ?Mark
 }
 
@@ -35,6 +36,7 @@ fn tracker_item(row []string, marks map[string]Mark) !TrackerItem {
 		title: row[4]
 		comments: (row[5] or { '' }).int()
 		updated_at: row[6] or { '' }
+		author: row[7] or { '' }
 		mark: mark_for(marks, row[0])
 	}
 }

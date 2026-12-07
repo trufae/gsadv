@@ -65,6 +65,20 @@ fn test_rows_fit_every_width() {
 	assert term.strip_ansi(issue_row(['url', '7', 'PR', 'open', 'Fix', '3'], []string{}, 60, -1)) == '#7 PR open 3 ● Fix'
 }
 
+fn test_tracker_metadata_in_responsive_rows() {
+	entry := ['https://example.com/pull/42', '42', 'MR', 'opened', 'Fix parser', '3', '2026-12-05T12:30:46Z', 'parser-dev']
+	for width in [72, 100, 110, 140] {
+		columns := tracker_columns(width)
+		formatted := term.strip_ansi(issue_row(entry, []string{}, width, 0))
+		assert formatted.index('2026-12-05') == columns.index('UPDATED')
+		assert formatted.index('@parser-dev') == columns.index('AUTHOR')
+		assert formatted.index('Fix parser') == columns.index('TITLE')
+	}
+	assert issue_row(entry, []string{}, 60, 0).ends_with('Fix parser')
+	date, author := tracker_row_details(entry[..7])
+	assert date == '2026-12-05' && author == '-'
+}
+
 fn test_unread_counts_changes_since_last_view() {
 	old := os.getenv('XDG_CACHE_HOME')
 	dir := os.join_path(os.temp_dir(), 'gsadv-seen-${os.getpid()}')

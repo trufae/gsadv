@@ -246,7 +246,7 @@ fn (api GitLab) tracker_path(query IssueQuery) string {
 
 fn gitlab_tracker_row(item GitLabIssue, kind IssueKind) []string {
 	return [gitlab_web_url(item.web_url), item.iid.str(), if kind == .pulls { 'MR' } else { 'issue' },
-		item.state, item.title, item.user_notes_count.str(), item.updated_at]
+		item.state, item.title, item.user_notes_count.str(), item.updated_at, item.author.username]
 }
 
 fn (api GitLab) list_issues(query IssueQuery) ![][]string {

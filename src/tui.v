@@ -1315,14 +1315,12 @@ fn tui(label_override ?string) {
 			'SOURCE / REVIEW'
 		} else if view == tui_agents {
 			'STATE        TASK / TARGET'
-		} else if w < 40 {
-			if view == 1 { 'SUBJECT' } else { 'NUMBER TITLE' }
-		} else if w < 80 {
-			if view == 1 { '   COMMIT     SUBJECT' } else { 'NUMBER TYPE STATE COMMENTS TITLE' }
 		} else if view == 1 {
-			'   ${'COMMIT':-10} ${'DATE':-10} ${table_cell('ADVISORY', commit_advisory_width)} SUBJECT'
+			if w < 40 { 'SUBJECT' } else if w < 80 { '   COMMIT     SUBJECT' } else {
+				'   ${'COMMIT':-10} ${'DATE':-10} ${table_cell('ADVISORY', commit_advisory_width)} SUBJECT'
+			}
 		} else {
-			'${'NUMBER':-8} ${'TYPE':-5} ${'STATE':-7} ${'COMMENTS':8} ${'ADVISORY':-20} TITLE'
+			tracker_columns(w)
 		}
 		mut body := []string{}
 		for entry in rows[list_top_row..int_min(rows.len, list_top_row + page)] {
@@ -1405,7 +1403,11 @@ fn tui(label_override ?string) {
 			'No advisory selected; N writes a draft manually; n drafts from a commit, issue or PR'
 		}
 		filter_label := if view == tui_unstaged && draft_source != '' { draft_source } else { queries[view] }
-		filter_hint := if filter_label == '' { hint } else { '/${filter_label} | ${hint}' }
+		mut filter_hint := if filter_label == '' { hint } else { '/${filter_label} | ${hint}' }
+		if w < tracker_details_width && view in [2, 3] && selected >= 0 && status == '' && pending_action == '' {
+			date, author := tracker_row_details(active_entries[selected])
+			filter_hint = '${date} ${author} | ${filter_hint}'
+		}
 		column_line := term.dim(marked_row(columns, '', w))
 		mut headers := if split {
 			[term.bold(tab_line), column_line]

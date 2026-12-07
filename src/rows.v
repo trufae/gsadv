@@ -86,21 +86,42 @@ fn unread_badge(n int) string {
 	}
 }
 
+const tracker_details_width = 72
+const tracker_advisory_width = 110
+const tracker_author_width = 15
+
+fn tracker_row_details(item []string) (string, string) {
+	updated := (item[6] or { '' }).trim_space().all_before('T').all_before(' ')
+	author := item[7] or { '' }
+	return if updated == '' { '-' } else { updated }, if author == '' { '-' } else { '@${author}' }
+}
+
+fn tracker_columns(w int) string {
+	if w < 40 { return 'NUMBER TITLE' }
+	if w < tracker_details_width { return 'NUMBER TYPE STATE COMMENTS TITLE' }
+	linked := if w >= tracker_advisory_width { '${'ADVISORY':-20} ' } else { '' }
+	return '${'NUMBER':-8} ${'TYPE':-5} ${'STATE':-7} ${'COMMENTS':8} ${'UPDATED':-10} ${table_cell('AUTHOR', tracker_author_width)} ${linked}TITLE'
+}
+
 fn issue_row(item []string, a []string, w int, unread int, task_badge ...string) string {
 	if item.len < 5 {
 		return clip_line(item.join(' '), line_width(w))
 	}
-	mark := if a.len < 5 { term.dim('${'-':-20}') } else { color(a[1], '${a[0]:-20}') }
 	comments := if item.len > 5 { item[5] } else { '-' }
 	badge := unread_badge(unread)
 	styled := term.can_show_color_on_stdout() && badge != ''
 	task := task_badge[0] or { '' }
 	title := (if task == '' { '' } else { task + ' ' }) + if styled { term.bold(item[4]) } else { item[4] }
 	news := if badge == '' { '' } else if styled { ' ' + term.red(badge) } else { ' ' + badge }
-	pad := ' '.repeat(int_max(0, 8 - comments.len - if badge == '' { 0 } else { 1 + badge.runes().len }))
-	line := if w < 40 { '#${item[1]}${news} ${title}' } else if w < 80 {
-		'#${item[1]} ${item[2]} ${item[3]} ${comments}${news} ${title}'
-	} else { '${'#' + item[1]:-8} ${item[2]:-5} ${item[3]:-7} ${pad}${comments}${news} ${mark} ${title}' }
+	if w < 40 { return clip_line('#${item[1]}${news} ${title}', line_width(w)) }
+	if w < tracker_details_width {
+		return clip_line('#${item[1]} ${item[2]} ${item[3]} ${comments}${news} ${title}', line_width(w))
+	}
+	pad := ' '.repeat(int_max(0, 8 - comments.len - tui_text_width(news)))
+	date, author := tracker_row_details(item)
+	author_cell := if w >= 500 { table_cell(author, int_max(tracker_author_width, tui_text_width(author))) } else { table_cell(author, tracker_author_width) }
+	mark := if w < tracker_advisory_width { '' } else if a.len < 5 { term.dim('${'-':-20}') + ' ' } else { color(a[1], '${a[0]:-20}') + ' ' }
+	line := '${'#' + item[1]:-8} ${item[2]:-5} ${item[3]:-7} ${pad}${comments}${news} ${table_cell(date, 10)} ${author_cell} ${mark}${title}'
 	return clip_line(line, line_width(w))
 }
 

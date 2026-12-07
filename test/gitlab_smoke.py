@@ -107,7 +107,7 @@ def stub():
                     if query['state'][0] not in ['all', state]:
                         continue
                     target = 'issues' if kind == 'issue' else 'pull'
-                    print(f'https://{host}/owner/repo/{target}/{number}\t{number}\t{kind}\t{state}\t{title}\t{comments}\t{updated}')
+                    print(f'https://{host}/owner/repo/{target}/{number}\t{number}\t{kind}\t{state}\t{title}\t{comments}\t{updated}\tgithub-dev')
                 if os.environ.get('FAIL_WATCH'):
                     sys.exit('fixture: page two unavailable')
                 return
@@ -294,7 +294,8 @@ def main():
         subprocess.run(['git', '-C', str(root), 'remote', 'add', 'origin', 'git@gitlab.com:group/sub/repo.git'], check=True)
         (root / 'issues.json').write_text(json.dumps({'42': dict(iid=42, title='Original report',
             description='Original details. CVE-2026-12345', confidential=True, state='opened',
-            labels=['security-advisory', 'cve'], web_url='https://gitlab.com/group/sub/repo/-/issues/42')}))
+            labels=['security-advisory', 'cve'], web_url='https://gitlab.com/group/sub/repo/-/issues/42',
+            updated_at='2026-11-30T16:20:00Z', author={'username': 'reporter'})}))
 
         def run(*args, expected=0, stdin='', overrides=None, cwd=root):
             p = subprocess.run([binary, *args], cwd=cwd, env=dict(env, **(overrides or {})),
@@ -583,12 +584,14 @@ def batch_checks(binary, root, env, calls):
     initial = [[17, 'issue', 'open', 'First issue', 1, when], [42, 'PR', 'open', 'First pull', 0, when]]
     snapshot.write_text(json.dumps(initial))
     pull = 'https://github.com/owner/repo/pull/42'
-    assert js(*github, 'issues', '--kind', 'issue', '--state', 'open')[0]['number'] == 17
+    issue = js(*github, 'issues', '--kind', 'issue', '--state', 'open')[0]
+    assert issue['number'] == 17 and issue['updated_at'] == when and issue['author'] == 'github-dev'
     assert [r['url'] for r in js(*github, 'prs')] == [pull]
     assert 'Discussion evidence' in js(*github, 'pr', '42')['text']
     assert 'diff --git' in batch(*github, 'pr', '42', '--diff').stdout
     assert 'Follow-up evidence' in js('issue', '42')['text']
-    assert js('prs', '--state', 'merged')[0]['kind'] == 'mr'
+    merge_request = js('prs', '--state', 'merged')[0]
+    assert merge_request['kind'] == 'mr' and merge_request['author'] == 'alice'
 
     i = len(calls())
     assert js('mark', pull, 'pinned')['kind'] == 'pin'
@@ -937,6 +940,7 @@ if path.name == 'view.md':
         os.write(master, b'\t')
         issues = until('[issues 1 (opened)]')
         assert 'Reviewed report' in issues and 'Fix parser' not in issues
+        assert '2026-11-30' in issues and '@reporter' in issues
         os.write(master, b'a')
         menu = until('Choose a key')
         assert 'M post a discussion comment' in menu and 'S implement the issue locally' in menu
@@ -970,7 +974,8 @@ if path.name == 'view.md':
         os.write(master, b'f')
         until('[MRs 0 (closed)]')
         os.write(master, b'f')
-        until('[MRs 1 (merged)]')
+        mrs = until('[MRs 1 (merged)]')
+        assert '2026-12-01' in mrs and '@alice' in mrs
         os.write(master, b'\x1b[Z')
         issues = until('[issues ')
         assert '(opened)]' in issues and 'Reviewed report' in issues

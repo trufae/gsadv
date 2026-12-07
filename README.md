@@ -166,6 +166,8 @@ The shared issue/PR/MR label filter is the `label` setting (press `,`); it is em
 by default, which shows all labels. The Issues and PRs/MRs tabs load open items by default.
 Press `f` for closed items or `F` for all states from the default view. GitLab MRs
 also have a merged filter. Each tab remembers its state and text filters.
+The tracker lists show the last update date and the author's username. In narrow
+terminals these details appear in the status line for the selected row.
 Results load in the background. The last complete result for each repository,
 label and state appears immediately on later runs while gsadv refreshes it.
 The cache lives under `$XDG_CACHE_HOME/gsadv/` or `~/.cache/gsadv/` by default.

@@ -29,7 +29,8 @@ def forge():
         (root / 'posted').write_text(Path(args[args.index('--input') + 1]).read_text())
         print(PR + '#issuecomment-1')
     elif '/issues?' in endpoint:
-        print(f'{PR}\t42\tPR\topen\tCompatible parser\t0\t2026-01-01T00:00:00Z')
+        assert '.user.login' in args[args.index('--jq') + 1]
+        print(f'{PR}\t42\tPR\topen\tCompatible parser\t0\t2026-01-01T00:00:00Z\tparser-dev')
     elif endpoint.startswith('repos/owner/repo/issues/42/comments?'):
         print('Fixture discussion')
     elif endpoint == 'repos/owner/repo/pulls/42':
@@ -125,6 +126,8 @@ def check(binary, root):
         ui.expect('Reports')
         ui.send('H\t\t')
         ui.expect('Compatible parser')
+        ui.expect('2026-01-01')
+        ui.expect('@parser-dev')
         ui.send('a')
         menu = ui.expect('Choose a key')
         assert 'M merge with AI' in menu and 'Q quick review' in menu
