@@ -525,7 +525,7 @@ fn (mut list TuiList) filter(entries [][]string, query string, state string, sou
 	list.filtered = true
 }
 
-fn (mut list TuiList) line(index int, entries [][]string, advs [][]string, view int, width int, selected bool, task_badge ...string) string {
+fn (mut list TuiList) line(index int, entries [][]string, advs [][]string, view int, width int, selected bool, badges ...TuiRowBadges) string {
 	if list.width != width {
 		list.formatted.clear()
 		list.width = width
@@ -541,7 +541,7 @@ fn (mut list TuiList) line(index int, entries [][]string, advs [][]string, view 
 			tui_follow_ups { follow_up_row(entries[index], width) }
 			tui_unstaged { entries[index][0] + '  ' + entries[index][1].all_before('\n') }
 				tui_agents { agent_tui_row(entries[index]) }
-			else { issue_row(entries[index], a, width, list.unread[index] or { 0 }, ...task_badge) }
+			else { issue_row(entries[index], a, width, list.unread[index] or { 0 }, false, ...badges) }
 		}
 		normal := marked_row(if kind == 'ignore' { term.dim(term.strip_ansi(line)) } else { line }, mark_symbol(kind), width)
 		list.formatted[index] = TuiRow{normal, tui_selection(normal)}

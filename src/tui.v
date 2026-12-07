@@ -104,24 +104,6 @@ fn list_frame(layout TuiLayout, headers []string, body []string, footers []strin
 	return lines
 }
 
-// List state is indexed by view. The display and navigation share this order.
-const tui_follow_ups = 5
-const tui_unstaged = 6
-const tui_agents = 7
-const tui_tab_order = [1, 2, 3, 0, 4, tui_follow_ups, tui_unstaged, tui_agents]
-
-fn tui_tabs(tabs []string, view int, width int) string {
-	short := tabs.map(it.all_before(' '))
-	mut active := short.clone()
-	active[view] = tabs[view]
-	for labels in [tabs, active, short] {
-		line := labels.map(if it == labels[view] { term.inverse('[${it}]') } else { it }).join(' | ')
-		plain := term.strip_ansi(line)
-		if clip_line(plain, width) == plain { return line }
-	}
-	return term.inverse(clip_line('[${tabs[view]}]', width))
-}
-
 struct TuiScreen {
 mut:
 	lines []string
@@ -1261,15 +1243,19 @@ fn tui(label_override ?string) {
 		}
 		records_title := if api.provider == 'gitlab' { 'disclosures' } else { 'advisories' }
 		prs_title := if api.provider == 'gitlab' { 'MRs' } else { 'PRs' }
-		mut tabs := ['${records_title} ${visible[0].len} (${lists[0].state})', 'commits ${visible[1].len}',
-			'issues ${visible[2].len} (${lists[2].state})', '${prs_title} ${visible[3].len} (${lists[3].state})',
-			'Reports ${visible[4].len} (${lists[4].state})',
-			'Follow-ups ${visible[tui_follow_ups].len} (${lists[tui_follow_ups].state})',
-			'Unstaged ${visible[tui_unstaged].len}',
-			if view == tui_agents { 'Agents ${visible[tui_agents].len} (${lists[tui_agents].state})' } else { 'Agents' }]
+		mut tabs := [
+			TuiTab{records_title, '🛡️', 'S', '${visible[0].len} (${lists[0].state})'},
+			TuiTab{'commits', '📜', 'C', '${visible[1].len}'},
+			TuiTab{'issues', '🐛', 'I', '${visible[2].len} (${lists[2].state})'},
+			TuiTab{prs_title, '🔀', 'P', '${visible[3].len} (${lists[3].state})'},
+			TuiTab{'Reports', '📋', 'R', '${visible[4].len} (${lists[4].state})'},
+			TuiTab{'Follow-ups', '📌', 'F', '${visible[tui_follow_ups].len} (${lists[tui_follow_ups].state})'},
+			TuiTab{'Unstaged', '✏️', 'U', '${visible[tui_unstaged].len}'},
+			TuiTab{'Agents', '🤖', 'A', '${visible[tui_agents].len} (${lists[tui_agents].state})'},
+		]
 		repo_pending := loader.running(.repository)
 		for v in 0 .. tabs.len {
-			if !loaded[v] { tabs[v] += if v !in [1, 4, tui_follow_ups] && api.repo == '' && !repo_pending { ' unavailable' } else { ' loading...' } }
+			if !loaded[v] { tabs[v].details += if v !in [1, 4, tui_follow_ups] && api.repo == '' && !repo_pending { ' unavailable' } else { ' loading...' } }
 		}
 		repo_name := if api.repo != '' { '${api.provider}:${api.host}/${api.repo}' } else if repo_pending {
 			'Detecting Git repository (${loader.seconds(.repository)}s)'
@@ -1331,8 +1317,8 @@ fn tui(label_override ?string) {
 					agent_state_symbol(source_runs[agent_source_key(active_entries[entry.index][0])].state)
 				} else { '' }
 				review_badge := if view == 3 { pr_reviews.stamps[active_entries[entry.index][0]].status.symbol() } else { '' }
-				badge := [review_badge, agent_badge].filter(it != '').join(' ')
-				body << lists[view].line(entry.index, active_entries, advs, view, w, entry.index == selected, badge)
+				body << lists[view].line(entry.index, active_entries, advs, view, w, entry.index == selected,
+					TuiRowBadges{task: agent_badge, review: review_badge})
 			}
 		}
 		if n == 0 {

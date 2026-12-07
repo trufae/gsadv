@@ -43,12 +43,12 @@ fn test_rows_fit_every_width() {
 	for w in 1 .. 201 {
 		for line in [row(a, w), commit_row(['abcdef0123456789', '2026-11-09', title], a, w),
 			commit_tag_row('v1.0-界, v2.0 ' + title, w),
-			issue_row(['url', '123456789', 'issue', 'closed', title], []string{}, w, 0),
-			issue_row(['url', '7', 'PR', 'open', title, '12345'], []string{}, w, 0),
-			issue_row(['url', '7', 'PR', 'open', title, '12345'], a, w, 42),
-			issue_row(['url', '7', 'PR', 'open', title, '3'], a, w, -1),
+			issue_row(['url', '123456789', 'issue', 'closed', title], []string{}, w, 0, false),
+			issue_row(['url', '7', 'PR', 'open', title, '12345'], []string{}, w, 0, false),
+			issue_row(['url', '7', 'PR', 'open', title, '12345'], a, w, 42, false, TuiRowBadges{review: '✅'}),
+			issue_row(['url', '7', 'PR', 'open', title, '3'], a, w, -1, false),
 			row(['error:', title], w), commit_row(['error:', title], a, w),
-			issue_row(['error:', title], []string{}, w, 0)] {
+			issue_row(['error:', title], []string{}, w, 0, false)] {
 			plain := term.strip_ansi(line)
 			assert utf8.validate_str(plain)
 			mut width := 0
@@ -59,24 +59,40 @@ fn test_rows_fit_every_width() {
 	}
 	assert row(a, 30).starts_with('Fix')
 	assert commit_row(['short', 'date', title], a, 80).contains('short')
-	assert issue_row(['url', '7', 'PR', 'open', 'Fix', '3'], []string{}, 100, 0).starts_with('#7       PR    open           3 ')
-	assert issue_row(['url', '7', 'PR', 'open', 'Fix', '3'], []string{}, 60, 0) == '#7 PR open 3 Fix'
-	assert term.strip_ansi(issue_row(['url', '7', 'PR', 'open', 'Fix', '3'], []string{}, 100, 2)).starts_with('#7       PR    open         3 ❷ ')
-	assert term.strip_ansi(issue_row(['url', '7', 'PR', 'open', 'Fix', '3'], []string{}, 60, -1)) == '#7 PR open 3 ● Fix'
+	entry := ['url', '7', 'PR', 'open', 'Fix', '3']
+	assert issue_row(entry, []string{}, 100, 0, false).starts_with('#7       open         3 ')
+	assert issue_row(entry, []string{}, 60, 0, false) == '#7 open 3 Fix'
+	assert term.strip_ansi(issue_row(entry, []string{}, 100, 2, false)).starts_with('#7       open       3 ❷ ')
+	assert term.strip_ansi(issue_row(entry, []string{}, 60, -1, false)) == '#7 open 3 ● Fix'
+	assert issue_row(entry, []string{}, 999, 0, true).starts_with('#7       PR    open           3 ')
 }
 
 fn test_tracker_metadata_in_responsive_rows() {
 	entry := ['https://example.com/pull/42', '42', 'MR', 'opened', 'Fix parser', '3', '2026-12-05T12:30:46Z', 'parser-dev']
 	for width in [72, 100, 110, 140] {
 		columns := tracker_columns(width)
-		formatted := term.strip_ansi(issue_row(entry, []string{}, width, 0))
-		assert formatted.index('2026-12-05') == columns.index('UPDATED')
-		assert formatted.index('@parser-dev') == columns.index('AUTHOR')
-		assert formatted.index('Fix parser') == columns.index('TITLE')
+		formatted := term.strip_ansi(issue_row(entry, []string{}, width, 0, false))
+		assert !columns.contains('TYPE')
+		assert !columns.contains('COMMENTS')
+		assert (formatted.index('2026-12-05') or { -1 }) == tui_text_width(columns.all_before('UPDATED'))
+		assert (formatted.index('@parser-dev') or { -1 }) == tui_text_width(columns.all_before('AUTHOR'))
+		assert (formatted.index('Fix parser') or { -1 }) == tui_text_width(columns.all_before('TITLE'))
 	}
-	assert issue_row(entry, []string{}, 60, 0).ends_with('Fix parser')
+	assert tracker_columns(60) == 'NUMBER STATE ${status_icon('💬', 'CMTS')} TITLE'
+	assert issue_row(entry, []string{}, 60, 0, false) == '#42 opened 3 Fix parser'
 	date, author := tracker_row_details(entry[..7])
 	assert date == '2026-12-05' && author == '-'
+}
+
+fn test_review_badge_shares_the_comments_cell() {
+	entry := ['url', '7', 'PR', 'open', 'Fix parser', '3', '2026-12-05', 'parser-dev']
+	badges := TuiRowBadges{task: '[run]', review: '✅'}
+	wide := term.strip_ansi(issue_row(entry, [], 100, 2, false, badges))
+	assert wide.contains('3 ❷ ✅ 2026-12-05')
+	assert wide.ends_with('[run] Fix parser')
+	assert tui_text_width(wide.all_before('2026-12-05')) == tui_text_width(tracker_columns(100).all_before('UPDATED'))
+	assert term.strip_ansi(issue_row(entry, [], 60, 2, false, badges)) == '#7 open 3 ❷ ✅ [run] Fix parser'
+	assert term.strip_ansi(issue_row(entry, [], 35, 2, false, badges)) == '#7 ❷ ✅ [run] Fix parser'
 }
 
 fn test_unread_counts_changes_since_last_view() {
@@ -127,24 +143,6 @@ fn test_small_layouts_and_scroll_limits() {
 	assert list_top(99, 99, 100, 10) == 90
 	assert list_top(90, 0, 100, 10) == 0
 	assert list_top(90, 99, 100, 200) == 0
-}
-
-fn test_tabs_keep_all_views_until_the_compact_row_no_longer_fits() {
-	tabs := ['advisories 12 (all)', 'commits 34', 'issues 5 (label: cve)', 'PRs 7 (label: cve)']
-	assert tui_tabs(tabs, 0, 120) == term.inverse('[advisories 12 (all)]') + ' | commits 34 | issues 5 (label: cve) | PRs 7 (label: cve)'
-	assert tui_tabs(tabs, 1, 40) == 'advisories | ' + term.inverse('[commits 34]') + ' | issues | PRs'
-	assert tui_tabs(tabs, 2, 60) == 'advisories | commits | ' + term.inverse('[issues 5 (label: cve)]') + ' | PRs'
-	assert tui_tabs(tabs, 1, 38) == 'advisories | ' + term.inverse('[commits]') + ' | issues | PRs'
-	assert tui_tabs(tabs, 2, 40) == 'advisories | commits | ' + term.inverse('[issues]') + ' | PRs'
-	assert tui_tabs(tabs, 3, 40) == 'advisories | commits | issues | ' + term.inverse('[PRs]')
-	assert tui_tabs(tabs, 1, 20) == term.inverse('[commits 34]')
-	for view in 0 .. tabs.len {
-		for width in 1 .. 100 {
-			line := term.strip_ansi(tui_tabs(tabs, view, width))
-			assert clip_line(line, width) == line
-			if width >= 20 { assert line.contains('[' + tabs[view].all_before(' ')) }
-		}
-	}
 }
 
 fn test_render_updates_only_changed_rows_without_scrolling() {

@@ -160,7 +160,7 @@ fn cli_tracker_list(cli Cli, api Repository) ! {
 		name := (mark_for(marks, row[0]) or { Mark{} }).kind
 		index := links.find(row[0])
 		adv := advs[index] or { []string{} }
-		println(marked_row(issue_row(row, adv, 999, 0), mark_symbol(name), 999))
+		println(marked_row(issue_row(row, adv, 999, 0, true), mark_symbol(name), 999))
 	}
 }
 

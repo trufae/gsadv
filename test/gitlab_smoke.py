@@ -755,7 +755,7 @@ if path.name == 'view.md':
 
     master, slave = pty.openpty()
     fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack('HHHH', 30, 140, 0, 0))
-    tui_env = dict(env, TERM='xterm-256color', NO_COLOR='', VCOLORS='',
+    tui_env = dict(env, TERM='xterm-256color', NO_COLOR='', VCOLORS='', GSADV_ICONS='',
                    EDITOR=f'{shlex.quote(str(editor))} --fixture',
                    GSADV_GREP='^(Ordinary work|Fix parser|Tagged fix)', GSADV_LABEL='cve', GSADV_SMOKE_HOLD_REQUESTS='1')
     calls_path = root / 'calls'
@@ -809,7 +809,7 @@ if path.name == 'view.md':
         until('local git:')
         os.write(master, b'H')
         commits = until('[commits 3]')
-        assert re.search(r'\[commits 3\].*\| issues\b.*\| MRs\b.*\| disclosures\b.*\| Reports\b.*\| Follow-ups\b', commits), commits
+        assert re.search(r'\[commits 3\].*\| 🐛 issues\b.*\| 🔀 MRs\b.*\| 🛡️ disclosures\b.*\| 📋 Reports\b.*\| 📌 Follow-ups\b', commits), commits
         separator = '── fixture-latest, fixture-v1 ─'
         assert '── fixture-head ─' in commits, commits
         assert 'Prepare fixture release' not in commits, commits
@@ -1092,6 +1092,8 @@ if path.name == 'view.md':
         fcntl.ioctl(master, termios.TIOCSWINSZ, struct.pack('HHHH', 33, 55, 0, 0))
         moved = until('<path> save')
         assert f'\x1b[13;1H\x1b[0mScroll line {line:02}' in moved, moved
+        tab_bar = re.search(r'\x1b\[1;1H[^\r\n]*?\x1b\[K', moved).group()
+        assert '[Reports 1 (all)]' in tab_bar and all(icon in tab_bar for icon in '📜🐛🔀🛡📋📌✏🤖'), tab_bar
         os.write(master, b':w split copy.md\r')
         until('Saved split copy.md')
         assert (root / 'split copy.md').read_bytes() == report.encode()

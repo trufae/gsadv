@@ -130,7 +130,9 @@ Press `Ctrl+Z` to suspend the interface and return to the shell; use `fg` to res
 Switch to the next/previous tab with Tab/Shift-Tab, `l`/`h` or the right/left arrows.
 `H`/`L` jump to the first/last tab.
 The tabs are ordered Commits, Issues, PRs/MRs, Advisories/Disclosures, Reports,
-Follow-ups, Unstaged, and Agents.
+Follow-ups, Unstaged, and Agents. Each tab has an icon. The selected tab shows
+its count and status details, and the other tabs shorten to their icons as space
+runs out.
 
 The AI launch panel shows the target and agent before starting. Change execution,
 checkout and isolation independently, and press `e` to add instructions. Press
@@ -172,8 +174,11 @@ The shared issue/PR/MR label filter is the `label` setting (press `,`); it is em
 by default, which shows all labels. The Issues and PRs/MRs tabs load open items by default.
 Press `f` for closed items or `F` for all states from the default view. GitLab MRs
 also have a merged filter. Each tab remembers its state and text filters.
-The tracker lists show the last update date and the author's username. In narrow
-terminals these details appear in the status line for the selected row.
+The Issues and PRs/MRs tabs show the item number and title, with state and comment
+count when space allows. The comment column is marked with 💬 and also shows the
+GitHub PR review status when available. Wider terminals show the last update
+date and author's username. In narrow terminals these details appear in the
+status line for the selected row.
 Results load in the background. The last complete result for each repository,
 label and state appears immediately on later runs while gsadv refreshes it.
 The cache lives under `$XDG_CACHE_HOME/gsadv/` or `~/.cache/gsadv/` by default.
