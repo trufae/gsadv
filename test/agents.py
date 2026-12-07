@@ -171,10 +171,9 @@ esac
             ui.send('H\t')
             ui.expect('Fixture issue')
             ui.send('S')
-            ui.expect('Extra context')
-            ui.send('\n')
-            choices = ui.expect('AI run [')
-            assert 'New worktree, background' in choices and 'Current checkout, foreground' in choices
+            ui.expect('Current checkout')
+            choices = ui.expect('b worktree background')
+            assert 'Foreground' in choices
             ui.send('b\n')
             ui.expect('[Agents 1 (all)]')
             ui.expect('issue-fix ' + ISSUE)

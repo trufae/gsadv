@@ -18,6 +18,12 @@ const project_settings = [
 	ProjectSetting{'attic', 'Attic', 'directory name (or path below antfind) skipped by Reports and Follow-ups; empty skips nothing'},
 	ProjectSetting{'worktree_dir', '/tmp', 'directory for AI worktrees; relative paths start at the main checkout'},
 	ProjectSetting{'pmai_box', '', 'optional project path or ID for opt-in pmai box runs; empty selects this project'},
+	ProjectSetting{'ai', agents[0], 'agent preset or custom command'},
+	ProjectSetting{'ai_execution', 'foreground', 'foreground or background execution'},
+	ProjectSetting{'ai_checkout', 'current', 'current checkout or a new worktree'},
+	ProjectSetting{'ai_isolation', 'default', 'default, sandbox, or pmai box'},
+	ProjectSetting{'ai_background_view', 'agents', 'open Agents or stay on the selected source'},
+	ProjectSetting{'ai_quick_launch', 'confirm', 'show the launch panel or start Q directly'},
 ]
 
 fn git_checkout_root() ?string {
@@ -92,20 +98,56 @@ fn project_setting(key string) string {
 	return project_settings.filter(it.key == key).map(it.value)[0] or { '' }
 }
 
+fn setting_source(name string, values map[string]string) ?(string, string) {
+	for prefix in ['GSADV', 'GHADV'] {
+		key := '${prefix}_${name}'
+		if value := os.getenv_opt(key) { return value, key }
+	}
+	key := name.to_lower()
+	if value := values[key] { return value, settings_file }
+	git_key := 'gsadv.${key.replace('_', '-')}'
+	r := os.exec(['git', 'config', '--get', git_key])
+	if r.exit_code != 0 { return none }
+	return r.output.trim_right('\r\n'), git_key
+}
+
+fn setting_choices(key string) []string {
+	return match key {
+		'ai' { [...agents, 'custom…'] }
+		'ai_execution' { ['foreground', 'background'] }
+		'ai_checkout' { ['current', 'worktree'] }
+		'ai_isolation' { ['default', 'sandbox', 'box'] }
+		'ai_background_view' { ['agents', 'source'] }
+		'ai_quick_launch' { ['confirm', 'direct'] }
+		else { []string{} }
+	}
+}
+
 // Edit .gsadv.ini in place and return the keys saved. Keys in live show and
 // receive the value the session uses, which may come from flags or the environment.
-fn settings_tui(mut live map[string]string) []string {
+fn settings_tui(mut live map[string]string, groups ...string) []string {
 	path := settings_path()
+	ai_only := (groups[0] or { '' }) == 'ai'
 	mut sel := 0
 	mut top := 0
 	mut status := ''
 	mut saved := []string{}
 	mut screen := TuiScreen{}
+	mut values := parse_ini(os.read_file(path) or { '' })
+	mut effective := map[string]string{}
 	for {
-		values := parse_ini(os.read_file(path) or { '' })
-		mut keys := project_settings.map(it.key)
+		mut keys := project_settings.map(it.key).filter(!ai_only || it.starts_with('ai') || it in ['worktree_dir', 'pmai_box'])
 		for k, _ in values {
-			if k !in keys { keys << k }
+			if !ai_only && k !in keys { keys << k }
+		}
+		if effective.len == 0 {
+			for k in keys {
+				default := project_settings.filter(it.key == k).map(it.value)[0] or { '' }
+				value, origin := setting_source(k.to_upper(), values) or { default, 'default' }
+				effective[k] = if current := live[k] {
+					'${current}  (${if current == value { origin } else { 'session' }})'
+				} else { '${value}  (${origin})' }
+			}
 		}
 		w, h := terminal_size()
 		width := line_width(w)
@@ -115,35 +157,36 @@ fn settings_tui(mut live map[string]string) []string {
 		mut body := []string{}
 		for i in top .. int_min(keys.len, top + layout.page) {
 			k := keys[i]
-			stored := values[k] or { project_settings.filter(it.key == k).map(it.value)[0] or { '' } }
-			value := live[k] or { stored }
-			mut line := '${k}=${value}'
-			if k in live && value != stored {
-				line += term.dim(' (not saved; set by a flag or the environment)')
-			} else if k !in live && os.getenv_opt('GSADV_${k.to_upper()}') != none {
-				line += term.dim(' (GSADV_${k.to_upper()} overrides)')
-			} else if k !in values {
-				line += term.dim(' (default)')
-			}
+			line := '${k}=${effective[k]}'
 			body << clip_line(if i == sel { term.inverse(term.strip_ansi(line)) } else { line }, width)
 		}
 		info := project_settings.filter(it.key == keys[sel]).map(it.description)[0] or { 'custom setting' }
 		screen.draw(list_frame(layout, [term.bold('Settings | ${path}'), ''], body, [info, status,
-			key_hints(['j/k move', 'enter edit', 'd reset to default', 'q/Esc back'], width)]), w, h)
+			key_hints(['j/k move', 'Enter edit', 'Space cycle', 'd reset', 'q/Esc back'], width)]), w, h)
 		k := key(w, h)
 		status = ''
 		match k {
 			'q', '\x1b', '\x03', ',' { return saved }
 			'j', '\x1b[B' { sel++ }
 			'k', '\x1b[A' { sel-- }
-			'\n', '\r', 'd' {
+			'\n', '\r', ' ', 'd' {
 				name := keys[sel]
 				mut value := ?string(none)
 				if k != 'd' {
 					screen.width = 0
 					current := live[name] or { values[name] or { project_setting(name) } }
-					value = tui_input('Set ${name} in ${path}. Enter saves; Esc cancels.', '${name}=', current, false) or {
-						continue
+					choices := setting_choices(name)
+					if k == ' ' && choices.len > 0 {
+						value = choices[(choices.index(current) + 1) % choices.len]
+					} else if choices.len > 0 {
+						mut menu := []string{}
+						for i, option in choices { menu << '${i + 1} ${option}' }
+						choice := tui_dialog('Set ${name}\n\n${menu.join('\n')}')
+						if choice.len != 1 || choice[0] < `1` || choice[0] > `0` + choices.len { continue }
+						value = choices[choice.int() - 1]
+					}
+					if choices.len == 0 || (value or { '' }) == 'custom…' {
+						value = tui_input('Set ${name} in ${path}. Enter saves; Esc cancels.', '${name}=', current, false) or { continue }
 					}
 				}
 				text := set_ini(os.read_file(path) or { '' }, name, if v := value { v.trim_space() } else { none })
@@ -151,6 +194,8 @@ fn settings_tui(mut live map[string]string) []string {
 					status = 'error: ${err}'
 					continue
 				}
+				values = parse_ini(text)
+				effective.clear()
 				if name in live {
 					live[name] = if v := value { v.trim_space() } else {
 						project_settings.filter(it.key == name).map(it.value)[0] or { '' }

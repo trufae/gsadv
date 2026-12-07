@@ -1,0 +1,135 @@
+module main
+
+import os
+import term
+
+struct WorkflowLaunch {
+	options []string
+	args []string
+}
+
+struct LaunchSettings {
+mut:
+	background bool
+	worktree bool
+	isolation string
+	box string
+}
+
+fn launch_settings(command string) LaunchSettings {
+	isolation := project_setting('ai_isolation')
+	return LaunchSettings{
+		background: project_setting('ai_execution') == 'background'
+		worktree: project_setting('ai_checkout') == 'worktree'
+		isolation: if isolation == 'sandbox' || (isolation == 'box' && command != 'pr-merge') { isolation } else { 'default' }
+		box: default_pmai_box()
+	}
+}
+
+fn (launch LaunchSettings) options() []string {
+	mut options := []string{}
+	if launch.background { options << '--detach' }
+	if launch.worktree { options << '--worktree' }
+	match launch.isolation {
+		'sandbox' { options << '--sandbox' }
+		'box' { options << ['--box', launch.box] }
+		else {}
+	}
+	return options
+}
+
+fn workflow_stays_on_source() bool {
+	return project_setting('ai_background_view') == 'source'
+}
+
+fn workflow_launch(args []string, initial []string) ?WorkflowLaunch {
+	command := args[0]
+	if command !in ['review', 'pr-review', 'pr-merge', 'issue-review', 'issue-fix', 'issue-related', 'similar',
+		'fix', 'quickfix', 'follow-up'] && !(command == 'new' && args.len > 1) {
+		return WorkflowLaunch{args: args, options: initial}
+	}
+	mut launch := launch_settings(command)
+	if '--quick' in initial && project_setting('ai_quick_launch') == 'direct' {
+		return WorkflowLaunch{args: args, options: [...initial, ...launch.options()]}
+	}
+	ctx_index := if command == 'follow-up' { 3 } else { 2 }
+	mut ctx := args#[ctx_index..].join(' ')
+	terminal := os.exec(['stty', '-g'])
+	if terminal.exit_code != 0 || os.system_args(['stty', '-icanon', '-echo', '-isig', 'min', '0', 'time', '1']) != 0 { return none }
+	enter_tui_screen()
+	defer {
+		leave_tui_screen()
+		os.flush()
+		os.system_args(['stty', terminal.output.trim_space()])
+	}
+	mut screen := TuiScreen{}
+	mut agent := project_setting('ai')
+	branch := os.exec(['git', 'branch', '--show-current']).output.trim_space()
+	title := match command {
+		'pr-merge' { 'Merge with AI into one local commit' }
+		'pr-review' { if '--quick' in initial { 'Quick review from description and diff' } else { 'Review the PR/MR for its contributor with AI' } }
+		'issue-review' { 'Investigate this issue and draft a comment' }
+		'issue-fix' { 'Implement the issue locally' }
+		'issue-related' { 'Find related issues and draft cross-references' }
+		'review' { 'Review with AI' }
+		else { command }
+	}
+	mut top := 0
+	for {
+		w, h := terminal_size()
+		layout := tui_layout(h, 2, 1)
+		width := line_width(w)
+		mode := if launch.background { 'Background' } else { 'Foreground' }
+		where := if launch.worktree { 'New worktree from HEAD' } else { 'Current checkout' }
+		isolation := if launch.isolation == 'box' { 'box ${launch.box}' } else { launch.isolation }
+		lines := ['f  Execution    ${mode}', 'c  Checkout     ${where}${if branch == '' { '' } else { ' (${branch})' }}',
+			's  Isolation    ${isolation}', ',  Agent        ${agent}',
+			'e  Context      ${if ctx == '' { 'optional' } else { ctx }}',
+			'w worktree foreground   d current background   b worktree background']
+		top = int_min(int_max(0, top), int_max(0, lines.len - layout.page))
+		screen.draw(list_frame(layout, [term.bold('AI run [${title}]'), args[1] or { '' }],
+			lines[top..int_min(lines.len, top + layout.page)], [key_hints(['Enter start', 'Esc cancel', 'j/k scroll'], width)]), w, h)
+		pressed := key(w, h)
+		match pressed {
+			'\n', '\r' { return WorkflowLaunch{args: [...args[..int_min(ctx_index, args.len)], ctx], options: [...initial, ...launch.options()]} }
+			'\x1b', '\x03', '\x04', 'q' { return none }
+			'j', '\x1b[B' { top++ }
+			'k', '\x1b[A' { top-- }
+			'f' { launch.background = !launch.background }
+			'c' { launch.worktree = !launch.worktree }
+			'w', 'd', 'b' {
+				// These keys select the original combined modes in one step.
+				launch.background = pressed != 'w'
+				launch.worktree = pressed != 'd'
+			}
+			's' {
+				launch.isolation = match launch.isolation {
+					'default' { 'sandbox' }
+					'sandbox' { if command == 'pr-merge' { 'default' } else { 'box' } }
+					else { 'default' }
+				}
+			}
+			'p' {
+				if command == 'pr-merge' { continue }
+				screen.width = 0
+				if box := tui_input('Pmai project path or box ID', 'Box: ', launch.box, false) {
+					launch.box, launch.isolation = box, 'box'
+				}
+			}
+			'e' {
+				screen.width = 0
+				if text := tui_input('Optional context for ${title}', 'Extra context: ', ctx, false) { ctx = text }
+			}
+			',' {
+				screen.width = 0
+				mut live := map[string]string{}
+				if settings_tui(mut live, 'ai').len > 0 {
+					launch = launch_settings(command)
+					agent = project_setting('ai')
+				}
+			}
+			else {}
+		}
+	}
+	return none
+}

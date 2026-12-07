@@ -136,7 +136,9 @@ def tui_checks(binary, root):
         ui.send('a')
         ui.expect('b find similar bugs')
         ui.send('b')
-        ui.expect('extra context (optional):')
+        ui.expect('AI run [')
+        ui.send('e')
+        ui.expect('Extra context:')
         ui.send('Check parser discarded  \x17callers\n')
         run_foreground(ui)
         screen = ui.expect('Press Enter to return')
@@ -145,8 +147,6 @@ def tui_checks(binary, root):
         ui.send('v\n')
         ui.expect('[b] similar bugs')
         ui.send('b\n')
-        ui.expect('extra context (optional):')
-        ui.send('\n')
         run_foreground(ui)
         ui.expect('Findings report saved')
         ui.expect('Press Enter to return')
@@ -156,8 +156,8 @@ def tui_checks(binary, root):
         before = (root / 'ai.calls').read_text()
         for cancel in ['\x1b', '\x03', '\x04']:
             ui.send('b')
-            ui.expect('extra context (optional):')
-            ui.send('unfinished' + cancel)
+            ui.expect('AI run [')
+            ui.send(cancel)
             ui.expect('a actions')
         assert (root / 'ai.calls').read_text() == before
 
@@ -165,9 +165,7 @@ def tui_checks(binary, root):
         ui.expect('[commits 2]')
         for commit in [COMMIT, UNLINKED]:
             ui.send('b')
-            screen = ui.expect('extra context (optional):')
-            assert commit in screen
-            ui.send('\n')
+            ui.expect(commit)
             run_foreground(ui)
             ui.expect('Press Enter to return')
             prompt = last_prompt(root)
@@ -198,8 +196,6 @@ def tui_checks(binary, root):
         ui.expect('GHSA-test')
         ui.expect('a actions')
         ui.send('b')
-        ui.expect('extra context (optional):')
-        ui.send('\n')
         run_foreground(ui)
         screen = ui.expect('running ai ...')
         directory = saved_dir(screen.replace('\r', ''))

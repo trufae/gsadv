@@ -124,7 +124,9 @@ def check(binary, root):
         menu = ui.expect('Choose a key')
         assert 'M merge with AI' in menu and 'Q quick review' in menu
         ui.send('M')
-        ui.expect('Custom merge instructions')
+        ui.expect('AI run [Merge with AI')
+        ui.send('e')
+        ui.expect('Extra context:')
         ui.send(TOPIC + '\n')
         ui.expect('AI run [')
         ui.send('b\n')

@@ -386,43 +386,6 @@ enum WorkflowResult {
 	detached
 }
 
-fn workflow_options(args []string) ?[]string {
-	if args[0] !in ['review', 'pr-review', 'pr-merge', 'issue-review', 'issue-fix', 'issue-related', 'similar',
-		'fix', 'quickfix', 'follow-up'] && !(args[0] == 'new' && args.len > 1) {
-		return []string{}
-	}
-	println('Choose a checkout and whether the agent runs in the foreground or background.')
-	println('Enter  Current checkout, foreground\nw      New worktree, foreground\nd      Current checkout, background\nb      New worktree, background')
-	local_merge := args[0] == 'pr-merge'
-	println(if local_merge { 'Prefix with s for a local agent sandbox.' } else {
-		'Prefix with s for the agent sandbox or p for a pmai box. For example, sd starts a sandboxed background run.'
-	})
-	prefix_hint := if local_merge { 's' } else { 's/p' }
-	for {
-		answer := action_input('AI run [Enter/w/d/b or ${prefix_hint} prefix, Esc cancels]: ') or { return none }
-		mode := answer.trim_space().to_lower()
-		prefix := mode[..int_min(1, mode.len)]
-		checkout := if prefix in ['s', 'p'] { mode[1..] } else { mode }
-		mut options := match checkout {
-			'' { []string{} }
-			'w' { ['--worktree'] }
-			'd' { ['--detach'] }
-			'b' { ['--worktree', '--detach'] }
-			else { continue }
-		}
-		if prefix == 's' { options << '--sandbox' }
-		if prefix == 'p' {
-			if local_merge { continue }
-			default_box := default_pmai_box()
-			println('Pmai project path or ID. Enter uses ${default_box}.')
-			box := action_input('Pmai box: ') or { return none }
-			options << ['--box', if box.trim_space() == '' { default_box } else { box.trim_space() }]
-		}
-		return options
-	}
-	return none
-}
-
 // Run a workflow and, with pause, keep its output on screen until it is acknowledged.
 // A failure is repeated in red and can be retried or resumed without the AI.
 fn workflow_pause(api Repository, pause bool, args ...string) !WorkflowResult {
@@ -430,9 +393,9 @@ fn workflow_pause(api Repository, pause bool, args ...string) !WorkflowResult {
 }
 
 fn workflow_pause_options(api Repository, pause bool, initial []string, args ...string) !WorkflowResult {
-	mut cmd := args.clone()
-	launch := workflow_options(args) or { return .cancelled }
-	mut options := [...initial, ...launch]
+	launch := workflow_launch(args, initial) or { return .cancelled }
+	mut cmd := launch.args.clone()
+	mut options := launch.options.clone()
 	for {
 		tui_workflow(api, options, ...cmd) or {
 			if err.code() == 130 { return err }
@@ -555,23 +518,15 @@ fn run_tui_action(k string, api Repository, id string, input string) !WorkflowRe
 		}
 		'r' {
 			if input == '' { return advisory_tui(api, id, k) }
-			ctx := action_input('Review source with AI. Extra context (optional; Esc cancels): ') or { return .cancelled }
-			return workflow_pause(api, true, 'review', input, ctx)
+			return workflow_pause(api, true, 'review', input)
 		}
 		'R' {
-			if api.source(input)!.kind == 'issues' {
-				ctx := action_input('Investigate this issue and draft a comment. Extra context (optional, Esc cancels): ') or { return .cancelled }
-				return workflow_pause(api, true, 'issue-review', input, ctx)
-			} else {
-				ctx := action_input('Review the PR/MR for its contributor with AI. Extra context (optional; Esc cancels): ') or { return .cancelled }
-				return workflow_pause(api, true, 'pr-review', input, ctx)
-			}
+			command := if api.source(input)!.kind == 'issues' { 'issue-review' } else { 'pr-review' }
+			return workflow_pause(api, true, command, input)
 		}
 		'M' {
-			if api.source(input)!.kind == 'issues' { return workflow_pause(api, true, 'comment', input) }
-			println('🤖 Merge with AI into one local commit. Choose a worktree to keep it on a separate branch.')
-			ctx := action_input('Custom merge instructions (optional, Esc cancels): ') or { return .cancelled }
-			return workflow_pause(api, true, 'pr-merge', input, ctx)
+			command := if api.source(input)!.kind == 'issues' { 'comment' } else { 'pr-merge' }
+			return workflow_pause(api, true, command, input)
 		}
 		'D' {
 			return workflow_pause(api, true, 'comment', input)
@@ -580,12 +535,10 @@ fn run_tui_action(k string, api Repository, id string, input string) !WorkflowRe
 			return workflow_pause_options(api, true, ['--quick'], 'pr-review', input)
 		}
 		'S' {
-			ctx := action_input('Implement the issue locally. Extra context (optional, Esc cancels): ') or { return .cancelled }
-			return workflow_pause(api, true, 'issue-fix', input, ctx)
+			return workflow_pause(api, true, 'issue-fix', input)
 		}
 		'B' {
-			ctx := action_input('Find related issues and draft cross-references. Extra context (optional, Esc cancels): ') or { return .cancelled }
-			return workflow_pause(api, true, 'issue-related', input, ctx)
+			return workflow_pause(api, true, 'issue-related', input)
 		}
 		'b' {
 			if input == '' {
@@ -632,11 +585,7 @@ fn run_tui_action(k string, api Repository, id string, input string) !WorkflowRe
 }
 
 fn similar_tui(api Repository, input string) !WorkflowResult {
-	println('Find similar bugs with AI using ${input} as a template; results open as a saved report.')
-	println('Example: Look for the same missing bounds check in related parsers and callers.')
-	println('Enter to search; Ctrl+C or Esc to cancel. Ctrl+C also cancels the running AI.')
-	ctx := action_input('extra context (optional): ') or { return .cancelled }
-	return workflow_pause(api, true, 'similar', input, ctx)
+	return workflow_pause(api, true, 'similar', input)
 }
 
 // Stay on the same advisory while viewing, editing, reviewing and finding related bugs.
@@ -651,11 +600,7 @@ fn advisory_tui(api Repository, id string, first string) !WorkflowResult {
 				if result != .finished { return result }
 			}
 			'r' {
-				println('Review ${id} with AI, then inspect its proposed changes in \$EDITOR.')
-				println('Example: Check the affected versions and whether the fix addresses the root cause.')
-				println('Enter to review; Ctrl+C or Esc to cancel. Ctrl+C also cancels the running AI.')
-				ctx := action_input('extra context (optional): ') or { return .cancelled }
-				result := workflow_pause(api, false, 'review', id, ctx)!
+				result := workflow_pause(api, false, 'review', id)!
 				if result != .finished { return result }
 			}
 			else {}
@@ -1023,6 +968,11 @@ fn tui(label_override ?string) {
 				if entry := agent_rows[index] { entry[0] } else { '' }
 			} else { '' }
 		} else { '' }
+		if job_started && !focus_agent && workflow_stays_on_source() {
+			status = '🤖 Started background run | L Agents'
+			job_started = false
+			agents_checked = time.now().add(-time.second)
+		}
 		if job_started || focus_agent {
 			view = tui_agents
 			split = false
@@ -1717,13 +1667,10 @@ fn tui(label_override ?string) {
 			screen.width = 0
 			cooked()
 			if follow_up_fix {
-				println('Fix ${follow_up_name} with AI. Review the resulting edits in the working tree.')
-				if ctx := action_input('Extra context (optional; Enter starts, Esc cancels): ') {
-					outcome := workflow_pause(api, true, 'follow-up', follow_up[1], follow_up_digest(follow_up[3]), ctx) or { status = err.msg(); WorkflowResult.cancelled }
-					job_started = outcome == .detached
-					loader.request(api, .git_status, true)
-					loader.request(api, .follow_ups, true)
-				}
+				outcome := workflow_pause(api, true, 'follow-up', follow_up[1], follow_up_digest(follow_up[3])) or { status = err.msg(); WorkflowResult.cancelled }
+				job_started = outcome == .detached
+				loader.request(api, .git_status, true)
+				loader.request(api, .follow_ups, true)
 			} else {
 				shown := if k == 'o' { os.read_file(follow_up[1]) or { 'error: ${err}' } } else { follow_up_text(follow_up) }
 				view_text(shown, .markdown) or { status = 'error: ${err}' }
@@ -1774,16 +1721,8 @@ fn tui(label_override ?string) {
 			if k == 'e' {
 				sh('${os.getenv_opt('EDITOR') or { 'vi' }} "\$1"', path)
 			} else if fix_command != '' {
-				println(if fix_command == 'quickfix' {
-					'Quickfix ${report[3]} with AI. Review and apply the suggested patch without building or running tests.'
-				} else {
-					'Fix ${report[3]} with AI in the checkout; a verified fix is committed locally, never pushed.'
-				})
-				println('The default Claude preset may edit files; set GSADV_AI to change the agent or its permissions.')
-				if ctx := action_input('Extra context (optional; Enter starts, Esc cancels): ') {
-					outcome := workflow_pause(api, true, fix_command, path, ctx) or { status = err.msg(); WorkflowResult.cancelled }
-					job_started = outcome == .detached
-				}
+				outcome := workflow_pause(api, true, fix_command, path) or { status = err.msg(); WorkflowResult.cancelled }
+				job_started = outcome == .detached
 				loader.request(api, .git_status, true)
 				loader.request(api, .follow_ups, true)
 			} else if k == 'b' {

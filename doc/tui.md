@@ -90,15 +90,12 @@ Keys:
 
 ## Agents
 
-After you accept the task's optional context, the AI run prompt offers four choices.
-Use Enter for a foreground run in the current checkout, `w` then Enter for a
-foreground worktree, `d` then Enter for a background run in the current checkout,
-or `b` then Enter for a background worktree. Escape or Ctrl+C cancels the launch.
-Press `,` to set `worktree_dir` for newly created worktrees.
-
-Prefix a launch choice with `s` to use the configured agent's sandbox or `p` to
-choose an enabled pmai box. For example, `sd` starts a sandboxed background job,
-and `pb` starts a background job in a new worktree inside a pmai box.
+The launch panel shows the target, branch, agent and effective launch options.
+Use `f` to toggle foreground/background, `c` to toggle current checkout/worktree,
+`s` to cycle isolation, `p` to select a pmai box and `e` to edit optional context.
+The `w`, `d`, and `b` keys select worktree foreground, current background, and
+worktree background respectively. Enter starts the run and Escape cancels it.
+Open AI settings with `,` to save defaults, including `worktree_dir`.
 See [protected environments](ai-agent.md#protected-environments).
 
 For `M` in PRs/MRs, the launch choices apply to local checkouts and worktrees,
@@ -107,7 +104,8 @@ with `s` for an optional local agent sandbox. The PR/MR row and status line show
 The status names the agent, and `W` opens its exact run in Agents. When several
 runs exist for the same request, the newest active run takes precedence.
 
-Background launches take you to **Agents**, the last tab. Press `L` to open it from
+Background launches take you to **Agents**, the last tab, unless `ai_background_view`
+is set to `source`. Press `L` to open Agents from
 another tab. It lists runs across projects and refreshes as their status changes.
 Use `/` to find a task and `f`/`F` to cycle through states.
 

@@ -292,8 +292,6 @@ def tui_checks(binary, root):
     with Terminal(binary, root, 'tui', env | {'GH_PERSIST': '1'}, controlling=True) as ui:
         ui.expect('Test advisory')
         ui.send('r')
-        ui.expect('extra context (optional):')
-        ui.send('\n')
         run_foreground(ui)
         screen = ui.expect('Press Enter to return')
         assert 'Opening review.diff in editor' in screen
@@ -310,7 +308,9 @@ def tui_checks(binary, root):
         assert 'summary: Revised' in (root / 'viewed.md').read_text()
         (root / 'reply').write_text(REPLY.replace('Revised', 'Second review').replace('After', 'Final text'))
         ui.send('r\n')
-        ui.expect('extra context (optional):')
+        ui.expect('AI run [')
+        ui.send('e')
+        ui.expect('Extra context:')
         ui.send('Check the revised wording\n')
         run_foreground(ui)
         screen = ui.expect('Press Enter to return')
@@ -342,10 +342,8 @@ def tui_checks(binary, root):
         ui.expect('a actions')
         for cancel in ('\x03', '\x1b', '\x04'):
             ui.send('r')
-            screen = ui.expect('extra context (optional):')
-            assert 'Example: Check the affected versions' in screen
-            assert 'Ctrl+C or Esc to cancel' in screen
-            ui.send('unfinished context' + cancel)
+            ui.expect('AI run [')
+            ui.send(cancel)
             ui.expect('a actions')
         ui.send('n')
         ui.expect('Choose a key')
@@ -365,8 +363,6 @@ def tui_checks(binary, root):
         ui.expect('GHSA-test')
         ui.expect('a actions')
         ui.send('r')
-        ui.expect('extra context (optional):')
-        ui.send('\n')
         run_foreground(ui)
         screen = ui.expect('Enter return')
         assert 'Execution error' in screen
@@ -386,7 +382,9 @@ def tui_checks(binary, root):
         ui.expect('GHSA-test')
         ui.expect('a actions')
         ui.send('r')
-        ui.expect('extra context (optional):')
+        ui.expect('AI run [')
+        ui.send('e')
+        ui.expect('Extra context:')
         context = 'Check affected versions and whether the fix addresses the root cause; $(touch should-not-exist)'
         ui.send(context + '\n')
         run_foreground(ui)
@@ -429,8 +427,6 @@ def tui_checks(binary, root):
         ui.expect('GHSA-test')
         ui.expect('a actions')
         ui.send('r')
-        ui.expect('extra context (optional):')
-        ui.send('\n')
         run_foreground(ui)
         screen = ui.expect('[q]uit and keep files [q]:')
         directory = saved_dir(screen.replace('\r', ''))

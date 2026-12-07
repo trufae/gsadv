@@ -123,9 +123,10 @@ Switch to the next/previous tab with Tab/Shift-Tab, `l`/`h` or the right/left ar
 The tabs are ordered Commits, Issues, PRs/MRs, Advisories/Disclosures, Reports,
 Follow-ups, Unstaged, and Agents.
 
-Before an AI workflow starts, choose the current checkout or a new worktree and
-whether to run in the foreground or background. Enter keeps the foreground
-workflow in the current checkout. A background launch opens **Agents**, where
+The AI launch panel shows the target and agent before starting. Change execution,
+checkout and isolation independently, and press `e` to add instructions. Press
+`,` to save project defaults for future launches, or Enter to run with the displayed
+choices. The default background destination is **Agents**, where
 you can preview progress with Enter or open the live log with `v`. Press `o`
 in the log to switch to stdout. Press `x` to interrupt, `d` to delete a
 stopped run, or `r` to resume saved output. Agents shows runs across projects

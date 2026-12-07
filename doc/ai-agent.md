@@ -137,9 +137,8 @@ gsadv issue-fix 42 --sandbox --worktree --detach
   should preserve stdin, stdout, stderr, exit status, and interruption of its
   child inside the environment.
 
-In the TUI, `sd` launches the sandbox in the background. Use `pd` for a pmai
-box in the background, or `pb` for a box with a new in-box worktree. The
-prompt accepts a project path or an ID from `pmai box list`.
+In the TUI launch panel, choose execution and checkout independently with `f`
+and `c`. Use `s` to cycle isolation or `p` to select a pmai project path or box ID.
 
 Host report files remain available to gsadv. The boxed agent receives the
 report and source evidence included in the prompt. Any supporting files it

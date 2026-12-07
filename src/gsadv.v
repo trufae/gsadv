@@ -10,11 +10,8 @@ const version = $embed_file('../VERSION').to_string().trim_space()
 fn setting(name string) ?string {
 	if value := os.getenv_opt('GSADV_${name}') { return value }
 	if value := os.getenv_opt('GHADV_${name}') { return value }
-	values := project_ini()
-	if name.to_lower() in values { return values[name.to_lower()] }
-	r := os.exec(['git', 'config', '--get', 'gsadv.${name.to_lower().replace('_', '-')}'])
-	if r.exit_code != 0 { return none }
-	return r.output.trim_right('\r\n')
+	value, _ := setting_source(name, project_ini()) or { return none }
+	return value
 }
 
 fn create_temp_dir(prefix string) !string {
