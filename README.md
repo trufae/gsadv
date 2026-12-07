@@ -30,7 +30,9 @@ CVE IDs, summaries and descriptions. Use the resulting IDs with
 using the same states as `gsadv ls`.
 
 `gsadv issue <number>` and `gsadv pr <number>` render descriptions and discussion
-as Markdown in the terminal. Redirected output, `--batch` and `--json` keep the source Markdown.
+as Markdown in the terminal. Rendered views hide standalone HTML comments and
+comments inline with Markdown text. Redirected output, `--batch` and `--json`
+keep the source Markdown.
 
 From a checkout, use `gsadv search-reports --keyword RPRJ --json` to search
 local ANTFIND report metadata, including titles, IDs and paths. The search

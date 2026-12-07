@@ -19,6 +19,18 @@ fn test_markdown_table_cells_align_and_sections_can_be_visited() {
 	assert term.strip_ansi(doc.lines[doc.rows[doc.top].line]) == '# First'
 }
 
+fn test_markdown_hides_html_comments() {
+	text := ['<!-- start -->', '# Ti<!-- inline -->tle', '<!--\nmultiline\n-->',
+		'A<!-- inline\nmultiline -->B <br> C', '> <!-- quote -->', '- <!-- list -->\n- item',
+		'<!--> <!-- second -->Tail'].join('\n\n')
+	assert term.strip_ansi(color_markdown(text)) == '# Title\n\nAB <br> C\n\n- item\n\nTail'
+	assert color_markdown('<!-- comment only -->') == ''
+
+	literal := ['`<!-- inline code -->`', '```html\n<!-- fenced code -->\n```',
+		'    <!-- indented code -->', '<div>HTML</div>'].join('\n\n')
+	assert term.strip_ansi(color_markdown(literal)) == literal
+}
+
 fn test_clip_terminal_cells_and_styles() {
 	assert clip_line('ab界cd', 4) == 'ab界'
 	assert clip_line('ab界cd', 3) == 'ab'

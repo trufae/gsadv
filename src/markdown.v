@@ -23,6 +23,7 @@ fn markdown_inline(nodes []&markdown.Node, style string) string {
 	mut out := strings.new_builder(64)
 	mut literal := strings.new_builder(64)
 	for node in nodes {
+		if node.kind == .raw_html && node.literal.starts_with('<!--') { continue }
 		if node.kind in [.text, .raw_html] {
 			literal.write_string(node.literal)
 			continue
@@ -79,20 +80,34 @@ fn markdown_block(node &markdown.Node, md &markdown.Markdown) string {
 			return node.literal.split_into_lines().map(markdown_style('    ${it}', '33')).join('\n')
 		}
 		.thematic_break { return markdown_style('---', '2') }
-		.html_block { return node.literal.trim_right('\n') }
+		.html_block {
+			html := node.literal.trim_left(' \t')
+			if !html.starts_with('<!--') { return node.literal.trim_right('\n') }
+			end := if html.starts_with('<!-->') || html.starts_with('<!--->') {
+				html.index_u8(`>`) + 1
+			} else {
+				closing := html.index_after_('-->', 4)
+				if closing < 0 { return '' }
+				closing + 3
+			}
+			tail := html[end..].trim_space()
+			return markdown_inline(markdown.parse_inline(tail, md.opts, md.ref_map), '0')
+		}
 		.blockquote {
-			inner := node.children.map(markdown_block(it, md)).join('\n\n')
+			inner := node.children.map(markdown_block(it, md)).filter(it != '').join('\n\n')
+			if inner == '' && node.children.len > 0 { return '' }
 			return inner.split('\n').map(markdown_style('> ', '2') + it).join('\n')
 		}
 		.list {
 			mut items := []string{cap: node.children.len}
 			for i, item in node.children {
 				marker := if node.is_ordered { '${node.list_start + i}. ' } else { '- ' }
-				item_text := item.children.map(markdown_block(it, md)).join(if node.is_tight {
+				item_text := item.children.map(markdown_block(it, md)).filter(it != '').join(if node.is_tight {
 					'\n'
 				} else {
 					'\n\n'
 				})
+				if item_text == '' && item.children.len > 0 { continue }
 				items << markdown_style(marker, '36') + item_text.replace('\n', '\n' + ' '.repeat(marker.len))
 			}
 			return items.join(if node.is_tight { '\n' } else { '\n\n' })
@@ -102,7 +117,7 @@ fn markdown_block(node &markdown.Node, md &markdown.Markdown) string {
 		.table_head, .table_body {
 			return node.children.map(markdown_block(it, md)).join('\n')
 		}
-		else { return node.children.map(markdown_block(it, md)).join('\n\n') }
+		else { return node.children.map(markdown_block(it, md)).filter(it != '').join('\n\n') }
 	}
 }
 
