@@ -129,9 +129,10 @@ checkout and isolation independently, and press `e` to add instructions. Press
 `,` to choose the agent and save project defaults for future launches, or Enter to run with the displayed
 choices. The default background destination is **Agents**, where
 you can preview progress with Enter or open the live log with `v`. Press `o`
-in the log to switch to stdout. Press `x` to interrupt, `d` to delete a
-stopped run, or `r` to resume saved output. Agents shows runs across projects
-when you reopen gsadv.
+in the log to switch to stdout. Press `x` to interrupt, `d` to delete a stopped
+run, or `r` to open saved output. `W` opens the linked run from any source tab.
+From Agents, use `O` to return to the source, `u` for its pending draft, and `D`
+for checkout changes when available. `P` filters to this project.
 
 In extra-context prompts, forms, and viewer commands, use Left/Right to move and
 Home/End or `Ctrl+A`/`Ctrl+E` to jump to either end. Backspace and Delete remove a

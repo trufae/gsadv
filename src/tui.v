@@ -291,7 +291,7 @@ fn key_hints(items []string, width int) string {
 // handler resets on exec, so the child and its AI/editor still receive Ctrl+C.
 fn wait_for_workflow(_ os.Signal) {}
 
-fn tui_workflow(api Repository, options []string, args ...string) ! {
+fn tui_workflow(api Repository, options []string, args ...string) !string {
 	terminal := os.exec(['stty', '-g'])
 	if terminal.exit_code != 0 { return error('workflow requires an interactive terminal') }
 	previous := os.signal_opt(.int, wait_for_workflow)!
@@ -299,6 +299,9 @@ fn tui_workflow(api Repository, options []string, args ...string) ! {
 	dir := create_temp_dir('gsadv-error-')!
 	defer { os.rmdir_all(dir) or {} }
 	failure := os.join_path(dir, 'error.txt')
+	run_file := os.join_path(dir, 'run')
+	os.setenv('_GSADV_TUI_RUN', run_file, true)
+	defer { os.unsetenv('_GSADV_TUI_RUN') }
 	os.setenv('GSADV_ERROR_FILE', failure, true)
 	defer { os.unsetenv('GSADV_ERROR_FILE') }
 	repo_args := if api.repo == '' { []string{} } else { ['--provider', api.provider, '-r', api.url()] }
@@ -312,15 +315,21 @@ fn tui_workflow(api Repository, options []string, args ...string) ! {
 		msg := (os.read_file(failure) or { '' }).trim_space()
 		return error_with_code(if msg == '' { 'exited with status ${code}' } else { msg }, code)
 	}
+	return os.read_file(run_file) or { '' }
 }
 
 // The error of an action that was already shown with failure_prompt.
 const shown_failure = 125
 
-enum WorkflowResult {
+enum WorkflowState {
 	cancelled
 	finished
 	detached
+}
+
+struct WorkflowResult {
+	state WorkflowState
+	run_id string
 }
 
 // Run a workflow and, with pause, keep its output on screen until it is acknowledged.
@@ -330,11 +339,11 @@ fn workflow_pause(api Repository, pause bool, args ...string) !WorkflowResult {
 }
 
 fn workflow_pause_options(api Repository, pause bool, initial []string, args ...string) !WorkflowResult {
-	launch := workflow_launch(args, initial) or { return .cancelled }
+	launch := workflow_launch(args, initial) or { return WorkflowResult{} }
 	mut cmd := launch.args.clone()
 	mut options := launch.options.clone()
 	for {
-		tui_workflow(api, options, ...cmd) or {
+		run_id := tui_workflow(api, options, ...cmd) or {
 			if err.code() == 130 { return err }
 			resume := resume_dir(err.msg())
 			agent := setting('AI') or { agents[0] }
@@ -353,11 +362,11 @@ fn workflow_pause_options(api Repository, pause bool, initial []string, args ...
 			if keep { hint += ' | c: gsadv continue ${os.quoted_path(resume)}' }
 			return error_with_code('${cmd[0]} failed: ${summary}${hint}', shown_failure)
 		}
-		if '--detach' in options { return .detached }
+		if '--detach' in options { return WorkflowResult{state: .detached, run_id: run_id} }
 		if pause { pause_key(term.green('${cmd[0]} done.') + ' Press Enter to return: ') }
-		return .finished
+		return WorkflowResult{state: .finished}
 	}
-	return .cancelled
+	return WorkflowResult{}
 }
 
 // The recovery directory named by a "Resume without AI" hint, unquoted.
@@ -496,10 +505,10 @@ fn run_tui_action(k string, api Repository, id string, input string) !WorkflowRe
 			args := if input != '' {
 				input
 			} else {
-				action_input('commit or issue/PR URL [context] (Ctrl+C/Esc cancels): ') or { return .cancelled }
+				action_input('commit or issue/PR URL [context] (Ctrl+C/Esc cancels): ') or { return WorkflowResult{} }
 			}
 			trimmed := args.trim_space()
-			if trimmed == '' { return .cancelled }
+			if trimmed == '' { return WorkflowResult{} }
 			ctx := if trimmed.contains(' ') { trimmed.all_after_first(' ') } else { '' }
 			return workflow_pause(api, true, 'new', trimmed.all_before(' '), ctx)
 		}
@@ -509,7 +518,7 @@ fn run_tui_action(k string, api Repository, id string, input string) !WorkflowRe
 			}
 			if !input.starts_with('https://') {
 				view_text(local_commit_text(input)!, .diff)!
-				return .finished
+				return WorkflowResult{state: .finished}
 			}
 			s := api.source(input)!
 			if s.kind in ['pull', 'merge_requests'] {
@@ -520,7 +529,7 @@ fn run_tui_action(k string, api Repository, id string, input string) !WorkflowRe
 			}
 		}
 	}
-	return .finished
+	return WorkflowResult{state: .finished}
 }
 
 fn similar_tui(api Repository, input string) !WorkflowResult {
@@ -536,18 +545,18 @@ fn advisory_tui(api Repository, id string, first string) !WorkflowResult {
 			'e' { workflow_pause(api, false, 'edit', id)! }
 			'b' {
 				result := similar_tui(api, id)!
-				if result != .finished { return result }
+				if result.state != .finished { return result }
 			}
 			'r' {
 				result := workflow_pause(api, false, 'review', id)!
-				if result != .finished { return result }
+				if result.state != .finished { return result }
 			}
 			else {}
 		}
-		action = action_input('[v]iew advisory, [r] AI review, [b] similar bugs, [e]dit. Press Enter to return: ') or { return .finished }
-		if action !in ['v', 'r', 'b', 'e'] { return .finished }
+		action = action_input('[v]iew advisory, [r] AI review, [b] similar bugs, [e]dit. Press Enter to return: ') or { return WorkflowResult{state: .finished} }
+		if action !in ['v', 'r', 'b', 'e'] { return WorkflowResult{state: .finished} }
 	}
-	return .finished
+	return WorkflowResult{state: .finished}
 }
 
 // Poll one event against the painted size, including resizes during rendering.
@@ -853,11 +862,17 @@ fn tui(label_override ?string) {
 	mut drafts := [][]string{}
 	mut drafts_checked := time.now()
 	mut agent_rows := [][]string{}
-	mut merge_runs := map[string]AgentRun{}
+	mut local_project := ''
+	mut source_runs := map[string]AgentRun{}
 	mut agents_checked := time.now().add(-time.second)
 	mut agent_focus := ''
+	mut agent_reveal := ''
+	mut agent_project_only := false
+	mut linked_project := ''
 	mut job_started := false
+	mut launched_id := ''
 	mut draft_source := ''
+	mut draft_focus := ''
 	mut reports_dir := ''
 	mut report_dirs := 0
 	mut report_revision := 0
@@ -899,8 +914,10 @@ fn tui(label_override ?string) {
 		mut follow_ups_changed := false
 		mut agents_changed := false
 		mut agents_refreshed := false
+		if job_started && !workflow_stays_on_source() { agent_focus = launched_id }
 		focus_agent := agent_focus != ''
 		previous_agent := if focus_agent {
+			agent_reveal = agent_focus
 			agent_focus
 		} else if !job_started {
 			if index := lists[tui_agents].visible[sel[tui_agents]] {
@@ -908,7 +925,7 @@ fn tui(label_override ?string) {
 			} else { '' }
 		} else { '' }
 		if job_started && !focus_agent && workflow_stays_on_source() {
-			status = '🤖 Started background run | L Agents'
+			status = '🤖 Started background run | W run · L Agents'
 			job_started = false
 			agents_checked = time.now().add(-time.second)
 		}
@@ -916,7 +933,7 @@ fn tui(label_override ?string) {
 			view = tui_agents
 			split = false
 			preview = TuiPreview{}
-			sel[view], top[view], state_filters[view], queries[view] = 0, 0, 0, ''
+			if previous_agent == '' { sel[view], top[view] = 0, 0 }
 			agents_checked = time.now().add(-time.second)
 			agent_focus = ''
 			job_started = false
@@ -1074,23 +1091,25 @@ fn tui(label_override ?string) {
 			if fresh != drafts { drafts, changed[tui_unstaged] = fresh.clone(), true }
 			loaded[tui_unstaged] = true
 		}
-		if view in [3, tui_agents] && time.since(agents_checked) >= time.second {
+		if time.since(agents_checked) >= time.second {
 			agents_checked = time.now()
 			agents_refreshed = true
 			if runs := agent_runs() {
+				if local_project == '' && runs.any(os.is_abs_path(it.project)) { local_project = project_root() }
 				fresh := agent_tui_rows(runs)
-				if fresh != agent_rows {
-					new_merges := pr_merge_runs(runs)
-					for target_url, old in merge_runs {
+				if fresh != agent_rows || linked_project != api.url() {
+					linked_project = api.url()
+					new_runs := agent_source_runs(runs, api, local_project)
+					for target_url, old in source_runs {
 						if old.active() && old.project == '${api.provider}:${api.host}/${api.repo}'
-							&& !new_merges[target_url].active() {
+							&& !new_runs[target_url].active() {
 							loader.request(api, .git_status, true)
 							loader.request(api, .commits, true)
 							break
 						}
 					}
-					merge_runs = new_merges.clone()
-					lists[3].formatted.clear()
+					source_runs = new_runs.clone()
+					for v in [0, 1, 2, 3, 4, tui_follow_ups] { lists[v].formatted.clear() }
 					agent_rows, changed[tui_agents], agents_changed = fresh.clone(), true, true
 				}
 			} else {
@@ -1116,7 +1135,9 @@ fn tui(label_override ?string) {
 				changed[v] = false
 			}
 			lists[v].filter(entries, if v == tui_unstaged && draft_source != '' { '' } else { queries[v] }, api.tui_states(v)[state_filters[v]],
-				if v == tui_unstaged { draft_source } else { '' })
+				if v == tui_unstaged { draft_source } else { '' },
+				if v == tui_agents && agent_project_only { '${api.provider}:${api.host}/${api.repo}\n${local_project}' } else { '' },
+				if v == tui_agents { agent_reveal } else { '' })
 		}
 		visible := lists.map(it.visible)
 		if reports_reordered && view_chosen && previous_report != '' {
@@ -1134,6 +1155,12 @@ fn tui(label_override ?string) {
 					break
 				}
 			}
+		}
+		if view == tui_unstaged && draft_focus != '' {
+			for i, index in visible[view] {
+				if drafts[index][3] == draft_focus { sel[view] = i; break }
+			}
+			draft_focus = ''
 		}
 		if (agents_changed || focus_agent) && previous_agent != '' {
 			for i, index in visible[tui_agents] {
@@ -1178,14 +1205,17 @@ fn tui(label_override ?string) {
 		input := if view in [1, 2, 3] && selected >= 0 && active_entries[selected].len >= 3 {
 			active_entries[selected][0]
 		} else { '' }
-		merge_run := if view == 3 { merge_runs[input.to_lower()] } else { AgentRun{} }
-		merge_badge := pr_merge_symbol(merge_run.state)
 		ai := if selected >= 0 { lists[view].links[selected] } else { -1 }
 		id := if ai >= 0 && ai < advs.len && advs[ai].len >= 5 { advs[ai][0] } else { '' }
 		target := if input != '' { input } else { id }
 		report := if view == 4 && selected >= 0 && reports[selected].len >= 9 { reports[selected] } else { []string{} }
 		follow_up := if view == tui_follow_ups && selected >= 0 { follow_ups[selected] } else { []string{} }
 		follow_up_name := if follow_up.len > 0 { follow_up_title(follow_up) } else { '' }
+		source_id := if report.len > 0 { report[0] } else if follow_up.len > 0 { follow_up[0] } else { target }
+		mut linked_run := source_runs[agent_source_key(source_id)]
+		if linked_run.id == '' && follow_up.len > 0 { linked_run = source_runs['${follow_up[1]}#item=${follow_up[4]}'] }
+		if linked_run.id == '' && id != '' { linked_run = source_runs[agent_source_key(id)] }
+		run_badge := agent_state_symbol(linked_run.state)
 		mut mark_target := if report.len > 0 { 'report:' + report[3] } else if follow_up.len > 0 { follow_up[0] } else { target }
 		mut mark_name := if report.len > 0 { report[3] } else if follow_up_name != '' { follow_up_name } else { target }
 		mut current := if view == 4 { marks[mark_key(report, 4)] or { Mark{} } } else { marks[invalid_key(mark_target)] or { Mark{} } }
@@ -1263,7 +1293,9 @@ fn tui(label_override ?string) {
 			if entry.index < 0 {
 				body << commit_tag_row(entry.tag, w)
 			} else {
-				badge := if view == 3 { pr_merge_symbol(merge_runs[active_entries[entry.index][0].to_lower()].state) } else { '' }
+				badge := if view in [0, 1, 2, 3, 4, tui_follow_ups] {
+					agent_state_symbol(source_runs[agent_source_key(active_entries[entry.index][0])].state)
+				} else { '' }
 				body << lists[view].line(entry.index, active_entries, advs, view, w, entry.index == selected, badge)
 			}
 		}
@@ -1305,23 +1337,24 @@ fn tui(label_override ?string) {
 			'Tab switches views, q quits'
 		} else if view == 4 && loading != '' && (!loaded[4] || loader.seconds(.reports) > 0) {
 			loading
-		} else if report.len > 0 {
+		} else if report.len > 0 && linked_run.id == '' {
 			report_hint(report)
-		} else if follow_up.len > 0 {
+		} else if follow_up.len > 0 && linked_run.id == '' {
 			'${follow_up_name} | ${follow_up[1]}'
-		} else if view == tui_follow_ups {
+		} else if view == tui_follow_ups && linked_run.id == '' {
 			'Check antfind and attic in settings (,)'
 		} else if view == tui_unstaged {
 			if selected >= 0 { active_entries[selected][0] } else { 'Review drafts for this repository' }
 		} else if view == tui_agents {
 			if selected >= 0 {
 				entry := active_entries[selected]
-				[entry[0], entry[6], entry[4]].filter(it != '').join(' | ')
+				[agent_status_line(entry), if agent_project_only { 'project' } else { '' }].filter(it != '').join(' | ')
 			} else { 'Agent runs across all projects' }
-		} else if merge_run.id != '' {
-			agent_name := term.strip_ansi(merge_run.agent).replace('\n', ' ').replace('\r', ' ')
-			merge_state := if merge_run.state == 'running' { 'in progress' } else { merge_run.state }
-			'${merge_badge} Merge ${merge_state} | W agent | ${agent_name}'
+		} else if linked_run.id != '' {
+			agent_name := term.strip_ansi(linked_run.agent).replace('\n', ' ').replace('\r', ' ')
+			merge_state := if linked_run.state == 'running' { 'in progress' } else { linked_run.state }
+			job_label := if linked_run.kind == 'pr-merge' { 'Merge' } else { linked_run.kind }
+			'${run_badge} ${job_label} ${merge_state} | W agent | ${agent_name}'
 		} else if id != '' {
 			cve := match advs[ai][2] {
 				'requested*' { 'CVE request recorded locally. Ctrl+R reload, s status' }
@@ -1346,7 +1379,7 @@ fn tui(label_override ?string) {
 		// Keep the active view visible when a short terminal only has one header.
 		if !split && layout.head == 1 { headers[0] = headers[1] }
 		entry_actions := tui_actions(api, view, if view == tui_unstaged { draft_source } else { input }, id, actions,
-			if selected >= 0 { active_entries[selected] } else { []string{} }, merge_run.id)
+			if selected >= 0 { active_entries[selected] } else { []string{} }, linked_run.id)
 		item_hints := ['a actions', 'Enter preview', ...entry_actions.filter(it.group != 'Project').map(it.hint())]
 		mut frame := list_frame(layout, headers, body, [filter_hint,
 			if mark_note != '' { mark_note } else { key_hints(item_hints, width) },
@@ -1362,7 +1395,7 @@ fn tui(label_override ?string) {
 					continue
 				}
 				if h - frame.len > 2 {
-					badge := if merge_badge == '' { '' } else { merge_badge + ' ' }
+					badge := if run_badge == '' { '' } else { run_badge + ' ' }
 					frame << term.inverse(' Preview ${badge}${preview.title} ')
 				}
 			}
@@ -1421,11 +1454,63 @@ fn tui(label_override ?string) {
 			follow_up_fix = view == tui_follow_ups && k == 'f'
 			if view == 4 && k in ['f', 'F'] { fix_command = if k == 'f' { 'fix' } else { 'quickfix' } }
 		}
-		if view == tui_agents && k in ['v', 'x', 'd', 'r'] {
+		if view == tui_agents && k == 'P' {
+			agent_project_only = !agent_project_only
+			agent_reveal = ''
+			sel[view], top[view] = 0, 0
+			preview = TuiPreview{}
+			continue
+		}
+		if view == tui_follow_ups && k == 'O' && follow_up.len > 0 {
+			parent := os.join_path(os.dir(follow_up[1]), 'REPORT.md')
+			next_view, next_sel := tui_locate_source(parent, entries_by_view, visible) or {
+				cooked()
+				view_text(os.read_file(parent) or { err.msg() }, .markdown) or { status = err.msg() }
+				raw()
+				continue
+			}
+			view, sel[next_view] = next_view, next_sel
+			preview = TuiPreview{}
+			continue
+		}
+		if view == tui_agents && k in ['v', 'x', 'd', 'r', 'C', 'D', 'u', 'O', 'T'] {
 			if selected < 0 { status = 'Select an agent run'; continue }
-			id_run := active_entries[selected][0]
+			entry := active_entries[selected]
+			id_run := entry[0]
 			screen.width = 0
 			match k {
+				'T' {
+					if !entry_actions.any(it.key == 'T') { status = 'No saved task to retry'; continue }
+					if tui_dialog('Retry ${entry[2]} ${entry[3]} in ${entry[7]}? [y/N]') != 'y' { continue }
+					retry := retry_agent_run(id_run) or { status = err.msg(); continue }
+					agent_focus = retry.id
+				}
+				'O' {
+					next_view, next_sel := tui_locate_source(entry[3], entries_by_view, visible) or {
+						status = 'Source is outside the current lists or filters: ${entry[3]}'
+						continue
+					}
+					view, sel[next_view] = next_view, next_sel
+					preview = TuiPreview{}
+				}
+				'u' {
+					if entry[10] == '' { status = 'No pending draft for this run'; continue }
+					drafts = api.review_rows() or { status = err.msg(); continue }
+					if !drafts.any(it[3] == entry[10]) { status = 'Draft belongs to another project or has been submitted'; continue }
+					loaded[tui_unstaged], changed[tui_unstaged] = true, true
+					draft_source = entry[3]
+					draft_focus = entry[10]
+					view = tui_unstaged
+					sel[view], top[view] = 0, 0
+					preview = TuiPreview{}
+				}
+				'D' {
+					if entry[12] == 'pmai-box' { status = 'Review the checkout in pmai'; continue }
+					diff := os.exec(['git', '-C', entry[7], 'diff', 'HEAD', '--'])
+					cooked()
+					view_text(if diff.output == '' { 'No tracked edits in the checkout.' } else { diff.output }, .diff) or { status = err.msg() }
+					raw()
+				}
 				'v' { agent_tui_log(id_run) or { status = err.msg() } }
 				'x' {
 					if tui_dialog('Interrupt agent run ${id_run}? [y/N]') == 'y' {
@@ -1434,12 +1519,13 @@ fn tui(label_override ?string) {
 					}
 				}
 				'd' {
-					if tui_dialog('Delete agent run ${id_run}, its logs and any saved detached recovery? [y/N]') == 'y' {
+					if tui_dialog('Delete agent run ${id_run} and its logs and recovery? [y/N]') == 'y' {
 						status = 'Deleted agent run ${id_run}'
 						delete_agent_run(id_run) or { status = err.msg() }
 					}
 				}
-				'r' {
+				'r', 'C' {
+					if k == 'C' && !entry_actions.any(it.key == 'C') { status = 'No continuable conversation'; continue }
 					if pending_action != '' { continue }
 					record := agent_status(agent_run_dir(id_run) or { status = err.msg(); continue }) or {
 						status = err.msg()
@@ -1448,7 +1534,7 @@ fn tui(label_override ?string) {
 					if record.active() { status = 'Wait for the agent to stop before resuming'; continue }
 					if !os.is_file(os.join_path(record.recovery, 'session.json')) { status = 'No recovery files for ${id_run}'; continue }
 					cooked()
-					workflow_pause(api, true, 'resume', record.recovery) or { status = err.msg(); WorkflowResult.cancelled }
+					workflow_pause(api, true, if k == 'C' { 'continue' } else { 'resume' }, record.recovery) or { status = err.msg(); WorkflowResult{} }
 					raw()
 				}
 				else {}
@@ -1534,9 +1620,9 @@ fn tui(label_override ?string) {
 			continue
 		}
 
-		if k == 'W' && view == 3 {
-			if merge_run.id == '' { status = 'No merge agent for this PR/MR' }
-			agent_focus = merge_run.id
+		if k == 'W' && view in [0, 1, 2, 3, 4, tui_follow_ups] {
+			if linked_run.id == '' { status = 'No agent run for this item' }
+			agent_focus = linked_run.id
 			continue
 		}
 		if api.repo != '' && k in ['m', 'i', 'I'] && report_offloaded(report) {
@@ -1599,8 +1685,8 @@ fn tui(label_override ?string) {
 			screen.width = 0
 			cooked()
 			if follow_up_fix {
-				outcome := workflow_pause(api, true, 'follow-up', follow_up[1], follow_up_digest(follow_up[3])) or { status = err.msg(); WorkflowResult.cancelled }
-				job_started = outcome == .detached
+				outcome := workflow_pause(api, true, 'follow-up', follow_up[1], follow_up_digest(follow_up[3])) or { status = err.msg(); WorkflowResult{} }
+				job_started, launched_id = outcome.state == .detached, outcome.run_id
 				loader.request(api, .git_status, true)
 				loader.request(api, .follow_ups, true)
 			} else {
@@ -1653,13 +1739,13 @@ fn tui(label_override ?string) {
 			if k == 'e' {
 				sh('${os.getenv_opt('EDITOR') or { 'vi' }} "\$1"', path)
 			} else if fix_command != '' {
-				outcome := workflow_pause(api, true, fix_command, path) or { status = err.msg(); WorkflowResult.cancelled }
-				job_started = outcome == .detached
+				outcome := workflow_pause(api, true, fix_command, path) or { status = err.msg(); WorkflowResult{} }
+				job_started, launched_id = outcome.state == .detached, outcome.run_id
 				loader.request(api, .git_status, true)
 				loader.request(api, .follow_ups, true)
 			} else if k == 'b' {
-				outcome := similar_tui(api, path) or { status = err.msg(); WorkflowResult.cancelled }
-				job_started = outcome == .detached
+				outcome := similar_tui(api, path) or { status = err.msg(); WorkflowResult{} }
+				job_started, launched_id = outcome.state == .detached, outcome.run_id
 			} else {
 				shown := match k {
 					'o' { result_path(path) }
@@ -1740,6 +1826,7 @@ fn tui(label_override ?string) {
 				}
 			}
 			'f', 'F' {
+				if view == tui_agents { agent_reveal = '' }
 				step := if k == 'f' { 1 } else { filters.len - 1 }
 				state_filters[view] = (state_filters[view] + step) % filters.len
 				sel[view], top[view] = 0, 0
@@ -1750,6 +1837,7 @@ fn tui(label_override ?string) {
 				if query := tui_input('Text filter: Enter applies; empty clears; Esc cancels. Current: ${queries[view]}',
 					'Filter text: ', '', false) {
 					if view == tui_unstaged { draft_source = '' }
+					if view == tui_agents { agent_reveal = '' }
 					queries[view] = query.trim_space()
 					sel[view], top[view] = 0, 0
 				}
@@ -1910,9 +1998,9 @@ fn tui(label_override ?string) {
 						println('error: ${err}')
 						action_input('Press Enter to return (Ctrl+C/Esc also returns): ') or {}
 					}
-					WorkflowResult.cancelled
+					WorkflowResult{}
 				}
-				job_started = outcome == .detached
+				job_started, launched_id = outcome.state == .detached, outcome.run_id
 				raw()
 				if viewed {
 					api.mark_seen(active_entries[selected]) or { status = 'seen state: ${err}' }
@@ -1920,7 +2008,7 @@ fn tui(label_override ?string) {
 				}
 				if api.repo != '' { loader.request(api, .advisories, true) }
 				loader.request(api, .git_status, true)
-				if k == 'M' && view == 3 && outcome == .finished { loader.request(api, .commits, true) }
+				if k == 'M' && view == 3 && outcome.state == .finished { loader.request(api, .commits, true) }
 			}
 			'c', 'd', 'p', 'x' {
 				if id == '' {

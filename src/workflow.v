@@ -84,7 +84,7 @@ fn start_session(session EditSession, orig string, prompt string) !string {
 	os.write_file(os.join_path(dir, 'session.json'), json2.encode(EditSession{
 		...session
 		draft_id: os.file_name(dir)
-		cwd: os.getwd()
+		cwd: if session.cwd == '' { os.getwd() } else { session.cwd }
 	}))!
 	os.write_file(os.join_path(dir, 'original.md'), orig)!
 	os.write_file(os.join_path(dir, 'prompt.txt'), prompt)!

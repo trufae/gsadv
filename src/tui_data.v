@@ -302,7 +302,7 @@ fn (api Repository) tui_states(view int) []string {
 	if view in [1, tui_unstaged] { return ['all'] }
 	if view == 4 { return report_states }
 	if view == tui_follow_ups { return ['all', 'open', 'fixed'] }
-	if view == tui_agents { return ['all', 'starting', 'running', 'interrupting', 'completed', 'failed', 'interrupted', 'lost'] }
+	if view == tui_agents { return ['all', 'starting', 'running', 'interrupting', 'completed', 'failed', 'interrupted', 'lost', 'active'] }
 	return api.tracker_states(if view == 3 { .pulls } else { .issues })
 }
 
@@ -328,6 +328,8 @@ mut:
 	width int
 	query string
 	filter_url string
+	filter_project string
+	reveal string
 	state string
 	state_column int
 	filtered bool
@@ -378,14 +380,23 @@ fn (mut list TuiList) mark_unread(entries [][]string, seen map[string]Seen) {
 
 fn (mut list TuiList) filter(entries [][]string, query string, state string, source_urls ...string) {
 	filter_url := source_urls[0] or { '' }
-	if list.filtered && list.query == query && list.state == state && list.filter_url == filter_url { return }
+	project := source_urls[1] or { '' }
+	reveal := source_urls[2] or { '' }
+	if list.filtered && list.query == query && list.state == state && list.filter_url == filter_url
+		&& list.filter_project == project && list.reveal == reveal { return }
 	list.query, list.state = query, state
-	list.filter_url = filter_url
+	list.filter_url, list.filter_project, list.reveal = filter_url, project, reveal
 	list.matches = []int{}
 	mut pinned, mut rest, mut ignored := []int{}, []int{}, []int{}
 	needle := query.to_lower()
 	for i, text in list.search {
+		if reveal != '' && (entries[i][0] or { '' }) == reveal {
+			list.matches << i
+			rest << i
+			continue
+		}
 		if filter_url != '' && (entries[i][0] or { '' }) != filter_url { continue }
+		if project != '' && (entries[i][4] or { '' }) !in project.split('\n') { continue }
 		if needle == '' || text.contains(needle) {
 			list.matches << i
 			item_state := if list.state_column == -1 {
@@ -393,7 +404,7 @@ fn (mut list TuiList) filter(entries [][]string, query string, state string, sou
 			} else {
 				entries[i][list.state_column] or { '' }
 			}
-			if state == 'all' || item_state == state {
+			if state == 'all' || item_state == state || (state == 'active' && item_state in ['starting', 'running', 'interrupting']) {
 				// Pinned items lead the list and ignored items trail it.
 				match list.marks[i].kind {
 					'pin' { pinned << i }
@@ -453,7 +464,9 @@ fn (mut list TuiList) line(index int, entries [][]string, advs [][]string, view 
 fn tui_locate_source(target string, entries [][][]string, visible [][]int) ?(int, int) {
 	for view in [0, 1, 2, 3, 4, tui_follow_ups] {
 		for i, index in visible[view] {
-			source_id := entries[view][index][0] or { '' }
+			entry := entries[view][index]
+			source_id := entry[0] or { '' }
+			if view == tui_follow_ups && '${entry[1]}#item=${entry[4]}' == target { return view, i }
 			if source_id == target || (view in [0, 1, 2, 3] && source_id.to_lower() == target.to_lower()) {
 				return view, i
 			}

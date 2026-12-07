@@ -32,7 +32,7 @@ fn tui_actions(api Repository, view int, input string, id string, lifecycle []st
 				actions << action_rows('Edit', 'e edit REPORT.md', 't move to the attic')
 			}
 			tui_follow_ups {
-				actions << action_rows('View', 'v view this item', 'o view its RESULT.md')
+				actions << action_rows('View', 'v view this item', 'o view its RESULT.md', 'O open parent report')
 				actions << action_rows('AI', 'f fix locally with AI (leaves edits for review)')
 			}
 			tui_unstaged {
@@ -41,11 +41,23 @@ fn tui_actions(api Repository, view int, input string, id string, lifecycle []st
 				actions << action_rows('Submit', if selected[4] in ['new', 'review'] { 'p apply advisory draft' } else { 'p post comment' })
 			}
 			tui_agents {
-				actions << action_rows('View', 'v live log')
+				actions << action_rows('View', 'v live log', 'O open source')
+				if selected[12] != 'pmai-box' && selected[2] in ['issue-fix', 'follow-up', 'pr-merge'] {
+					actions << action_rows('View', 'D review checkout changes')
+				}
 				if selected[1] in ['starting', 'running', 'interrupting'] {
 					actions << action_rows('Run', 'x interrupt')
 				} else {
-					actions << action_rows('Run', 'r resume saved result', 'd delete run')
+					if selected[10] != '' { actions << action_rows('Run', 'u open saved draft in Unstaged') }
+					if os.is_file(os.join_path(selected[11], 'session.json')) { actions << action_rows('Run', 'r open saved result') }
+					if selected[1] in ['failed', 'interrupted', 'lost'] && selected[5] == agents[0]
+						&& selected[2] != 'pr-merge' && os.is_file(os.join_path(selected[11], 'claude.jsonl')) {
+						actions << action_rows('Run', 'C continue saved conversation')
+					}
+					if selected[1] in ['failed', 'interrupted', 'lost'] && os.is_file(os.join_path(selected[11], 'prompt.txt')) {
+						actions << action_rows('Run', 'T retry saved task')
+					}
+					actions << action_rows('Run', 'd delete run')
 				}
 			}
 			else {
@@ -79,6 +91,7 @@ fn tui_actions(api Repository, view int, input string, id string, lifecycle []st
 		actions << action_rows('Advisory drafts', 'n draft or import an advisory', 'N write a draft manually')
 	}
 	if view == tui_unstaged && input != '' && selected.len == 0 { actions << action_rows('View', 'O return to source') }
+	if view == tui_agents { actions << action_rows('Filter', 'P toggle current project') }
 	actions << action_rows('Project', ', settings', 'Ctrl+R reload', '? help')
 	return actions
 }

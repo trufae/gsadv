@@ -192,6 +192,13 @@ fn spawn_agent_worker(path string) &os.Process {
 }
 
 fn launch_detached_agent(dir string, as_json bool) ! {
+	run := start_detached_agent(dir)!
+	if result_path := os.getenv_opt('_GSADV_TUI_RUN') { os.write_file(result_path, run.id) or { eprintln(err) } }
+	if as_json { return cli_json(run) }
+	println('Agent run ${run.id} | ${run.state}\nRecovery files: ${run.recovery}\nProgress: gsadv agent-log ${run.id} --follow')
+}
+
+fn start_detached_agent(dir string) !AgentRun {
 	path, initial := create_agent_run(dir, true, AgentInvocation{})!
 	mut process := spawn_agent_worker(path)
 	defer { process.close() }
@@ -207,12 +214,19 @@ fn launch_detached_agent(dir string, as_json bool) ! {
 		}
 		if run.state != 'starting' {
 			if run.pid == 0 { return error('${run.message}\nResume without AI: gsadv resume ${os.quoted_path(initial.recovery)}') }
-			if as_json { return cli_json(run) }
-			println('Agent run ${run.id} | ${run.state}\nRecovery files: ${run.recovery}\nProgress: gsadv agent-log ${run.id} --follow')
-			return
+			return run
 		}
 		time.sleep(agent_poll)
 	}
+}
+
+fn retry_agent_run(id string) !AgentRun {
+	previous := agent_status(agent_run_dir(id)!)!
+	if previous.state !in ['failed', 'interrupted', 'lost'] { return error('Select a failed or interrupted run to retry') }
+	session := read_edit_session(previous.recovery)!
+	orig := os.read_file(os.join_path(previous.recovery, 'original.md'))!
+	prompt := os.read_file(os.join_path(previous.recovery, 'prompt.txt'))!
+	return start_detached_agent(start_session(EditSession{...session, agent: previous.agent}, orig, prompt)!)
 }
 
 fn ask_ai(dir string, advisory bool, edits bool, tee string, add_dir string, resume string) ! {

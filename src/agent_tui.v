@@ -5,15 +5,17 @@ import term
 import time
 
 fn agent_tui_rows(runs []AgentRun) [][]string {
-	return runs.map([it.id, it.state, it.kind, it.target, it.project, it.agent, it.isolation.describe()])
+	return runs.map([it.id, it.state, it.kind, it.target, it.project, it.agent, it.isolation.describe(),
+		it.cwd, it.started.str(), it.finished.str(), agent_draft_id(it), it.recovery, it.isolation.kind])
 }
 
 fn agent_tui_row(entry []string) string {
-	badge := if entry[2] == 'pr-merge' { pr_merge_symbol(entry[1]) + ' ' } else { '' }
-	return '${entry[1]:-12} ${badge}${entry[2]} ${entry[3]}'.replace('\x1b', r'\x1b').replace('\n', ' ').replace('\r', ' ')
+	badge := if entry[10] == '' { agent_state_symbol(entry[1]) } else { '📝' }
+	label := if entry[2] == 'pr-merge' { '${badge} ${entry[2]} ${entry[3]}' } else { '${entry[2]} ${entry[3]}' }
+	return '${entry[1]:-12} ${label}'.replace('\x1b', r'\x1b').replace('\n', ' ').replace('\r', ' ')
 }
 
-fn pr_merge_symbol(state string) string {
+fn agent_state_symbol(state string) string {
 	return match state {
 		'starting', 'running' { '🤖' }
 		'completed' { '✅' }
@@ -23,17 +25,36 @@ fn pr_merge_symbol(state string) string {
 	}
 }
 
-fn pr_merge_runs(runs []AgentRun) map[string]AgentRun {
-	mut merges := map[string]AgentRun{}
+fn agent_source_key(target string) string {
+	return if os.is_abs_path(target) { target } else { target.to_lower() }
+}
+
+fn agent_source_runs(runs []AgentRun, api Repository, local_project string) map[string]AgentRun {
+	mut linked := map[string]AgentRun{}
+	project := '${api.provider}:${api.host}/${api.repo}'.to_lower()
 	for run in runs {
-		if run.kind != 'pr-merge' { continue }
-		target_url := run.target.to_lower()
-		if previous := merges[target_url] {
-			if previous.active() || !run.active() { continue }
+		if run.target == '' || (run.project != local_project && run.project.to_lower() != project) { continue }
+		target_id := agent_source_key(run.target)
+		if previous := linked[target_id] {
+			if previous.active() || (!run.active() && (run.kind != 'pr-merge' || previous.kind == 'pr-merge')) { continue }
 		}
-		merges[target_url] = run
+		linked[target_id] = run
 	}
-	return merges
+	return linked
+}
+
+fn agent_draft_id(run AgentRun) string {
+	if run.active() || run.kind !in ['new', 'review', 'pr-review', 'source-review', 'issue-review'] { return '' }
+	session := read_edit_session(run.recovery) or { return '' }
+	path := review_draft_path(run.recovery, session) or { return '' }
+	return if os.is_file(path) { os.file_name(path).trim_string_right('.json') } else { '' }
+}
+
+fn agent_status_line(entry []string) string {
+	end := if entry[9].i64() > 0 { entry[9].i64() } else { time.now().unix() }
+	elapsed := format_elapsed(int(end - entry[8].i64()))
+	state := if entry[10] != '' { '📝 Ready for review' } else { '${agent_state_symbol(entry[1])} ${entry[1]}' }
+	return [entry[0], '${state} · ${elapsed}', entry[6], entry[7], entry[4]].filter(it != '').join(' | ')
 }
 
 fn agent_log_tail(path string, name string) !string {

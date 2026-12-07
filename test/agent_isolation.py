@@ -183,6 +183,7 @@ def checks(binary, root):
     with Terminal(binary, repo, 'tui', env, size=(140, 30), controlling=True) as ui:
         ui.expect('advisories')
         ui.send('H')
+        ui.expect('[commits 1]')
         ui.expect('Fixture commit')
         ui.send('r')
         ui.expect('AI run [')

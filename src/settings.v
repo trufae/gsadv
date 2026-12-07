@@ -113,7 +113,7 @@ fn setting_source(name string, values map[string]string) ?(string, string) {
 
 fn setting_choices(key string) []string {
 	return match key {
-		'ai' { [...agents, 'custom…'] }
+		'ai' { [agents[0], agents[1], agents[2], agents[3], 'custom…'] }
 		'ai_execution' { ['foreground', 'background'] }
 		'ai_checkout' { ['current', 'worktree'] }
 		'ai_isolation' { ['default', 'sandbox', 'box'] }

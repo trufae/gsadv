@@ -121,6 +121,10 @@ Use `/` to find a task and `f`/`F` to cycle through states.
 | `x` | confirm interruption of the selected agent |
 | `d` | confirm deletion of the stopped run and its saved logs |
 | `r` | open a stopped run's available recovery session |
+| `O` / `u` | open the source or a pending draft linked to the run |
+| `D` | inspect local checkout changes |
+| `T` / `C` | retry a saved task or continue a saved conversation when available |
+| `P` | toggle the current-project filter |
 
 You can quit and reopen gsadv while background jobs continue. Worktree changes
 remain on their own branch after the job finishes or its log is deleted.
