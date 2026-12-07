@@ -458,6 +458,9 @@ fn run_tui_action(k string, api Repository, id string, input string, cached TuiP
 		'M' {
 			return workflow_pause(api, true, 'pr-merge', input)
 		}
+		'A' {
+			return workflow_pause(api, true, 'pr-chat', input)
+		}
 		'D' {
 			return workflow_pause(api, true, 'comment', input)
 		}
@@ -1097,6 +1100,26 @@ fn tui(label_override ?string) {
 				if local_project == '' && runs.any(os.is_abs_path(it.project)) { local_project = project_root() }
 				fresh := agent_tui_rows(runs)
 				if fresh != agent_rows || linked_project != api.url() {
+					if linked_project == api.url() {
+						project := '${api.provider}:${api.host}/${api.repo}'.to_lower()
+						mut refresh_tracker := false
+						for run in runs {
+							if !run.detached || run.kind != 'pr-review' || run.state != 'completed'
+								|| run.project.to_lower() != project
+								|| agent_rows.any(it[0] == run.id && it[1] == 'completed')
+								|| !os.is_file(os.join_path(run.recovery, 'posted.txt')) { continue }
+							refresh_tracker = true
+							for cache_key in content_cache.keys() {
+								if cache_key.starts_with('3:${run.target}:') && cache_key.ends_with(':comments') {
+									content_cache.delete(cache_key)
+								}
+							}
+							if view == 3 && split && preview.ref == run.target && preview.pr_kind == .comments {
+								preview = start_preview(view, preview.seen_row, content_cache, .comments) or { TuiPreview{} }
+							}
+						}
+						if refresh_tracker { sources.request(api, label, state_filters, true) }
+					}
 					linked_project = api.url()
 					new_runs := agent_source_runs(runs, api, local_project)
 					for target_url, old in source_runs {
@@ -1744,7 +1767,7 @@ fn tui(label_override ?string) {
 			changed = []bool{len: tui_tab_order.len, init: true}
 			continue
 		}
-		if pending_action != '' && (fix_command != '' || follow_up_fix || k in ['q', '\x03', 'c', 'd', 'p', 'x', 't', 'E', 'e', 'r', 'n', 'N', '+', 'C', 'M', 'Q', 'D', 'R', 'S', 'B', 'T', 'b', 'v']) {
+		if pending_action != '' && (fix_command != '' || follow_up_fix || k in ['q', '\x03', 'c', 'd', 'p', 'x', 't', 'E', 'e', 'r', 'n', 'N', '+', 'C', 'M', 'Q', 'A', 'D', 'R', 'S', 'B', 'T', 'b', 'v']) {
 			continue
 		}
 		if view == tui_follow_ups && (follow_up_fix || k in ['v', 'o']) {
@@ -2015,14 +2038,14 @@ fn tui(label_override ?string) {
 					if api.provider == 'gitlab' && view == 2 { loader.request(api, .advisories, true) }
 				}
 			}
-			'v', 'V', 'Y', 'e', 'r', 'b', 'n', 'N', '+', 's', 'C', 'M', 'Q', 'D', 'R', 'S', 'B', 'T', '?' {
+			'v', 'V', 'Y', 'e', 'r', 'b', 'n', 'N', '+', 's', 'C', 'M', 'Q', 'A', 'D', 'R', 'S', 'B', 'T', '?' {
 				if view == tui_follow_ups && k != '?' { continue }
 				if api.repo == '' && k != '?' && !(view == 1 && k in ['v', 'r']) {
 					status = 'Repository unavailable. Wait for loading or press Ctrl+R to retry.'
 					continue
 				}
 				if k in ['D', 'R'] && (view !in [2, 3] || input == '') { status = 'select an issue or PR/MR'; continue }
-				if k in ['M', 'Q'] && (view != 3 || input == '') { status = 'select a PR/MR'; continue }
+				if k in ['M', 'Q', 'A'] && (view != 3 || input == '') { status = 'select a PR/MR'; continue }
 				if k in ['S', 'B'] && (view != 2 || input == '') { status = 'select an issue'; continue }
 				if k == 'T' && (view !in [2, 3] || input == '' || api.provider != 'github') {
 					status = 'Select a GitHub issue or PR to classify'

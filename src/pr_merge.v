@@ -59,8 +59,7 @@ fn pr_merge_authors(base string, head string) ![]string {
 // Fetch into a run-specific ref so fetches in other worktrees cannot change the input.
 fn fetch_pr_merge_head(path string, run AgentRun, remote string, source string, dest string) ! {
 	mut process := os.new_process('git')
-	process.set_args(['fetch', '--no-tags', '--no-recurse-submodules', '--no-write-fetch-head',
-		'--refmap=', '--', remote, '${source}:${dest}'])
+	process.set_args(pr_fetch_args(remote, '${source}:${dest}'))
 	mut env := os.environ()
 	env['GIT_TERMINAL_PROMPT'] = '0'
 	process.set_environment(env)

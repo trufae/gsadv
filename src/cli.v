@@ -36,6 +36,8 @@ const help = 'Usage: gsadv [-r namespace/repo|url] [--provider github|gitlab] [-
   review-drafts           list unposted review drafts for the repository as JSON
   pr-review <PR URL|number> [context] [--batch] [--quick] draft a review comment
                            --quick uses only the description and diff
+                           --detach --yes posts the completed review automatically
+  pr-chat <PR URL|number> [context] open an interactive chat in a worktree at the PR/MR head
   pr-merge <PR URL|number> [context] squash locally with an AI-written commit message
   classify <issue|PR URL> [context] propose GitHub labels and confirm changes
   comment <issue|PR URL> [text] edit a discussion comment, then confirm posting
@@ -72,7 +74,7 @@ const help = 'Usage: gsadv [-r namespace/repo|url] [--provider github|gitlab] [-
   unmark <id|commit|url>  remove its local mark (invalid, important, wip, pin, ignore or fixed)
 GitLab disclosure IDs use GL-<issue number>; publish/draft/credits are GitHub-only.
   --json  machine-readable output for lists, views, watch, marks and batch review/write commands.
-  --yes   confirm an explicit state change or file-based comment in batch scripts.
+  --yes   confirm an explicit state change or comment in scripts.
   --      treat remaining arguments as literal text.
 Environment:
   GSADV_PROVIDER  github or gitlab (default: detect from Git remote or source URL)
@@ -92,6 +94,7 @@ Environment:
   GSADV_SANDBOX_RUNNER  absolute path to a custom sandbox launcher used by --sandbox
   GSADV_AI     agent command, prompt is piped to stdin (default: claude -p)
                progress goes to stderr; replies are saved for recovery
+  GSADV_AI_CHAT  interactive chat command, prompt passed as an argument (default: claude)
                e.g. "codex exec -", \'pmai --progress "\$(cat)"\', \'opencode run "\$(cat)"\''
 
 const cli_globals = {
@@ -128,7 +131,7 @@ fn cli_options(command string) []string {
 		'status', 'log', 'invalid', 'cve', 'approve' { ['batch'] }
 		'draft', 'publish', 'close', 'reopen' { ['json', 'batch', 'yes'] }
 		'review', 'issue-review' { ['json', 'batch', 'worktree', 'detach', 'sandbox', 'box'] }
-		'pr-review' { ['json', 'batch', 'worktree', 'detach', 'sandbox', 'box', 'quick'] }
+		'pr-review' { ['json', 'batch', 'worktree', 'detach', 'sandbox', 'box', 'quick', 'yes'] }
 		'pr-merge' { ['json', 'batch', 'worktree', 'detach', 'sandbox'] }
 		'resume', 'apply-review' { ['json', 'batch'] }
 		'issue-fix', 'issue-related', 'classify', 'similar', 'fix', 'quickfix', 'follow-up' { ['json', 'batch', 'worktree', 'detach', 'sandbox', 'box'] }
@@ -191,7 +194,7 @@ fn parse_cli(args []string) !Cli {
 		'issue', 'pr', 'show', 'status', 'credits', 'edit', 'import', 'continue', 'resume',
 		'apply-review', 'post-review', 'unmark', 'cve', 'approve', 'draft', 'publish', 'close', 'reopen',
 		'agent-show', 'agent-log', 'agent-stop', 'agent-delete' { 1, 1 }
-		'mark', 'invalid', 'comment', 'review', 'pr-review', 'pr-merge', 'issue-fix', 'issue-review', 'issue-related',
+		'mark', 'invalid', 'comment', 'review', 'pr-review', 'pr-chat', 'pr-merge', 'issue-fix', 'issue-review', 'issue-related',
 		'classify', 'similar', 'fix', 'quickfix' { 1, -1 }
 		'follow-up' { 2, -1 }
 		'new', 'recover' { 0, -1 }
@@ -227,6 +230,9 @@ fn parse_cli(args []string) !Cli {
 		return error('agent-delete requires --yes for batch or JSON use')
 	}
 	if cli.command == 'post-review' && !cli.has('yes') { return error('post-review requires --yes') }
+	if cli.command == 'pr-review' && cli.has('yes') && !cli.has('detach') {
+		return error('pr-review --yes requires --detach')
+	}
 	if cli.command in ['draft', 'publish', 'close', 'reopen'] && cli.has('batch', 'json') && !cli.has('yes') {
 		return error('gsadv ${cli.command} requires --yes for batch or JSON use')
 	}
@@ -280,7 +286,7 @@ fn run_cli(cli Cli) ! {
 		}
 		else {}
 	}
-	input := if cli.command in ['new', 'review', 'pr-review', 'pr-merge', 'comment', 'similar', 'invalid', 'mark', 'unmark',
+	input := if cli.command in ['new', 'review', 'pr-review', 'pr-chat', 'pr-merge', 'comment', 'similar', 'invalid', 'mark', 'unmark',
 		'issue', 'pr', 'issue-fix', 'issue-review', 'issue-related', 'classify'] { id } else { '' }
 	api := configured_repository(input) or {
 		if cli.command == 'review' && (!cli.has('batch', 'json') || cli.has('detach')) {

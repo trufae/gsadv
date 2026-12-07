@@ -34,6 +34,7 @@ interface Repository {
 	update_source_field(s Source, field SourceField, value string) !
 	pr_diff(ref string) !string
 	pr_head_ref(number string) string
+	pr_chat_details(s Source) !PrChatDetails
 	comment(s Source, body string) !string
 	create_advisory(a Adv) !string
 	write_advisory(id string, a Adv) !

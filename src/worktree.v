@@ -10,6 +10,16 @@ fn prepare_worktree(dir string) ! {
 	if session.kind == 'issue-fix' {
 		verify_issue_checkout(repository_location(session.repo, session.provider, session.host)!)!
 	}
+	path, branch := create_worktree(root, '${session.kind}-${rand.ulid().to_lower()}', 'HEAD')!
+	eprintln('Worktree: ${path} (branch ${branch})')
+	write_private_file(os.join_path(dir, 'session.json'), json2.encode(EditSession{
+		...session
+		worktree: path
+		branch: branch
+	}))!
+}
+
+fn create_worktree(root string, name string, revision string) !(string, string) {
 	configured := os.expand_tilde_to_home(project_setting('worktree_dir'))
 	base := if configured == '' {
 		'/tmp'
@@ -19,21 +29,20 @@ fn prepare_worktree(dir string) ! {
 		os.join_path(os.dir(settings_path()), configured)
 	}
 	os.mkdir_all(base, mode: 0o700)!
-	name := '${session.kind}-${rand.ulid().to_lower()}'
 	branch := 'gsadv/${name}'
 	path := os.join_path(os.real_path(base), 'gsadv-${name}')
 	os.mkdir(path, mode: 0o700)!
-	result := os.exec(['git', '-C', root, '-c', 'core.hooksPath=/dev/null', 'worktree', 'add', '-b', branch, '--', path, 'HEAD'])
+	result := os.exec(['git', '-C', root, '-c', 'core.hooksPath=/dev/null', 'worktree', 'add', '-b', branch, '--', path, revision])
 	if result.exit_code != 0 {
 		os.rmdir(path) or {}
 		return error('could not create worktree at ${path}: ${result.output.trim_space()}')
 	}
-	eprintln('Worktree: ${path} (branch ${branch})')
-	write_private_file(os.join_path(dir, 'session.json'), json2.encode(EditSession{
-		...session
-		worktree: path
-		branch: branch
-	}))!
+	return path, branch
+}
+
+fn pr_fetch_args(remote string, refspec string) []string {
+	return ['fetch', '--no-tags', '--no-recurse-submodules', '--no-write-fetch-head', '--refmap=',
+		'--', remote, refspec]
 }
 
 fn (session EditSession) agent_cwd() string {

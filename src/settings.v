@@ -26,6 +26,7 @@ const project_settings = [
 	ProjectSetting{'ai_checkout', 'current', 'current checkout or a new worktree'},
 	ProjectSetting{'ai_isolation', 'default', 'default, sandbox, or pmai box'},
 	ProjectSetting{'ai_quick_launch', 'confirm', 'show the launch panel or start Q directly'},
+	ProjectSetting{'ai_chat', 'claude', 'interactive PR/MR chat command; the prompt is passed as one argument'},
 ]
 
 fn git_checkout_root() ?string {

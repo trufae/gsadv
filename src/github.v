@@ -125,6 +125,16 @@ fn (api GitHub) source_path(s Source) string {
 struct GitHubSourceText {
 	title string
 	body ?string
+	base GitHubPrBase
+}
+
+struct GitHubPrBase {
+	sha string
+}
+
+fn (api GitHub) pr_chat_details(s Source) !PrChatDetails {
+	item := json2.decode[GitHubSourceText](api.request(api.source_path(s))!)!
+	return PrChatDetails{title: item.title, description: item.body or { '' }, base: item.base.sha}
 }
 
 fn (api GitHub) source_field(s Source, field SourceField) !string {

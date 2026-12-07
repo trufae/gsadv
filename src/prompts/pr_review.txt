@@ -14,8 +14,8 @@ implemented differently. Negative locdiff and surgical patches are preferred.
 
 Return only the Markdown comment body as your final response, in short colloquial sentences. If the {{what}}
 is good to merge, just say so. List other clear follow-ups as bullet points, with file/line
-references where they help. gsadv saves the final response for the user to edit and confirm before
-posting. Do not post comments, approve, merge or change tracked files yourself.
+references where they help. gsadv handles saving and posting the final response. Do not post
+comments, approve, merge or change tracked files yourself.
 
 Extra context: {{ctx}}
 

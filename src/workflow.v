@@ -59,6 +59,7 @@ struct EditSession {
 	cwd string
 	agent string
 	isolation AgentIsolation
+	post_review bool
 }
 
 fn C._exit(int)
@@ -1200,26 +1201,31 @@ fn cmd_source_review(api Repository, input string, ctx string, cli Cli) ! {
 }
 
 // Draft a comment that helps the contributor of a pull/merge request get it merged.
-fn start_pr_review(api Repository, input string, ctx string, batch bool, quick bool) !string {
-	s := api.discussion_source(input, .pulls)!
-	if quick {
+fn start_pr_review(api Repository, cli Cli) !string {
+	s := api.discussion_source(cli.target(), .pulls)!
+	ctx := cli.context()
+	mut evidence := ''
+	prompt := if cli.has('quick') {
 		description := api.source_field(s, .description)!
 		diff := api.pr_diff(s.ref)!
-		evidence := 'Description:\n${description}\n\nDiff:\n${diff}'
-		prompt := render(prompt_pr_quick_review, {'url': s.url, 'ctx': ctx, 'evidence': evidence})
-		return start_edit(api, s.url, 'pr-review', evidence, review_prompt(prompt, batch))
+		evidence = 'Description:\n${description}\n\nDiff:\n${diff}'
+		render(prompt_pr_quick_review, {'url': s.url, 'ctx': ctx, 'evidence': evidence})
+	} else {
+		evidence = api.source_text(s, true)!
+		render(prompt_pr_review, {
+			'what':     if api.provider == 'gitlab' { 'merge request' } else { 'pull request' }
+			'repo':     api.repo
+			'cli':      api.cli()
+			'url':      s.url
+			'commands': api.pr_commands(s.ref)
+			'ctx':      ctx
+			'evidence': evidence
+		})
 	}
-	evidence := api.source_text(s, true)!
-	prompt := render(prompt_pr_review, {
-		'what':     if api.provider == 'gitlab' { 'merge request' } else { 'pull request' }
-		'repo':     api.repo
-		'cli':      api.cli()
-		'url':      s.url
-		'commands': api.pr_commands(s.ref)
-		'ctx':      ctx
-		'evidence': evidence
-	})
-	return start_edit(api, s.url, 'pr-review', evidence, review_prompt(prompt, batch))
+	return start_session(EditSession{
+		repo: api.repo, id: s.url, kind: 'pr-review', provider: api.provider, host: api.host
+		post_review: cli.has('yes')
+	}, evidence, review_prompt(prompt, cli.has('batch', 'json', 'detach')))
 }
 
 fn cmd_comment(api Repository, input string, text string) ! {
@@ -1282,11 +1288,8 @@ fn resume_comment(dir string, session EditSession, run_ai bool, resume string) !
 	view_text(body, .markdown)!
 }
 
-// A resumed draft has a stable session file to lock, including child drafts.
+// The caller holds the session lock. Draft submission also locks the shared draft.
 fn post_saved_comment(api Repository, target Source, dir string, draft string, body string, pending ?ReviewDraft) !string {
-	mut guard := filelock.new_file(os.join_path(dir, 'session.json'))
-	guard.acquire()!
-	defer { guard.release() }
 	receipt := os.join_path(dir, 'posted.txt')
 	if os.exists(receipt) {
 		remove_review_draft(draft)!

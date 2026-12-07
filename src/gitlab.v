@@ -48,6 +48,16 @@ struct GitLabIssue {
 	source_branch string
 	target_branch string
 	user_notes_count int
+	diff_refs GitLabDiffRefs
+}
+
+struct GitLabDiffRefs {
+	base_sha string
+}
+
+fn (api GitLab) pr_chat_details(s Source) !PrChatDetails {
+	item := json2.decode[GitLabIssue](api.request(api.source_path(s))!)!
+	return PrChatDetails{title: item.title, description: item.description, base: item.diff_refs.base_sha}
 }
 
 struct GitLabNote {

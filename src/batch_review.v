@@ -119,7 +119,15 @@ fn apply_review_proposal(api Repository, id string, original_text string, propos
 }
 
 fn cli_post_review(dir string, as_json bool) ! {
-	session := json2.decode[EditSession](os.read_file(os.join_path(dir, 'session.json'))!)!
+	mut guard := filelock.new_file(os.join_path(dir, 'session.json'))
+	guard.acquire()!
+	defer { guard.release() }
+	url := post_review_comment(dir, read_edit_session(dir)!)!
+	if as_json { return cli_json({'url': url}) }
+	println('Comment posted: ${url}')
+}
+
+fn post_review_comment(dir string, session EditSession) !string {
 	if session.kind !in ['pr-review', 'issue-review', 'source-review'] {
 		return error('post-review requires a saved issue or PR/MR review')
 	}
@@ -129,7 +137,5 @@ fn cli_post_review(dir string, as_json bool) ! {
 	pending := edited_review_draft(draft)
 	body := if edited := pending { edited.body.trim_space() } else { os.read_file(os.join_path(dir, 'edit.md'))!.trim_space() }
 	if body == '' { return error('review draft is empty') }
-	url := post_saved_comment(api, target, dir, draft, body, pending)!
-	if as_json { return cli_json({'url': url}) }
-	println('Comment posted: ${url}')
+	return post_saved_comment(api, target, dir, draft, body, pending)
 }

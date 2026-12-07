@@ -108,9 +108,19 @@ contributor: merge blockers, logic bugs and similar bugs nearby, questions about
 approach and follow-ups, written as a short comment. In the foreground, edit it in
 `$EDITOR` and confirm posting (`gsadv pr-review <PR URL|number> [context]`). A
 background review saves its final response as an unposted draft. From the PR/MR,
-press `u` to open it and `p` to confirm posting.
+press `u` to open it and `p` to confirm posting. To authorize posting the final
+reply automatically, press `o` in the background review launch panel before
+starting, or run `gsadv pr-review 42 --detach --yes`. If posting fails, the draft
+remains in Unstaged and the agent log gives the command to retry.
 Press `Q` for a quick review based on the description and diff
 (`gsadv pr-review <PR URL|number> --quick`).
+
+Press `A` on a PR/MR to open an interactive AI chat. The CLI equivalent is
+`gsadv pr-chat <PR URL|number> [context]`. gsadv checks out the PR/MR head in a
+new local worktree and branch, shows its commits, and opens the chat with the
+request description and commit history. The worktree remains available after
+the chat exits. Use the `ai_chat` setting or `GSADV_AI_CHAT` to choose the
+interactive command (default `claude`). [PR/MR chat usage](doc/usage.md#chat-about-a-pr-or-mr).
 
 In GitHub Issues and PRs, press `T` or choose **Classify with AI and apply labels**
 from Actions. The agent sees the item's current labels and the repository's label

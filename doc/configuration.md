@@ -10,6 +10,7 @@
 | `GSADV_GREP` | `##(crash\|security\|vulnerability\|sandbox)` | `git log -E --grep` pattern; empty includes all of the latest 2000 commits |
 | `GSADV_LABEL` | `cve` | label shared by the issues and PRs/MRs tabs and the `issues` command. Empty includes unlabelled items |
 | `GSADV_AI` | `claude -p` | agent command, prompt on stdin; see [progress and recovery](ai-agent.md#progress-and-recovery) |
+| `GSADV_AI_CHAT` | `claude` | interactive PR/MR chat command, first prompt as one argument; set `ai_chat` in project settings or `gsadv.ai-chat` in Git config |
 | `GSADV_WORKTREE_DIR` | `/tmp` | parent of AI worktrees. Set `worktree_dir` in project settings or `gsadv.worktree-dir` in Git config. Relative paths start at the main checkout. |
 | `GSADV_PMAI_BOX` | current project | pmai box path or ID for opt-in sandbox launches. Set `pmai_box` in project settings or `gsadv.pmai-box` in Git config. |
 | `GSADV_SANDBOX_RUNNER` | empty | absolute executable path for a custom sandbox launcher. Applies when choosing `--sandbox`. |

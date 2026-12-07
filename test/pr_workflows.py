@@ -14,6 +14,7 @@ from credits import Terminal
 
 
 PR = 'https://github.com/owner/repo/pull/42'
+MR = 'https://gitlab.com/group/repo/-/merge_requests/42'
 TOPIC = 'Keep the compatible parser behavior'
 SUBJECT = 'Add the compatible parser behavior'
 DESCRIPTION = 'The parser should keep accepting fixtures.'
@@ -23,11 +24,19 @@ REVIEW = 'Please include a fixture covering the old parser behavior.'
 
 def forge():
     args = sys.argv[2:]
-    endpoint = next(arg for arg in args if arg.startswith('repos/'))
+    endpoint = next(arg for arg in args if arg.startswith(('repos/', 'projects/')))
     root = Path(os.environ['PR_FIXTURE'])
-    if '--method' in args:
+    if endpoint == 'projects/group%2Frepo/merge_requests/42':
+        assert '--method' not in args
+        print(json.dumps(dict(title='Compatible parser', description=DESCRIPTION,
+                              diff_refs={'base_sha': (root / 'base').read_text()})))
+    elif '--method' in args:
         assert endpoint == 'repos/owner/repo/issues/42/comments' and args[args.index('--method') + 1] == 'POST'
+        if (root / 'reject-post').exists():
+            sys.exit('HTTP 403: posting denied')
         (root / 'posted').write_text(Path(args[args.index('--input') + 1]).read_text())
+        with (root / 'posts').open('a') as log:
+            print('POST', file=log)
         print(PR + '#issuecomment-1')
     elif '/issues?' in endpoint:
         assert '.user.login' in args[args.index('--jq') + 1]
@@ -49,7 +58,8 @@ def forge():
         elif '--jq' in args:
             print(DESCRIPTION)
         else:
-            print(json.dumps({'body': DESCRIPTION}))
+            print(json.dumps(dict(title='Compatible parser', body=DESCRIPTION,
+                                  base={'sha': (root / 'base').read_text()})))
     elif not endpoint.endswith('/security-advisories'):
         raise AssertionError(args)
 
@@ -58,7 +68,7 @@ def agent():
     prompt = sys.stdin.read()
     if prompt.startswith('Review pull request') or 'Write a quick review' in prompt:
         assert DESCRIPTION in prompt and DIFF in prompt, prompt
-        print(REVIEW)
+        print(os.environ.get('PR_FIXTURE_REVIEW', REVIEW))
         return
     assert TOPIC in prompt and 'git merge --squash' in prompt, prompt
     parser = Path('parser.txt')
@@ -80,6 +90,14 @@ def agent():
     print(f'Commit message:\n{SUBJECT}')
 
 
+def chat():
+    assert len(sys.argv) == 3 and all(os.isatty(fd) for fd in (0, 1, 2))
+    root = Path(os.environ['PR_FIXTURE'])
+    (root / 'chat').write_text(json.dumps({'cwd': os.getcwd(), 'prompt': sys.argv[2]}))
+    print('Interactive chat ready', flush=True)
+    assert input() == 'Show me the history'
+
+
 def check(binary, root):
     repo = root / 'repo'
     repo.mkdir()
@@ -90,10 +108,11 @@ def check(binary, root):
     cmd = shlex.join([sys.executable, str(Path(__file__).resolve())])
     env.update(TMPDIR=str(root), XDG_STATE_HOME=str(root / 'state'), XDG_CACHE_HOME=str(root / 'cache'),
                PATH=str(root) + os.pathsep + env['PATH'], PR_FIXTURE=str(root), EDITOR='true',
-               GSADV_AI=cmd + ' agent', GSADV_WORKTREE_DIR=str(root / 'worktrees'),
+               GSADV_AI=cmd + ' agent', GSADV_AI_CHAT=cmd + ' chat', GSADV_WORKTREE_DIR=str(root / 'worktrees'),
                GIT_CONFIG_GLOBAL=str(root / 'gitconfig'), GIT_CONFIG_NOSYSTEM='1',
                GIT_SSH_VARIANT='ssh', GIT_SSH_COMMAND=shlex.quote(str(root / 'fixture-ssh')))
     for name, body in [('gh', f'exec {cmd} forge "$@"'),
+                       ('glab', f'exec {cmd} forge "$@"'),
                        ('fixture-ssh', 'exec git-upload-pack "$PR_FIXTURE/upstream"')]:
         (root / name).write_text('#!/bin/sh\n' + body + '\n')
         (root / name).chmod(0o700)
@@ -130,6 +149,7 @@ def check(binary, root):
     git('add', 'parser.txt')
     git('commit', '-qm', 'Add the parser')
     base = git('rev-parse', 'HEAD')
+    (root / 'base').write_text(base)
     git('switch', '-qc', 'feature')
     parser.write_text('compatible parser\n')
     git('commit', '-qa', '--author', 'Parser Author <parser@example.invalid>', '-m', 'Update the parser')
@@ -138,6 +158,7 @@ def check(binary, root):
     git('commit', '-q', '--author', 'Fixture Author <fixture-author@example.invalid>', '-m', 'Add a fixture',
         '-m', 'Co-authored-by: Fixture Reviewer <reviewer@example.invalid>\n'
               'Co-authored-by: Parser Author <parser@example.invalid>')
+    head = git('rev-parse', 'HEAD')
     git('push', '-q', str(upstream), 'feature:refs/pull/42/head', 'feature:refs/merge-requests/42/head')
     git('switch', '-q', 'main')
 
@@ -316,13 +337,95 @@ def check(binary, root):
         ui.send('qq')
         ui.finish()
 
+    assert 'requires --detach' in run('pr-review', '42', '--yes', expected=1)
+    env['PR_FIXTURE_REVIEW'] = 'Posted directly by the background review.'
+    args = ('pr-review', '42', '--quick', '--detach', '--yes', '--json')
+    job = json.loads(run(*args))
+    assert f'Comment posted: {PR}#issuecomment-1' in run('agent-log', job['id'], '--follow')
+    assert json.loads(run('agent-show', job['id'], '--json'))['state'] == 'completed'
+    assert json.loads((root / 'posted').read_text()) == {'body': env['PR_FIXTURE_REVIEW']}
+    assert json.loads(run('review-drafts', '--json')) == []
+    posts = (root / 'posts').read_text()
+    run('post-review', job['recovery'], '--yes')
+    assert (root / 'posts').read_text() == posts
+
+    (root / 'reject-post').touch()
+    failed = json.loads(run(*args))
+    log = run('agent-log', failed['id'], '--follow')
+    assert 'HTTP 403: posting denied' in log and 'Draft saved in Unstaged' in log, log
+    assert json.loads(run('agent-show', failed['id'], '--json'))['state'] == 'failed'
+    assert len(json.loads(run('review-drafts', '--json'))) == 1
+    assert (root / 'posts').read_text() == posts
+    (root / 'reject-post').unlink()
+    run('post-review', failed['recovery'], '--yes')
+    assert json.loads(run('review-drafts', '--json')) == []
+
+    previous_review = env['PR_FIXTURE_REVIEW']
+    env.update(GSADV_AI_EXECUTION='background', GSADV_AI_QUICK_LAUNCH='confirm',
+               PR_FIXTURE_REVIEW='Posted from the launch panel.')
+    with Terminal(binary, repo, 'tui', env, size=(140, 30), controlling=True) as ui:
+        ui.expect('Reports')
+        ui.send('H\t\t')
+        ui.expect('Compatible parser')
+        ui.send('\n')
+        ui.expect(DESCRIPTION)
+        ui.send('\t')
+        ui.expect(previous_review)
+        ui.send('Q')
+        ui.expect('Save draft for confirmation')
+        ui.send('o')
+        ui.expect('Post final reply automatically')
+        ui.send('\n')
+        ui.expect('Agent run ')
+        ui.expect(env['PR_FIXTURE_REVIEW'])
+        ui.send('qq')
+        ui.finish()
+
+    assert 'interactive terminal' in run('pr-chat', '42', expected=1)
+    old_head = git('rev-parse', 'HEAD')
+    revision_range = (root / 'base').read_text() + '..HEAD'
+    for url in (PR, MR):
+        context = 'Walk through the parser changes with "quotes" and $variables.'
+        with Terminal(binary, repo, 'pr-chat', env, controlling=True, repo=None,
+                      arguments=(url, context)) as ui:
+            screen = ui.expect('Interactive chat ready')
+            assert 'Update the parser' in screen and 'Add a fixture' in screen
+            ui.send('Show me the history\n')
+            ui.finish()
+        receipt = json.loads((root / 'chat').read_text())
+        assert all(text in receipt['prompt'] for text in (url, DESCRIPTION, context, revision_range))
+        path = Path(receipt['cwd'])
+        assert path.parent == (root / 'worktrees').resolve()
+        assert git('branch', '--show-current', cwd=path).startswith('gsadv/pr-chat-42-')
+        assert git('rev-parse', 'HEAD', cwd=path) == head
+        assert git('log', '--format=%s', revision_range, cwd=path).splitlines() == ['Add a fixture', 'Update the parser']
+    assert git('rev-parse', 'HEAD') == old_head and git('branch', '--show-current') == 'main'
+    assert git('for-each-ref', 'refs/gsadv') == ''
+
+    with Terminal(binary, repo, 'tui', env, size=(140, 30), controlling=True) as ui:
+        ui.expect('Reports')
+        ui.send('H\t\t')
+        ui.expect('Compatible parser')
+        ui.send('a')
+        ui.expect('A open AI chat in a PR/MR worktree')
+        ui.send('A')
+        ui.expect('Interactive chat ready')
+        ui.send('Show me the history\n')
+        ui.expect('Press Enter to return')
+        ui.send('\n')
+        ui.expect('[PRs 1 (open)]')
+        ui.send('q')
+        ui.finish()
+
 
 if __name__ == '__main__':
     if sys.argv[1] == 'forge':
         forge()
     elif sys.argv[1] == 'agent':
         agent()
+    elif sys.argv[1] == 'chat':
+        chat()
     else:
         with tempfile.TemporaryDirectory(prefix='gsadv-pr-test-') as tmp:
             check(str(Path(sys.argv[1]).resolve()), Path(tmp))
-        print('PR/MR merge and quick review checks passed')
+        print('PR/MR merge, review posting, and interactive chat checks passed')

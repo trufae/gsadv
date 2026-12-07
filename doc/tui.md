@@ -69,6 +69,7 @@ Keys:
 | `M` | squash the selected PR/MR locally with AI, or compose a comment in Issues |
 | `D` | compose an issue or PR/MR comment in `$EDITOR` from the list or split preview, then confirm posting |
 | `Q` | draft a quick PR/MR review from the description and diff |
+| `A` in PRs/MRs | open an interactive AI chat in a new worktree at the request head |
 | `T` in GitHub Issues / PRs | classify the item with AI, then review and confirm label additions |
 | `W` | open the selected PR/MR's merge run in Agents |
 | `S` | implement the selected issue locally with the configured agent |
@@ -108,6 +109,8 @@ worktree background respectively. Enter starts the run and Escape cancels it.
 Open AI settings with `,` to save defaults, including `worktree_dir`.
 Set `ai_execution (global)` to choose foreground or background across projects.
 `ai_execution` sets an override for the current project.
+For a background PR/MR review, press `o` in the launch panel to authorize posting
+the final reply automatically. The default saves a draft for confirmation.
 See [protected environments](ai-agent.md#protected-environments).
 
 For `M` in PRs/MRs, the launch choices apply to local checkouts and worktrees,

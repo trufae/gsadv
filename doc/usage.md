@@ -150,7 +150,29 @@ save a local Markdown draft without opening an editor. The drafts appear in
 `comment <URL> --file <path|-> --yes` for a comment you prepared separately.
 Add `--quick` to `pr-review` to base the draft on the description and diff only.
 For `pr-review --detach`, use the recovery path from the completed agent run as
-the session for `post-review`.
+the session for `post-review`. Use `pr-review --detach --yes` to authorize
+posting the generated comment as soon as the review finishes. Follow the run
+with `gsadv agent-log <id> --follow` to see the posted URL. If the forge returns
+an error, the run keeps its draft and logs the `post-review` command to retry.
+
+### Chat about a PR or MR
+
+```sh
+gsadv pr-chat 42 'Walk me through the parser changes'
+GSADV_AI_CHAT=codex gsadv pr-chat https://github.com/owner/repo/pull/42
+```
+
+Run from a terminal in a Git checkout with a remote for the selected
+repository, or press `A` on the request in the PRs/MRs tab. gsadv fetches the
+PR/MR head and creates a branch and worktree there using `worktree_dir`.
+It prints the worktree path, branch, and recent commits since the comparison
+base. The first chat prompt includes the request title, description, commit
+summary, local Git range and any extra context. The worktree and branch remain
+available after the chat closes.
+
+Set `GSADV_AI_CHAT` (or `ai_chat` in Settings) to an interactive command.
+gsadv appends the first prompt as a single argument and gives the command the
+terminal from the PR/MR worktree.
 
 ### Merge a PR or MR locally
 

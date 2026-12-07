@@ -12,6 +12,7 @@ struct LaunchSettings {
 mut:
 	background bool
 	worktree bool
+	post_review bool
 	isolation string
 	box string
 }
@@ -28,7 +29,10 @@ fn launch_settings() LaunchSettings {
 
 fn (launch LaunchSettings) options() []string {
 	mut options := []string{}
-	if launch.background { options << '--detach' }
+	if launch.background {
+		options << '--detach'
+		if launch.post_review { options << '--yes' }
+	}
 	if launch.worktree { options << '--worktree' }
 	match launch.isolation {
 		'sandbox' { options << '--sandbox' }
@@ -84,6 +88,10 @@ fn workflow_launch(args []string, initial []string) ?WorkflowLaunch {
 			's  Isolation    ${isolation}', ',  Agent        ${agent}',
 			'e  Context      ${if ctx == '' { 'optional' } else { ctx }}',
 			'w worktree foreground   d current background   b worktree background']
+		background_review := command == 'pr-review' && launch.background
+		if background_review {
+			lines.insert(2, 'o  Posting      ' + if launch.post_review { 'Post final reply automatically' } else { 'Save draft for confirmation' })
+		}
 		box_merge := command == 'pr-merge' && launch.isolation == 'box'
 		if box_merge { lines.insert(0, 'Choose local isolation with s for a squash merge.') }
 		top = int_min(int_max(0, top), int_max(0, lines.len - layout.page))
@@ -100,6 +108,7 @@ fn workflow_launch(args []string, initial []string) ?WorkflowLaunch {
 			'k', '\x1b[A' { top-- }
 			'f' { launch.background = !launch.background }
 			'c' { launch.worktree = !launch.worktree }
+			'o' { if background_review { launch.post_review = !launch.post_review } }
 			'w', 'd', 'b' {
 				// These keys select the original combined modes in one step.
 				launch.background = pressed != 'w'

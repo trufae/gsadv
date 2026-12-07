@@ -54,7 +54,18 @@ fn run_detached_workflow(path string, run AgentRun, session EditSession) ! {
 			result := finish_batch_review(dir, session, false)!
 			println('Review draft: ${result.file}')
 			if session.kind == 'pr-review' {
-				println('Open the draft in Unstaged and press p to confirm posting, or run gsadv post-review ${os.quoted_path(dir)} --yes.')
+				retry := 'gsadv post-review ${os.quoted_path(dir)} --yes'
+				if session.post_review {
+					if run.stop_requested(path) {
+						return error_with_code('Review stopped before posting. To post the saved draft, run ${retry}.', 130)
+					}
+					url := post_review_comment(dir, session) or {
+						return error('Could not post review: ${err}\nDraft saved in Unstaged. To retry posting, run ${retry}.')
+					}
+					println('Comment posted: ${url}')
+				} else {
+					println('Open the draft in Unstaged and press p to confirm posting, or run ${retry}.')
+				}
 			}
 		}
 		'local-review', 'source-review' {
