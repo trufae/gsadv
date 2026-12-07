@@ -74,6 +74,7 @@ struct TuiIssueList {
 mut:
 	page int = 1
 	started time.Time = time.now()
+	finished time.Time
 	done bool
 	retain bool
 	reload bool
@@ -144,6 +145,15 @@ fn (mut loader TuiSourceLoader) schedule(api Repository) {
 	}
 }
 
+fn (mut loader TuiSourceLoader) refresh_prs(api Repository, query IssueQuery) {
+	for mut list in loader.lists {
+		if list.query == query && list.done && time.since(list.finished) >= time.minute {
+			list.restart()
+		}
+	}
+	loader.schedule(api)
+}
+
 fn (mut loader TuiSourceLoader) poll(api Repository) string {
 	mut failure := ''
 	mut result := TuiIssuePage{}
@@ -180,6 +190,7 @@ fn (mut loader TuiSourceLoader) poll(api Repository) string {
 			}
 			list.incoming = [][]string{}
 			list.done = true
+			list.finished = time.now()
 		}
 	}
 	loader.schedule(api)

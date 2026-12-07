@@ -177,6 +177,10 @@ terminals these details appear in the status line for the selected row.
 Results load in the background. The last complete result for each repository,
 label and state appears immediately on later runs while gsadv refreshes it.
 The cache lives under `$XDG_CACHE_HOME/gsadv/` or `~/.cache/gsadv/` by default.
+PR/MR conversations and diffs also reuse cached copies across runs. While the
+PRs/MRs tab is open, gsadv checks for tracker updates every minute. A changed
+row refreshes its open conversation in the background and refreshes the diff
+the next time you open it. If a refresh fails, the last cached copy is available.
 Viewing an issue with `v` or opening a PR/MR conversation preview records its
 update time and comment count there. When it changes later, its title turns bold
 and a red badge shows the new comments (`❶`..`❿`, `❿+`), or `●` for other updates.

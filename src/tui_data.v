@@ -197,7 +197,7 @@ struct TuiPreviewResult {
 
 fn preview_cache_key(view int, entry []string) string {
 	if view !in [0, 1, 2, 3] || entry.len == 0 { return '' }
-	updated := if view in [2, 3] { entry[6] or { '' } } else { '' }
+	updated := if view == 3 { pr_row_version(entry) } else if view == 2 { entry[6] or { '' } } else { '' }
 	return '${view}:${entry[0]}:${updated}'
 }
 
@@ -217,6 +217,7 @@ mut:
 	cache_key string
 	request_after time.Time
 	requested bool
+	refreshing bool
 }
 
 fn tui_entry_id(view int, entry []string) string {
@@ -262,6 +263,16 @@ fn start_preview(view int, entry []string, cache map[string]TuiPreviewResult) ?T
 	if cached := cache[preview.cache_key] {
 		result <- cached
 	} else {
+		if view == 3 {
+			if cached := read_pr_document(pr_document_path(ref, .conversation)) {
+				if cached.version == pr_row_version(entry) {
+					result <- TuiPreviewResult{text: cached.text, vf: .markdown}
+					return preview
+				}
+				preview.doc.set_text(cached.text, .markdown, true)
+				preview.refreshing = true
+			}
+		}
 		preview.requested = false
 		preview.request_after = time.now().add(if view in [0, 2, 3] { 120 * time.millisecond } else { time.Duration(0) })
 	}
@@ -275,7 +286,41 @@ fn (preview TuiPreview) due() bool {
 fn (mut preview TuiPreview) request(api Repository, view int) {
 	if !preview.due() { return }
 	preview.requested = true
-	spawn load_preview(api, view, preview.ref, preview.result)
+	if view == 3 {
+		spawn load_pr_document(api, preview.seen_row, .conversation, preview.result)
+	} else {
+		spawn load_preview(api, view, preview.ref, preview.result)
+	}
+}
+
+fn load_pr_document(api Repository, row []string, kind PrDocumentKind, results chan TuiPreviewResult) {
+	text := api.pr_document(row, kind) or {
+		results <- TuiPreviewResult{err: err.msg()}
+		return
+	}
+	results <- TuiPreviewResult{text: text, vf: if kind == .diff { .diff } else { .markdown }}
+}
+
+fn tui_pr_diff(api Repository, row []string) !TuiPreviewResult {
+	cached := read_pr_document(pr_document_path(row[0], .diff)) or { PrDocument{} }
+	if cached.version == pr_row_version(row) {
+		return TuiPreviewResult{text: cached.text, vf: .diff}
+	}
+	results := chan TuiPreviewResult{cap: 1}
+	spawn load_pr_document(api, row, .diff, results)
+	mut screen := TuiScreen{}
+	for {
+		mut result := TuiPreviewResult{}
+		if results.try_pop(mut result) == .success {
+			if result.err == '' { return result }
+			if cached.version != '' { return TuiPreviewResult{text: cached.text, vf: .diff, err: result.err} }
+			return error(result.err)
+		}
+		w, h := terminal_size()
+		screen.draw(['Loading diff for #${row[1]}...', 'Esc/Ctrl+C/q: back'], w, h)
+		if poll_key(false) in ['\x1b', '\x03', 'q'] { return error('Diff view cancelled') }
+	}
+	return error('Diff view cancelled')
 }
 
 fn tui_download_report(api Repository, entry []string) ![]string {
@@ -316,10 +361,22 @@ fn (mut preview TuiPreview) poll(mut cache map[string]TuiPreviewResult) bool {
 	mut result := TuiPreviewResult{}
 	if preview.result.try_pop(mut result) != .success { return false }
 	if result.err != '' {
-		preview.doc.set_text('Could not load preview\n${result.err}', .plain, false)
+		if preview.refreshing {
+			preview.doc.status = 'Preview refresh failed · showing cached conversation'
+			preview.requested = false
+			preview.request_after = time.now().add(time.minute)
+		} else {
+			preview.doc.set_text('Could not load preview\n${result.err}', .plain, false)
+		}
 		return false
 	}
+	anchor := preview.doc.anchor
 	preview.doc.set_text(result.text, result.vf, true)
+	if preview.refreshing {
+		preview.doc.anchor = anchor
+		preview.doc.status = ''
+		preview.refreshing = false
+	}
 	cache_preview(mut cache, preview.cache_key, result)
 	return true
 }

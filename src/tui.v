@@ -1082,6 +1082,7 @@ fn tui(label_override ?string) {
 			}
 		}
 		if api.repo != '' {
+			if view == 3 { sources.refresh_prs(api, api.issue_query(label, view, state_filters[view])) }
 			failure := sources.poll(api)
 			if failure != '' && status == '' { status = failure }
 			for v in [2, 3] {
@@ -1226,6 +1227,15 @@ fn tui(label_override ?string) {
 					sel[view], selected = i, index
 					break
 				}
+			}
+		}
+		if split && view == 3 && selected >= 0 && preview.cache_key != preview_cache_key(view, active_entries[selected]) {
+			if mut updated := start_preview(view, active_entries[selected], content_cache) {
+				if preview.doc.can_save {
+					updated.doc = preview.doc
+					updated.refreshing = true
+				}
+				preview = updated
 			}
 		}
 		if view == tui_agents && split && preview.ref != '' && agents_refreshed {
@@ -1436,7 +1446,8 @@ fn tui(label_override ?string) {
 				}
 				if h - frame.len > 2 {
 					badge := if run_badge == '' { '' } else { ' ' + run_badge }
-					frame << term.inverse(' Preview ${preview.title}${badge} ')
+					refreshing := if preview.refreshing && preview.requested { ' · refreshing…' } else { '' }
+					frame << term.inverse(' Preview ${preview.title}${badge}${refreshing} ')
 				}
 			}
 			frame << preview.doc.frame(w, h - frame.len, true)
@@ -1937,7 +1948,7 @@ fn tui(label_override ?string) {
 			}
 			'\x12' {
 				content_cache.clear()
-				if split { preview = TuiPreview{} }
+				if split && (view != 3 || !preview.doc.can_save) { preview = TuiPreview{} }
 				agents_checked = time.now().add(-time.second)
 				loader.request(api, .reports, false)
 				loader.request(api, .follow_ups, true)
@@ -2052,14 +2063,8 @@ fn tui(label_override ?string) {
 				if k == 'v' && view in [0, 1, 2, 3] && selected >= 0 {
 					document := preview_cache_key(view, active_entries[selected])
 					if view == 3 {
-						diff_key := 'diff:' + document
-						if found := content_cache[diff_key] {
-							cached = found
-						} else {
-							patch := api.pr_diff(active_entries[selected][1]) or { status = err.msg(); continue }
-							cached = TuiPreviewResult{text: if patch.trim_space() == '' { 'No changes in this diff.' } else { patch }, vf: .diff}
-							cache_preview(mut content_cache, diff_key, cached)
-						}
+						cached = tui_pr_diff(api, active_entries[selected]) or { status = err.msg(); continue }
+						if cached.err != '' { status = 'Diff refresh failed · opened cached diff' }
 					} else {
 						cached = content_cache[document]
 					}
