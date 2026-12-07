@@ -381,4 +381,12 @@ cd gsadv
 make install
 ```
 
-This installs to `~/.local/bin`; ensure that directory is on your `PATH`.
+`make install` puts a symlink in `~/.local/bin` pointing to the executable in
+the checkout. Keep the checkout in place and add `~/.local/bin` to your `PATH`.
+Set `PREFIX` or `BINDIR` on the `make` command line to install elsewhere.
+
+Run `gsadv -U` from any directory to fast-forward the installed checkout's
+tracked branch and rebuild with `make`. Git, Make, and V must be on your `PATH`.
+Rerun `make install` from the checkout to replace an older copied installation
+with the symlink. For a downloaded release executable, install a fresh archive
+to upgrade.

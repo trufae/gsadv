@@ -4,6 +4,7 @@ import os
 
 const help = 'Usage: gsadv [-r namespace/repo|url] [--provider github|gitlab] [--host hostname] [--remote name] [--label label] [--grep regex] [command] [args]
   --version, -v, version   print the tool version
+  -U, update               pull and rebuild the installed source checkout
   tui [label]              advisories, commits, issues, PRs/MRs, reports, follow-ups, unstaged reviews and agents (default)
   ls [state]               GitHub advisories or GitLab disclosure issues (opened/closed)
   search-advisories [state] --keyword <text>
@@ -156,6 +157,8 @@ fn parse_cli(args []string) !Cli {
 			return Cli{command: 'help'}
 		} else if !positional && cli.command == '' && arg in ['-v', '--version', 'version'] {
 			return Cli{command: 'version'}
+		} else if !positional && cli.command == '' && arg == '-U' {
+			cli.command = 'update'
 		} else if !positional && arg == '--' {
 			positional = true
 		} else if !positional && arg in cli_globals && (cli.command == '' || (arg == '--label' && cli.command in ['issues', 'prs', 'watch'])) {
@@ -184,7 +187,7 @@ fn parse_cli(args []string) !Cli {
 	}
 	min_args, max_args := match cli.command {
 		'tui', 'ls', 'search-advisories', 'issues' { 0, 1 }
-		'log', 'prs', 'watch', 'marks', 'review-drafts', 'agents', 'search-reports' { 0, 0 }
+		'log', 'prs', 'watch', 'marks', 'review-drafts', 'agents', 'search-reports', 'update' { 0, 0 }
 		'issue', 'pr', 'show', 'status', 'credits', 'edit', 'import', 'continue', 'resume',
 		'apply-review', 'post-review', 'unmark', 'cve', 'approve', 'draft', 'publish', 'close', 'reopen',
 		'agent-show', 'agent-log', 'agent-stop', 'agent-delete' { 1, 1 }
@@ -255,6 +258,7 @@ fn run_cli(cli Cli) ! {
 	match cli.command {
 		'help' { println(help); return }
 		'version' { println('gsadv ${version}'); return }
+		'update' { return cmd_update() }
 		'recover' { return cmd_recover(cli.args) }
 		'search-reports' {
 			return cli_search_reports(cli.options['keyword'], cli.has('include-attic'), cli.has('json'))

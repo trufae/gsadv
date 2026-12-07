@@ -6,6 +6,26 @@ import term
 
 const version = $embed_file('../VERSION').to_string().trim_space()
 
+fn cmd_update() ! {
+	binary := os.real_path(os.executable())
+	checkout := os.exec(['git', '-C', os.dir(binary), 'rev-parse', '--show-toplevel'])
+	required := 'gsadv -U requires a source checkout. Run make install from a gsadv Git checkout.'
+	if checkout.exit_code != 0 { return error(required) }
+	dir := os.real_path(checkout.output.trim_space())
+	prefix := dir + os.path_separator
+	if !binary.starts_with(prefix) || !os.is_file(os.join_path(dir, 'Makefile'))
+		|| !os.is_file(os.join_path(dir, 'src', 'gsadv.v')) {
+		return error(required)
+	}
+	println('Updating gsadv in ${dir}')
+	if os.system_args(['git', '-C', dir, 'pull', '--ff-only']) != 0 {
+		return error('git pull failed in ${dir}')
+	}
+	if os.system_args(['make', '-B', '-C', dir, 'BIN=${binary[prefix.len..]}']) != 0 {
+		return error('make failed in ${dir}')
+	}
+}
+
 // Prefer explicit environment settings, including empty values, then .gsadv.ini, then Git configuration.
 fn setting(name string) ?string {
 	if value := os.getenv_opt('GSADV_${name}') { return value }
