@@ -217,12 +217,24 @@ fn continue_edit(dir string, run_ai bool, resume string) ! {
 	host := if session.host != '' { session.host } else if os.getenv('GH_HOST') != '' { os.getenv('GH_HOST') } else { 'github.com' }
 	api := repository_location('https://${host}/${session.repo}', session.provider, host)!
 	if session.advisory_label != '' { os.setenv('GSADV_ADVISORY_LABEL', session.advisory_label, true) }
+	queued := review_draft_path(dir, session)!
+	if queued != '' && os.is_file(queued + '.receipt') {
+		println('Draft outcome: ${os.read_file(queued + '.receipt')!}')
+		return
+	}
 	for {
 		a := edit(dir, orig) or {
 			println('No changes saved to the server; recovery files kept in ${dir}')
 			return
 		}
-		if session.kind == 'new' {
+		if queued != '' && os.is_file(queued) {
+			result := api.submit_review_draft(queued, ReviewDraft{
+				url: if session.kind == 'new' { session.target } else { session.id }
+				body: os.read_file(os.join_path(dir, 'result.md'))!, kind: session.kind, original: orig,
+				advisory_label: session.advisory_label
+			}, false)!
+			println('Draft submitted: ${result}')
+		} else if session.kind == 'new' {
 			id := api.create_advisory(a) or {
 				eprintln('Could not create advisory: ${err}\nEdited text and AI reply are saved in ${dir}')
 				if retry_save(dir) { continue }
@@ -1232,6 +1244,14 @@ fn resume_comment(dir string, session EditSession, run_ai bool, resume string) !
 		println('Comment already posted: ${os.read_file(receipt)!}')
 		return
 	}
+	if draft != '' && os.is_file(draft + '.receipt') {
+		println('Draft outcome: ${os.read_file(draft + '.receipt')!}')
+		return
+	}
+	if draft != '' && os.is_file(draft) {
+		pending := json2.decode[ReviewDraft](os.read_file(draft)!)!
+		if pending.edited { write_private_file(os.join_path(dir, 'edit.md'), pending.body)! }
+	}
 	path := prepare_comment(dir, session, run_ai, resume)!
 	if sh('${os.getenv_opt('EDITOR') or { 'vi' }} "\$1"', path) != 0 {
 		return error('editor failed; saved text is in ${path}')
@@ -1267,7 +1287,9 @@ fn post_saved_comment(api Repository, target Source, dir string, draft string, b
 		remove_review_draft(draft)!
 		return os.read_file(receipt)
 	}
-	url := api.comment(target, body)!
+	url := if draft == '' { api.comment(target, body)! } else {
+		api.submit_review_draft(draft, ReviewDraft{url: target.url, body: body}, false)!
+	}
 	write_private_file(receipt, url) or {
 		eprintln('Comment posted: ${url}. Could not save the local posting receipt: ${err}')
 		return url

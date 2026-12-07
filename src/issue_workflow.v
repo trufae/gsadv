@@ -106,17 +106,21 @@ fn resume_related_issues(dir string, session EditSession, run_ai bool, resume st
 	plan := prepare_related_issues(dir, session, run_ai, resume)!
 	println(plan.summary)
 	for i, draft in plan.comments {
-		target := api.source(draft.url)!
-		if target.kind != 'issues' { return error('invalid saved issue target ${draft.url}') }
-		path := os.join_path(dir, 'comment-${i + 1}')
-		os.mkdir_all(path, mode: 0o700)!
-		child := EditSession{repo: session.repo, id: target.url, kind: 'comment', provider: session.provider, host: session.host}
-		metadata := os.join_path(path, 'session.json')
-		if !os.exists(metadata) {
-			os.write_file(os.join_path(path, 'original.md'), draft.body)!
-			os.write_file(metadata, json2.encode(child))!
-		}
-		println('\nDraft for ${target.url}')
+		path, child := related_comment_session(api, dir, i, draft)!
+		println('\nDraft for ${child.id}')
 		resume_comment(path, child, false, '')!
 	}
+}
+
+fn related_comment_session(api Repository, dir string, index int, draft RelatedIssueComment) !(string, EditSession) {
+	target := api.discussion_source(draft.url, .issues)!
+	path := os.join_path(dir, 'comment-${index + 1}')
+	os.mkdir_all(path, mode: 0o700)!
+	child := EditSession{repo: api.repo, id: target.url, kind: 'comment', provider: api.provider, host: api.host}
+	metadata := os.join_path(path, 'session.json')
+	if !os.exists(metadata) {
+		os.write_file(os.join_path(path, 'original.md'), draft.body)!
+		os.write_file(metadata, json2.encode(child))!
+	}
+	return path, child
 }

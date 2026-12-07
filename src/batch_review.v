@@ -58,7 +58,13 @@ fn finish_batch_review(dir string, session EditSession, run_ai bool) !BatchRevie
 		original := os.read_file(os.join_path(dir, 'original.md'))!
 		prepare_advisory_edit(dir, session, original, run_ai, '')!
 		proposed := os.join_path(dir, 'proposed.md')
-		changes := advisory_changes(parse(original)!, parse(os.read_file(proposed)!)!)
+		body := os.read_file(proposed)!
+		changes := advisory_changes(parse(original)!, parse(body)!)
+		if changes.len > 0 {
+			store_review_draft(review_draft_path(dir, session)!, ReviewDraft{
+				url: session.id, body: body, kind: 'review', original: original, advisory_label: session.advisory_label
+			})!
+		}
 		return BatchReview{
 			id: session.id
 			kind: session.kind
@@ -85,26 +91,28 @@ fn cli_apply_review(dir string, as_json bool) ! {
 		return error('apply-review requires an advisory review session')
 	}
 	api := repository_location(session.repo, session.provider, session.host)!
-	api.check_advisory_id(session.id)!
-	lock_id := if api.provider == 'gitlab' { gitlab_iid(session.id)!.u64().str() } else { session.id }
+	path := review_draft_path(dir, session)!
+	original := os.read_file(os.join_path(dir, 'original.md'))!
+	proposal := os.read_file(os.join_path(dir, 'proposed.md'))!
+	result := api.submit_review_draft(path, ReviewDraft{
+		url: session.id, body: proposal, original: original, kind: 'review', advisory_label: session.advisory_label
+	}, false)!
+	if as_json { return cli_json({'id': session.id, 'result': result}) }
+	println(if result == 'saved' { 'Saved changes to ${session.id}.' } else { '${session.id} already matches the proposal.' })
+}
+
+fn apply_review_proposal(api Repository, id string, original_text string, proposal_text string) !string {
+	api.check_advisory_id(id)!
+	lock_id := if api.provider == 'gitlab' { gitlab_iid(id)!.u64().str() } else { id }
 	mut advisory_guard := acquire_local_guard(api.state_path('advisory-write-v1', lock_id) + '.lock')!
 	defer { advisory_guard.release() }
-	if session.advisory_label != '' { os.setenv('GSADV_ADVISORY_LABEL', session.advisory_label, true) }
-	original := parse(os.read_file(os.join_path(dir, 'original.md'))!)!
-	proposal := parse(os.read_file(os.join_path(dir, 'proposed.md'))!)!
-	current := parse(api.advisory(session.id)!)!
-	mut result := 'unchanged'
-	if advisory_changes(current, proposal).len > 0 {
-		if advisory_changes(original, current).len > 0 {
-			return error('advisory changed since review; rerun the review for ${session.id}')
-		}
-		api.update_advisory(session.id, proposal)!
-		result = 'saved'
-	}
-	if as_json { return cli_json({'id': session.id, 'result': result}) }
-	println(if result == 'saved' { 'Saved changes to ${session.id}.' } else {
-		'${session.id} already matches the proposal.'
-	})
+	original := parse(original_text)!
+	proposal := parse(proposal_text)!
+	current := parse(api.advisory(id)!)!
+	if advisory_changes(current, proposal).len == 0 { return 'unchanged' }
+	if advisory_changes(original, current).len > 0 { return error('advisory changed since review; rerun the review for ${id}') }
+	api.update_advisory(id, proposal)!
+	return 'saved'
 }
 
 fn cli_post_review(dir string, as_json bool) ! {

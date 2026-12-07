@@ -35,7 +35,11 @@ fn tui_actions(api Repository, view int, input string, id string, lifecycle []st
 				actions << action_rows('View', 'v view this item', 'o view its RESULT.md')
 				actions << action_rows('AI', 'f fix locally with AI (leaves edits for review)')
 			}
-			tui_unstaged { actions << action_rows('View', 'v view draft') }
+			tui_unstaged {
+				actions << action_rows('View', 'v preview draft', 'O open source')
+				actions << action_rows('Edit', 'e edit draft', 'd discard draft')
+				actions << action_rows('Submit', if selected[4] in ['new', 'review'] { 'p apply advisory draft' } else { 'p post comment' })
+			}
 			tui_agents {
 				actions << action_rows('View', 'v live log')
 				if selected[1] in ['starting', 'running', 'interrupting'] {
@@ -74,6 +78,7 @@ fn tui_actions(api Repository, view int, input string, id string, lifecycle []st
 	if api.repo != '' && view !in [tui_agents, tui_unstaged, tui_follow_ups] {
 		actions << action_rows('Advisory drafts', 'n draft or import an advisory', 'N write a draft manually')
 	}
+	if view == tui_unstaged && input != '' && selected.len == 0 { actions << action_rows('View', 'O return to source') }
 	actions << action_rows('Project', ', settings', 'Ctrl+R reload', '? help')
 	return actions
 }

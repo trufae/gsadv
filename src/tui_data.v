@@ -204,19 +204,25 @@ mut:
 	doc DocumentView
 }
 
+fn tui_entry_id(view int, entry []string) string {
+	index := if view == tui_unstaged { 3 } else { 0 }
+	return entry[index] or { '' }
+}
+
 fn start_preview(api Repository, view int, entry []string) ?TuiPreview {
 	min_fields := match view {
 		0 { 5 }
 		4 { 9 }
 		tui_follow_ups { 5 }
-		tui_unstaged { 3 }
+		tui_unstaged { 6 }
 		tui_agents { 6 }
 		else { 3 }
 	}
 	if entry.len < min_fields || entry[0] == '' { return none }
-	ref := entry[0]
+	ref := tui_entry_id(view, entry)
 	title := match view {
 		4 { entry[3] }
+		tui_unstaged { entry[0] }
 		tui_follow_ups { follow_up_title(entry) }
 		else { ref }
 	}
@@ -228,7 +234,8 @@ fn start_preview(api Repository, view int, entry []string) ?TuiPreview {
 		return preview
 	}
 	if view == tui_unstaged {
-		preview.doc.set_text(review_draft_text(entry), .markdown, true)
+		text, vf := review_draft_view(entry) or { err.msg(), ViewFormat.plain }
+		preview.doc.set_text(text, vf, true)
 		return preview
 	}
 	if view == tui_agents {
@@ -441,4 +448,16 @@ fn (mut list TuiList) line(index int, entries [][]string, advs [][]string, view 
 	}
 	line := list.formatted[index]
 	return if selected { line.selected } else { line.normal }
+}
+
+fn tui_locate_source(target string, entries [][][]string, visible [][]int) ?(int, int) {
+	for view in [0, 1, 2, 3, 4, tui_follow_ups] {
+		for i, index in visible[view] {
+			source_id := entries[view][index][0] or { '' }
+			if source_id == target || (view in [0, 1, 2, 3] && source_id.to_lower() == target.to_lower()) {
+				return view, i
+			}
+		}
+	}
+	return none
 }

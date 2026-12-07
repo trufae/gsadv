@@ -41,6 +41,9 @@ fn run_detached_workflow(path string, run AgentRun, session EditSession) ! {
 	match session.kind {
 		'new' {
 			prepare_advisory_edit(dir, session, '', false, '')!
+			store_review_draft(review_draft_path(dir, session)!, ReviewDraft{
+				url: session.target, body: os.read_file(os.join_path(dir, 'edit.md'))!, kind: 'new', advisory_label: session.advisory_label
+			})!
 			println('Advisory draft: ${os.join_path(dir, 'edit.md')}')
 		}
 		'review', 'pr-review', 'issue-review' {
@@ -54,6 +57,11 @@ fn run_detached_workflow(path string, run AgentRun, session EditSession) ! {
 		}
 		'issue-related' {
 			plan := prepare_related_issues(dir, session, false, '')!
+			api := repository_location(session.repo, session.provider, session.host)!
+			for i, draft in plan.comments {
+				child_dir, child := related_comment_session(api, dir, i, draft)!
+				prepare_comment(child_dir, child, false, '')!
+			}
 			println(plan.summary)
 		}
 		'fix', 'quickfix', 'similar' {

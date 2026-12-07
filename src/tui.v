@@ -1178,7 +1178,7 @@ fn tui(label_override ?string) {
 				if v in [2, 3] && api.repo != '' { lists[v].mark_unread(entries, api.seen()) }
 				changed[v] = false
 			}
-			lists[v].filter(entries, queries[v], api.tui_states(v)[state_filters[v]],
+			lists[v].filter(entries, if v == tui_unstaged && draft_source != '' { '' } else { queries[v] }, api.tui_states(v)[state_filters[v]],
 				if v == tui_unstaged { draft_source } else { '' })
 		}
 		visible := lists.map(it.visible)
@@ -1217,11 +1217,11 @@ fn tui(label_override ?string) {
 				preview = loaded_preview
 			}
 		}
-		if split && preview.ref != '' && selected >= 0 && (active_entries[selected][0] or { '' }) != preview.ref {
+		if split && preview.ref != '' && selected >= 0 && tui_entry_id(view, active_entries[selected]) != preview.ref {
 			// A refresh or a shared mark can move the item while its preview is open.
 			selected = -1
 			for i, index in visible[view] {
-				if (active_entries[index][0] or { '' }) == preview.ref {
+				if tui_entry_id(view, active_entries[index]) == preview.ref {
 					sel[view], selected = i, index
 					break
 				}
@@ -1408,7 +1408,7 @@ fn tui(label_override ?string) {
 		}
 		// Keep the active view visible when a short terminal only has one header.
 		if !split && layout.head == 1 { headers[0] = headers[1] }
-		entry_actions := tui_actions(api, view, input, id, actions,
+		entry_actions := tui_actions(api, view, if view == tui_unstaged { draft_source } else { input }, id, actions,
 			if selected >= 0 { active_entries[selected] } else { []string{} }, merge_run.id)
 		item_hints := ['a actions', 'Enter preview', ...entry_actions.filter(it.group != 'Project').map(it.hint())]
 		mut frame := list_frame(layout, headers, body, [filter_hint,
@@ -1443,7 +1443,7 @@ fn tui(label_override ?string) {
 		if k == '' { continue }
 		view_chosen = true
 		list_action := k in ['a', ',', '?', '\x12', '\t', '\x1b[Z'] ||
-			(k !in ['n', 'p'] && entry_actions.any(it.key == k && it.key !in ['f', 'F']))
+			((k !in ['n', 'p'] || (view == tui_unstaged && k == 'p')) && entry_actions.any(it.key == k && it.key !in ['f', 'F']))
 		if split && (preview.doc.entering || !list_action) {
 			if !preview.doc.entering && k in ['j', 'k', '\x1b[A', '\x1b[B'] {
 				step := if k in ['j', '\x1b[B'] { 1 } else { -1 }
@@ -1527,15 +1527,70 @@ fn tui(label_override ?string) {
 			loaded[tui_unstaged], changed[tui_unstaged] = true, true
 			drafts_checked = time.now()
 			view = tui_unstaged
-			draft_source, queries[view] = input, ''
+			draft_source = input
 			sel[view], top[view] = 0, 0
+			preview = TuiPreview{}
 			continue
 		}
-		if view == tui_unstaged && k == 'v' && selected >= 0 {
+		if view == tui_unstaged && selected < 0 && k == 'O' && draft_source != '' {
+			next_view, next_sel := tui_locate_source(draft_source, entries_by_view, visible) or {
+				status = 'Source is outside the current lists or filters: ${draft_source}'
+				continue
+			}
+			view, sel[next_view] = next_view, next_sel
+			draft_source = ''
+			preview = TuiPreview{}
+			continue
+		}
+		if view == tui_unstaged && selected >= 0 && k in ['v', 'e', 'p', 'd', 'O'] {
+			entry := active_entries[selected]
 			screen.width = 0
-			cooked()
-			view_text(review_draft_text(active_entries[selected]), .markdown) or { status = err.msg() }
-			raw()
+			path := api.draft_file(entry[3]) or { status = err.msg(); continue }
+			draft := read_draft_version(path, entry[2].i64()) or { status = err.msg(); continue }
+			advisory := draft.kind in ['new', 'review']
+			match k {
+				'v' {
+					text, format := review_draft_view(entry) or { status = err.msg(); continue }
+					cooked()
+					view_text(text, format) or { status = err.msg() }
+					raw()
+				}
+				'e' {
+					edited := edit_document(draft.body, saved) or { status = err.msg(); continue }
+					if edited != draft.body {
+						edit_review_draft(path, draft, edited) or { status = err.msg(); continue }
+						status = 'Draft saved in Unstaged'
+					}
+				}
+				'p' {
+					if pending_action != '' { continue }
+					verb := if advisory { 'Apply advisory draft' } else { 'Post comment' }
+					if tui_dialog('${verb} for ${draft.url}? [y/N]\n\n${entry[1]}') != 'y' { continue }
+					result := api.submit_review_draft(path, draft, true) or { status = err.msg(); continue }
+					status = if advisory { 'Advisory: ${result}' } else { 'Comment posted: ${result}' }
+					if advisory {
+						loader.request(api, .advisories, true)
+					} else {
+						sources.request(api, label, state_filters, true)
+					}
+				}
+				'd' {
+					if tui_dialog('Discard draft for ${draft.url}? [y/N]') != 'y' { continue }
+					discard_review_draft(path, draft.updated) or { status = err.msg(); continue }
+					status = 'Discarded draft for ${draft.url}'
+				}
+				'O' {
+					next_view, next_sel := tui_locate_source(draft.url, entries_by_view, visible) or {
+						status = 'Source is outside the current lists or filters: ${draft.url}'
+						continue
+					}
+					view, sel[next_view] = next_view, next_sel
+					draft_source = ''
+				}
+				else {}
+			}
+			preview = TuiPreview{}
+			drafts_checked = time.now().add(-time.second)
 			continue
 		}
 		if view == tui_unstaged && k in ['a', 'm', 'i', 'I', 'c', 'd', 'p', 'x', 'v', 'e', 'r', 'b', 'n', 'N', 's', 'C', 'M', 'R', 'S', 'B'] {

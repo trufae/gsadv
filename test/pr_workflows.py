@@ -23,10 +23,15 @@ DIFF = 'diff --git a/parser.txt b/parser.txt\n-old parser\n+compatible parser'
 def forge():
     args = sys.argv[2:]
     endpoint = next(arg for arg in args if arg.startswith('repos/'))
-    assert '--method' not in args, args
     root = Path(os.environ['PR_FIXTURE'])
-    if '/issues?' in endpoint:
+    if '--method' in args:
+        assert endpoint == 'repos/owner/repo/issues/42/comments' and args[args.index('--method') + 1] == 'POST'
+        (root / 'posted').write_text(Path(args[args.index('--input') + 1]).read_text())
+        print(PR + '#issuecomment-1')
+    elif '/issues?' in endpoint:
         print(f'{PR}\t42\tPR\topen\tCompatible parser\t0\t2026-01-01T00:00:00Z')
+    elif endpoint.startswith('repos/owner/repo/issues/42/comments?'):
+        print('Fixture discussion')
     elif endpoint == 'repos/owner/repo/pulls/42':
         kind = 'diff' if 'Accept: application/vnd.github.diff' in args else 'description'
         with (root / 'reads').open('a') as log:
@@ -178,6 +183,37 @@ def check(binary, root):
     assert git('rev-parse', 'HEAD^') == base and git('log', '-1', '--format=%s') == SUBJECT
     assert parser.read_text() == 'compatible parser and local behavior\n'
     assert git('status', '--porcelain') == '' and git('for-each-ref', 'refs/gsadv') == ''
+
+    env.update(XDG_CACHE_HOME=str(root / 'queue-cache'), GSADV_AI_EXECUTION='background',
+               GSADV_AI_QUICK_LAUNCH='direct', GSADV_AI_BACKGROUND_VIEW='source',
+               EDITOR='printf "Edited fixture review\\n" >')
+    with Terminal(binary, repo, 'tui', env, size=(140, 30), controlling=True) as ui:
+        ui.expect('Reports')
+        ui.send('H\t\t')
+        ui.expect('Compatible parser')
+        ui.send('/')
+        ui.expect('Filter text')
+        ui.send('Compatible parser\n')
+        ui.expect('/Compatible parser')
+        ui.send('\n')
+        ui.expect('Fixture discussion')
+        ui.send('Q')
+        ui.read(.4)
+        ui.send('u')
+        ui.expect('old parser behavior')
+        ui.send('e')
+        ui.expect('Edited fixture review')
+        ui.send('p')
+        ui.expect('Post comment for ' + PR)
+        ui.send('y')
+        ui.expect('No review drafts for this source')
+        assert json.loads((root / 'posted').read_text()) == {'body': 'Edited fixture review\n'}
+        ui.send('O')
+        ui.expect('[PRs 1 (open)]')
+        ui.send('q')
+        ui.expect('/Compatible parser')
+        ui.send('q')
+        ui.finish()
 
 
 if __name__ == '__main__':

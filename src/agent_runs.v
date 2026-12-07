@@ -135,7 +135,6 @@ fn delete_agent_run(id string) ! {
 		mut recovery := filelock.new_file(os.join_path(run.recovery, 'session.json'))
 		if !recovery.try_acquire() { return error('agent recovery is open in another session') }
 		defer { recovery.release() }
-		remove_review_draft(review_draft_path(run.recovery, read_edit_session(run.recovery)!)!)!
 	}
 	os.rmdir_all(path)!
 }

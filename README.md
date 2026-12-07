@@ -111,11 +111,11 @@ PR/MR row and in the status line. Press `W` to see its run in **Agents**. Use
 `gsadv pr-merge <PR URL|number> [context] --worktree --detach` for the same workflow
 from the CLI. [Merge and recovery details](doc/usage.md#merge-a-pr-or-mr-locally).
 
-Unposted issue and PR/MR reviews appear under **Unstaged**, linked to the source
-URL. Press `u` on a source to filter to its reviews. Enter previews the selected
-draft and `v` opens its full text. Successful posting clears that draft from the
-tab. `gsadv review-drafts` lists the current repository’s drafts as JSON for
-other clients. Drafts are stored per repository under the local gsadv cache.
+Unposted comments and advisory proposals appear under **Unstaged**. Press `u`
+on an issue or PR/MR to focus its drafts. Enter previews the selected draft,
+`v` opens its full text or diff, `e` saves edits, and `p` confirms posting or
+applying it. Use `d` to discard, or `O` to return to its source. Drafts are stored
+per repository and remain available after deleting an agent log.
 Use `J`/`K` or AvPág/RePág (Page Down/Page Up) to move down/up ten rows.
 Use `g`/`G` to jump to the first/last row in the current list. `Ctrl+R` reloads the lists.
 Press `Ctrl+Z` to suspend the interface and return to the shell; use `fg` to resume.
