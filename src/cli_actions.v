@@ -35,6 +35,9 @@ fn dispatch_cli(cli Cli, api Repository) ! {
 			s := api.discussion_source(id, if cli.command == 'issue' { .issues } else { .pulls })!
 			body := if cli.has('diff') { api.pr_diff(s.ref)! } else { api.source_text(s, false)! }
 			if as_json { return cli_json({'url': s.url, 'text': body}) }
+			if os.is_atty(1) > 0 && !cli.has('batch', 'diff') {
+				return write_cli_output(document_lines(body, .markdown).join('\n') + '\n')
+			}
 			return write_cli_output(body)
 		}
 		'invalid', 'mark', 'marks', 'unmark' { return cli_mark(cli, api) }

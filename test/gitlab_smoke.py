@@ -177,7 +177,7 @@ def stub():
         result = [i for i in issues.values() if ('labels' not in query or query['labels'][0] in i['labels'])
                   and (query['state'][0] == 'all' or query['state'][0] == i['state'])]
     elif endpoint == 'merge_requests' or endpoint == 'merge_requests/42':
-        mr = dict(iid=42, title='Fix parser', description='Merge request report', state='merged',
+        mr = dict(iid=42, title='Fix parser', description='**Merge request report**', state='merged',
                   web_url=f'https://{host}/group/sub/repo/-/merge_requests/42',
                   author={'username': 'alice'}, merge_commit_sha='a'*40,
                   source_branch='fix', target_branch='main', user_notes_count=2,
@@ -196,7 +196,7 @@ def stub():
             result = mr
     elif endpoint.endswith('/notes'):
         result = [dict(id=1, body='Reproduction evidence', author={'username': 'alice'}),
-                  dict(id=2, body='Follow-up evidence', author={'username': 'bob'})]
+                  dict(id=2, body='*Follow-up evidence*', author={'username': 'bob'})]
     elif endpoint.endswith(('/diffs', '/diff')):
         result = [dict(old_path='parser.c', new_path='parser.c', diff='@@ -1 +1 @@\n-old\n+fixed'),
                   dict(old_path='large.c', new_path='large.c', diff='', too_large=True)]
@@ -996,9 +996,10 @@ if path.name == 'view.md':
         os.write(master, b'\r')
         preview = until('Merge request report')
         assert '[Description]' in preview and '+fixed' not in preview and 'Follow-up evidence' not in preview, preview
+        assert '\x1b[0;1mMerge request report\x1b[0m' in preview, preview
         os.write(master, b'\t')
         comments = until('Follow-up evidence')
-        assert '[Comments]' in comments, comments
+        assert '[Comments]' in comments and '\x1b[0;3mFollow-up evidence\x1b[0m' in comments, comments
         os.write(master, b'\t')
         diff = until('+fixed')
         assert '[Diff]' in diff, diff
@@ -1286,7 +1287,7 @@ if path.name == 'view.md':
         assert [c['payload'] for c in mutations[count:] if c['method'] == 'PUT'] == [
             {'description': description}, {'title': 'Fix parser on empty input'}]
         mr = json.loads((root / 'merge-request.json').read_text())
-        assert mr['description'] == 'Merge request report' and mr['state'] == 'merged', mr
+        assert mr['description'] == '**Merge request report**' and mr['state'] == 'merged', mr
         os.write(master, b'q')
         assert process.wait(timeout=10) == 0
     finally:

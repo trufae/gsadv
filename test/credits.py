@@ -56,14 +56,14 @@ else:
 
 class Terminal:
     def __init__(self, binary, root, command='credits', extra_env=None, controlling=False,
-                 size=(100, 24), repo='owner/repo'):
+                 size=(100, 24), repo='owner/repo', arguments=()):
         self.controlling = controlling
         self.master, self.slave = os.openpty()
         fcntl.ioctl(self.slave, termios.TIOCSWINSZ, struct.pack('HHHH', size[1], size[0], 0, 0))
         self.attributes = termios.tcgetattr(self.slave)
         self.buffer = ''
         self.decoder = codecs.getincrementaldecoder('utf-8')()
-        args = [binary] + (['-r', repo] if repo else []) + [command]
+        args = [binary] + (['-r', repo] if repo else []) + [command, *arguments]
         if command == 'credits':
             args.append('GHSA-test')
         self.process = subprocess.Popen(

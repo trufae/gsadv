@@ -29,6 +29,9 @@ CVE IDs, summaries and descriptions. Use the resulting IDs with
 `gsadv show <id>` to print the advisory. An optional state limits the search,
 using the same states as `gsadv ls`.
 
+`gsadv issue <number>` and `gsadv pr <number>` render descriptions and discussion
+as Markdown in the terminal. Redirected output, `--batch` and `--json` keep the source Markdown.
+
 From a checkout, use `gsadv search-reports --keyword RPRJ --json` to search
 local ANTFIND report metadata, including titles, IDs and paths. The search
 ignores case and uses the Reports tab's directory settings. Add
@@ -158,16 +161,18 @@ Use Enter to scroll down one line. Use `j`/`k`, the arrows, the mouse wheel or P
 `g`/`G` to jump to the beginning/end. Lines wrap to the terminal width and the
 viewer keeps your place when the window resizes. Type `:e` and press Enter to
 open a copy in `$EDITOR` (default `vim`). Save and exit the editor to see your
-edits in the viewer. Type `:w <path>` to save the displayed text to a new file.
+edits in the viewer. Type `:w <path>` to save the source text to a new file.
 Paths can contain spaces and start with `~/`. Press `q`, type `:q` or press Esc
-to close. `NO_COLOR=1` shows the source in the viewer. Set `PAGER` to open the
+to close. `NO_COLOR=1` disables document colors. Set `PAGER` to open the
 original text in an external pager.
 
 Press Enter to preview the selected item. The list stays above and the preview takes roughly
-the lower two thirds of the terminal. In a PR/MR preview, Tab and Shift-Tab cycle
-through Description, Comments and Diff. In other split previews, Tab and Shift-Tab
-switch the top tabs and preview the selected item there. Use Down/Up or `j`/`k` to select the next or previous
-item. Enter or `n` scrolls the preview down one line and `p` scrolls up.
+the lower two thirds of the terminal. Issue and PR/MR descriptions and comments
+render as Markdown, including when colors are disabled. In a PR/MR preview, Tab
+and Shift-Tab cycle through Description, Comments and Diff. In other split previews,
+they switch the top tabs and preview the selected item there. Use Down/Up or `j`/`k`
+to select the next or previous item. Enter or `n` scrolls the preview down one line
+and `p` scrolls up.
 Use `h`/`l`, Left/Right or Page Up/Page Down to scroll by page. Use `:e` to edit a copy,
 `:w <path>` to save it, or `q` to close the preview and return to the full list.
 

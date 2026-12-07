@@ -8,7 +8,7 @@ import shlex
 import sys
 import tempfile
 
-from credits import Terminal
+from credits import ANSI, Terminal
 
 
 PR = 'https://github.com/owner/repo/pull/42'
@@ -68,7 +68,7 @@ def forge():
             record(root, 'description')
             if (root / 'offline').exists():
                 sys.exit('fixture offline')
-            print(f'# Description generation {generation}')
+            print(f'# Description generation {generation}\n\n**Rendering** a [guide](https://example.test/guide).')
     elif '--method' in args and args[args.index('--method') + 1] == 'POST':
         assert endpoint in (comment_path(42), comment_path(44))
         payload = json.loads(Path(args[args.index('--input') + 1]).read_text())
@@ -76,15 +76,16 @@ def forge():
         record(root, endpoint)
         print((PR if '/42/' in endpoint else ISSUE) + '#issuecomment-99')
     elif endpoint == 'repos/owner/repo/issues/44':
-        print('# Parser follow-up description')
+        print('# Parser follow-up description\n\n**Issue details** and a [guide](https://example.test/guide).')
     elif '/comments?' in endpoint:
         if '/42/' in endpoint:
             record(root, 'comments')
-            print(f'Fixture discussion generation {generation}')
+            print(f'Fixture discussion generation {generation}\n\n*Reply* with a [reference](https://example.test/reference).')
             if posted(root, 42):
                 print(COMMENT)
         else:
             assert '/44/' in endpoint, endpoint
+            print('### @alice\n\n**Issue discussion** with a [reference](https://example.test/reference).')
             if posted(root, 44):
                 print(COMMENT)
     else:
@@ -114,16 +115,17 @@ def checks(binary, root):
     gh.chmod(0o700)
     generation = root / 'generation'
     generation.write_text('1')
-    env = {'GSADV_ICONS': 'text', 'PAGER': '', 'XDG_STATE_HOME': str(root / 'state')}
+    env = {'GSADV_ICONS': 'text', 'PAGER': '', 'NO_COLOR': '', 'VCOLORS': '',
+           'XDG_STATE_HOME': str(root / 'state')}
     with Terminal(binary, root, 'tui', env, size=(140, 30), repo=REPO) as ui:
         open_pr(ui)
         ui.expect('[reply]')
         ui.expect('[draft]')
         ui.send('\n')
-        description = ui.expect('Description generation 1')
+        description = ui.expect('Rendering a guide (https://example.test/guide).')
         assert '[Description]  Comments  Diff' in description and 'Fixture discussion' not in description
         ui.send('\t')
-        comments = ui.expect('Fixture discussion generation 1')
+        comments = ui.expect('Reply with a reference (https://example.test/reference).')
         assert 'Description  [Comments]  Diff' in comments and 'Description generation' not in comments
         ui.send('\t')
         assert 'Description  Comments  [Diff]' in ui.expect('patch-generation-1')
@@ -139,13 +141,13 @@ def checks(binary, root):
         ui.finish()
     assert counts(root) == (1, 1, 1, 1), counts(root)
 
-    with Terminal(binary, root, 'tui', env, size=(140, 30), repo=REPO) as ui:
+    with Terminal(binary, root, 'tui', env | {'NO_COLOR': '1'}, size=(140, 30), repo=REPO) as ui:
         open_pr(ui)
         ui.expect('[reply]')
         ui.send('\n')
-        ui.expect('Description generation 1')
+        ui.expect('Rendering a guide (https://example.test/guide).')
         ui.send('\t')
-        ui.expect('Fixture discussion generation 1')
+        ui.expect('Reply with a reference (https://example.test/reference).')
         ui.send('v')
         ui.expect('patch-generation-1')
         ui.send('q')
@@ -171,7 +173,7 @@ def checks(binary, root):
         saved = root / 'cached-description.md'
         ui.send(f':w {saved}\n')
         ui.expect('Saved ')
-        assert 'Description generation 2' in saved.read_text()
+        assert '# Description generation 2\n\n**Rendering** a [guide]' in saved.read_text()
         ui.send('qq')
         ui.finish()
 
@@ -194,7 +196,12 @@ def checks(binary, root):
         ui.send('\x1b[Z')
         ui.expect('[issues 1 (open)]')
         ui.send('\n')
-        ui.expect('Parser follow-up description')
+        ui.expect('Issue details and a guide (https://example.test/guide).')
+        ui.expect('Issue discussion with a reference (https://example.test/reference).')
+        ui.send('v')
+        ui.expect('Issue discussion with a reference (https://example.test/reference).')
+        ui.send('q')
+        ui.expect('Issue details and a guide (https://example.test/guide).')
         ui.send('D')
         ui.expect(f'Post this comment to {ISSUE}?')
         ui.send('y\n')
@@ -207,6 +214,15 @@ def checks(binary, root):
     calls = (root / 'reads').read_text().splitlines()
     for number in [42, 44]:
         assert calls.count(comment_path(number)) == 1, calls
+
+    with Terminal(binary, root, 'issue', env, repo=REPO, arguments=('44',)) as ui:
+        ui.finish()
+        output = ANSI.sub('', ui.buffer)
+        assert 'Issue details and a guide (https://example.test/guide).' in output
+        assert 'Issue discussion with a reference (https://example.test/reference).' in output
+    with Terminal(binary, root, 'issue', env, repo=REPO, arguments=('44', '--batch')) as ui:
+        ui.finish()
+        assert '**Issue details** and a [guide](https://example.test/guide).' in ui.buffer
 
 
 if __name__ == '__main__':

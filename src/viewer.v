@@ -63,13 +63,15 @@ fn view_text(text string, vf ViewFormat) ! {
 
 fn document_lines(text string, vf ViewFormat) []string {
 	mut content := text.replace('\r\n', '\n').replace('\x1b', r'\x1b')
-	if vf != .plain && term.can_show_color_on_stdout() && os.getenv('NO_COLOR') == '' {
-		if vf == .diff { return color_diff_lines(content.trim_right('\n').split('\n')) }
+	use_color := term.can_show_color_on_stdout() && os.getenv('NO_COLOR') == ''
+	if vf == .diff && use_color { return color_diff_lines(content.trim_right('\n').split('\n')) }
+	if vf in [.markdown, .advisory] {
 		// The editable advisory format uses --- directly after its metadata.
 		if vf == .advisory && content.all_before('\n---\n').split_into_lines().any(it.starts_with('summary:')) {
 			content = content.replace_once('\n---\n', '\n\n---\n')
 		}
 		content = color_markdown(content)
+		if !use_color { content = term.strip_ansi(content) }
 	}
 	return content.trim_right('\n').split('\n')
 }
