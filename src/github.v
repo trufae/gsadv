@@ -60,7 +60,7 @@ fn (api GitHub) source_text(s Source, with_patch bool) !string {
 		patch := api.request_diff('repos/${api.repo}/commits/${s.ref}', 'patch')!
 		return patch#[..200000]
 	}
-	mut text := api.source_description(s)! + '\n## Discussion\n' + api.source_comments(s)!
+	mut text := api.source_description(s)! + '\n## Discussion\n' + api.discussion_comments(s.ref)!
 	if s.kind == 'pull' && with_patch {
 		patch := api.request_diff('repos/${api.repo}/pulls/${s.ref}', 'patch')!
 		text += '\nPR patch:\n${patch#[..200000]}'
@@ -73,8 +73,47 @@ fn (api GitHub) source_description(s Source) !string {
 }
 
 fn (api GitHub) source_comments(s Source) !string {
-	return api.request('--paginate', 'repos/${api.repo}/issues/${s.ref}/comments?per_page=100',
+	if s.kind != 'pull' { return api.discussion_comments(s.ref) }
+	mut comments := api.comments_at('issues/${s.ref}')!
+	comments << api.comments_at('pulls/${s.ref}')!
+	comments.sort(a.created_at < b.created_at)
+	return comments.map(it.markdown()).join('\n')
+}
+
+fn (api GitHub) discussion_comments(ref string) !string {
+	return api.request('--paginate', 'repos/${api.repo}/issues/${ref}/comments?per_page=100',
 		'--jq', '.[] | "### @\\(.user.login)\n\\(.html_url)\n\n\\(.body // "")\n"')
+}
+
+struct GitHubComment {
+	author string
+	html_url string
+	body string
+	created_at string
+	path ?string
+	line ?int
+	original_line ?int
+}
+
+fn (comment GitHubComment) markdown() string {
+	mut text := '### @${comment.author}\n${comment.html_url}\n'
+	if path := comment.path {
+		location := if line := comment.line { '${path}:${line}' } else if line := comment.original_line {
+			'${path}:${line} (original line)'
+		} else { path }
+		text += '\n${location}\n'
+	}
+	return text + '\n${comment.body}\n'
+}
+
+fn (api GitHub) comments_at(endpoint string) ![]GitHubComment {
+	output := api.request('--paginate', 'repos/${api.repo}/${endpoint}/comments?per_page=100',
+		'--jq', '.[] | {author: (.user.login // "unknown"), html_url, body: (.body // ""), created_at, path, line, original_line} | @json')!
+	mut comments := []GitHubComment{}
+	for line in output.split_into_lines().filter(it != '') {
+		comments << json2.decode[GitHubComment](line)!
+	}
+	return comments
 }
 
 fn (api GitHub) source_path(s Source) string {

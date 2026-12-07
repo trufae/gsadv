@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Verify TUI PR tabs, comments, caching, and review badges with a stub GitHub API."""
 
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -16,6 +17,7 @@ OTHER = 'https://github.com/owner/repo/pull/43'
 ISSUE = 'https://github.com/owner/repo/issues/44'
 REPO = 'https://github.com/owner/repo'
 COMMENT = 'Thanks for the update.'
+INLINE_URL = PR + '#discussion_r4822956546'
 
 
 def comment_path(number):
@@ -77,17 +79,25 @@ def forge():
         print((PR if '/42/' in endpoint else ISSUE) + '#issuecomment-99')
     elif endpoint == 'repos/owner/repo/issues/44':
         print('# Parser follow-up description\n\n**Issue details** and a [guide](https://example.test/guide).')
-    elif '/comments?' in endpoint:
-        if '/42/' in endpoint:
-            record(root, 'comments')
-            print(f'Fixture discussion generation {generation}\n\n*Reply* with a [reference](https://example.test/reference).')
-            if posted(root, 42):
-                print(COMMENT)
-        else:
-            assert '/44/' in endpoint, endpoint
-            print('### @alice\n\n**Issue discussion** with a [reference](https://example.test/reference).')
-            if posted(root, 44):
-                print(COMMENT)
+    elif endpoint == 'repos/owner/repo/pulls/42/comments?per_page=100':
+        assert '--paginate' in args and '| @json' in args[-1]
+        record(root, 'inline')
+        print(json.dumps(dict(author='maintainer', html_url=INLINE_URL, path='libr/arch/p/s390/plugin.c',
+                              line=301, original_line=301, created_at='2026-01-02T12:00:00Z',
+                              body='**Inline review evidence**\n\nA second paragraph.')))
+    elif endpoint == comment_path(42) + '?per_page=100':
+        assert '--paginate' in args and '| @json' in args[-1]
+        record(root, 'comments')
+        body = f'Fixture discussion generation {generation}\n\n*Reply* with a [reference](https://example.test/reference).'
+        print(json.dumps(dict(author='alice', html_url=PR + '#issuecomment-1', body=body,
+                              created_at=updated, path=None, line=None, original_line=None)))
+        if posted(root, 42):
+            print(json.dumps(dict(author='alice', html_url=PR + '#issuecomment-99', body=COMMENT,
+                                  created_at='2026-01-05T00:00:00Z')))
+    elif endpoint == comment_path(44) + '?per_page=100':
+        print('### @alice\n\n**Issue discussion** with a [reference](https://example.test/reference).')
+        if posted(root, 44):
+            print(COMMENT)
     else:
         assert endpoint.endswith('/security-advisories'), args
 
@@ -99,7 +109,7 @@ def record(root, name):
 
 def counts(root):
     calls = (root / 'reads').read_text().splitlines()
-    return tuple(calls.count(name) for name in ['description', 'comments', 'diff', 'reviews'])
+    return tuple(calls.count(name) for name in ['description', 'comments', 'inline', 'diff', 'reviews'])
 
 
 def open_pr(ui):
@@ -115,6 +125,13 @@ def checks(binary, root):
     gh.chmod(0o700)
     generation = root / 'generation'
     generation.write_text('1')
+    legacy_cache = root / 'cache' / 'gsadv' / 'pr-documents-v1'
+    legacy_cache.mkdir(parents=True)
+    legacy_key = hashlib.sha256(json.dumps([PR, 'comments'], separators=(',', ':')).encode()).hexdigest()
+    (legacy_cache / f'{legacy_key}.json').write_text(json.dumps({
+        'version': '2026-01-02T00:00:00Z:1:open', 'text': 'Old conversation only',
+        'updated_at': '2026-01-02T00:00:00Z',
+    }))
     env = {'GSADV_ICONS': 'text', 'PAGER': '', 'NO_COLOR': '', 'VCOLORS': '',
            'XDG_STATE_HOME': str(root / 'state')}
     with Terminal(binary, root, 'tui', env, size=(140, 30), repo=REPO) as ui:
@@ -125,8 +142,11 @@ def checks(binary, root):
         description = ui.expect('Rendering a guide (https://example.test/guide).')
         assert '[Description]  Comments  Diff' in description and 'Fixture discussion' not in description
         ui.send('\t')
-        comments = ui.expect('Reply with a reference (https://example.test/reference).')
+        comments = ui.expect('A second paragraph.')
         assert 'Description  [Comments]  Diff' in comments and 'Description generation' not in comments
+        assert 'libr/arch/p/s390/plugin.c:301' in comments and 'Old conversation only' not in comments
+        assert comments.index('Reply with a reference (https://example.test/reference).') < comments.index(INLINE_URL)
+        assert '\x1b[0;1mInline review evidence\x1b[0m' in ui.buffer
         ui.send('\t')
         assert 'Description  Comments  [Diff]' in ui.expect('patch-generation-1')
         ui.send('\t')
@@ -139,7 +159,7 @@ def checks(binary, root):
         ui.expect('patch-generation-1')
         ui.send('qq')
         ui.finish()
-    assert counts(root) == (1, 1, 1, 1), counts(root)
+    assert counts(root) == (1, 1, 1, 1, 1), counts(root)
 
     with Terminal(binary, root, 'tui', env | {'NO_COLOR': '1'}, size=(140, 30), repo=REPO) as ui:
         open_pr(ui)
@@ -147,16 +167,17 @@ def checks(binary, root):
         ui.send('\n')
         ui.expect('Rendering a guide (https://example.test/guide).')
         ui.send('\t')
-        ui.expect('Reply with a reference (https://example.test/reference).')
+        ui.expect('Inline review evidence')
         ui.send('v')
         ui.expect('patch-generation-1')
         ui.send('q')
         ui.expect('Fixture discussion generation 1')
-        assert counts(root) == (1, 1, 1, 1), counts(root)
+        assert counts(root) == (1, 1, 1, 1, 1), counts(root)
 
         generation.write_text('2')
         ui.send('\x12')
-        ui.expect('Fixture discussion generation 2')
+        comments = ui.expect('Fixture discussion generation 2')
+        assert comments.index(INLINE_URL) < comments.index('Fixture discussion generation 2')
         ui.expect('[recheck]')
         ui.send('v')
         ui.expect('patch-generation-2')
@@ -164,7 +185,7 @@ def checks(binary, root):
         ui.expect('Fixture discussion generation 2')
         ui.send('\x1b[Z')
         ui.expect('Description generation 2')
-        assert counts(root) == (2, 2, 2, 2), counts(root)
+        assert counts(root) == (2, 2, 2, 2, 2), counts(root)
 
         (root / 'offline').touch()
         generation.write_text('3')
@@ -179,7 +200,7 @@ def checks(binary, root):
 
     (root / 'offline').unlink()
     editor = f"printf '%s\\n' {shlex.quote(COMMENT)} >"
-    with Terminal(binary, root, 'tui', env | {'EDITOR': editor}, size=(140, 30), repo=REPO) as ui:
+    with Terminal(binary, root, 'tui', env | {'EDITOR': editor}, size=(140, 42), repo=REPO) as ui:
         open_pr(ui)
         ui.send('\n\t')
         ui.expect('Fixture discussion generation 3')

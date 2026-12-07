@@ -171,8 +171,10 @@ original text in an external pager.
 Press Enter to preview the selected item. The list stays above and the preview takes roughly
 the lower two thirds of the terminal. Issue and PR/MR descriptions and comments
 render as Markdown, including when colors are disabled. In a PR/MR preview, Tab
-and Shift-Tab cycle through Description, Comments and Diff. In other split previews,
-they switch the top tabs and preview the selected item there. Use Down/Up or `j`/`k`
+and Shift-Tab cycle through Description, Comments and Diff. The GitHub PR Comments
+tab shows conversation and inline review comments in chronological order, with file
+locations for inline comments. In other split previews, Tab and Shift-Tab switch
+the top tabs and preview the selected item there. Use Down/Up or `j`/`k`
 to select the next or previous item. Enter or `n` scrolls the preview down one line
 and `p` scrolls up.
 Use `h`/`l`, Left/Right or Page Up/Page Down to scroll by page. Use `:e` to edit a copy,
