@@ -72,10 +72,12 @@ Keys:
 | `B` | find related issues and draft cross-references where useful |
 | `b` | find similar bugs using the selected advisory or source as a template |
 | `C` | manage credited people and roles for the linked advisory |
-| `m` | open the selected item's actions menu, including linked advisory actions |
+| `a` | open the actions panel, including from split preview and empty tabs |
+| `m` | mark the selected item |
+| `V` / `Y` | view / AI-review the advisory linked to the selected source |
 | `i` | mark the selected advisory, commit or issue/PR invalid locally, or edit its reason |
 | `I` | remove the selected item's local invalid tag |
-| `c` / `a` | request a CVE, including for a published advisory |
+| `c` | request a CVE when the selected advisory supports it |
 | `d` | accept a triage report or reopen a closed advisory as draft |
 | `p` | publish |
 | `x` | close (asks `[y/N]`) |

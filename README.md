@@ -83,9 +83,10 @@ unchanged or emptying it cancels. `gsadv new` opens the same template from the C
 In the list, `n` opens a menu: `a` generates a new advisory with AI from the selected
 commit, issue or PR/MR (`gsadv new <commit|url>`), `m` writes a manual draft like `N`,
 and `i` imports an `ADVISORY.md` when one is available (see the Reports tab below).
-Press `a` for the actions that apply to the selected item in the current tab
-(similar bugs, credits, CVE and state changes, comments, ...); each still has its
-direct key, listed in `?` help.
+Press `a` in any tab or split preview for the actions panel. Move with the arrows
+and press Enter, or use the displayed keys. The panel and `?` help show actions
+that apply to the selection, and the panel always offers Settings. Use `V` to open
+an advisory linked to a source and `Y` to review it with AI.
 In Issues and PRs/MRs, choose `t` to change the title or `E` to edit the
 description in `$EDITOR`. Both actions start with the current text and ask for
 confirmation before saving.

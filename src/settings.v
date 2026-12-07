@@ -100,12 +100,12 @@ fn project_setting(key string) string {
 
 fn setting_source(name string, values map[string]string) ?(string, string) {
 	for prefix in ['GSADV', 'GHADV'] {
-		key := '${prefix}_${name}'
-		if value := os.getenv_opt(key) { return value, key }
+		env_name := '${prefix}_${name}'
+		if value := os.getenv_opt(env_name) { return value, env_name }
 	}
-	key := name.to_lower()
-	if value := values[key] { return value, settings_file }
-	git_key := 'gsadv.${key.replace('_', '-')}'
+	setting_name := name.to_lower()
+	if value := values[setting_name] { return value, settings_file }
+	git_key := 'gsadv.${setting_name.replace('_', '-')}'
 	r := os.exec(['git', 'config', '--get', git_key])
 	if r.exit_code != 0 { return none }
 	return r.output.trim_right('\r\n'), git_key

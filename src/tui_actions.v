@@ -1,0 +1,117 @@
+module main
+
+import os
+import term
+
+struct TuiAction {
+	key string
+	label string
+	group string
+}
+
+fn action_rows(group string, items ...string) []TuiAction {
+	return items.map(TuiAction{it.all_before(' '), it.all_after_first(' '), group})
+}
+
+fn (action TuiAction) hint() string {
+	return '${action.key} ${action.label}'
+}
+
+fn tui_actions(api Repository, view int, input string, id string, lifecycle []string, selected []string, run_id string) []TuiAction {
+	mut actions := []TuiAction{}
+	if selected.len > 0 {
+		match view {
+			4 {
+				path := selected[0]
+				actions << action_rows('View', 'v view REPORT.md')
+				if os.is_file(result_path(path)) { actions << action_rows('View', 'o view RESULT.md') }
+				if os.is_file(advisory_path(path)) { actions << action_rows('View', 'd view ADVISORY.md') }
+				if os.is_file(wip_path(path)) { actions << action_rows('View', 'w view WIP.txt') }
+				if os.is_file(similar_path(path)) { actions << action_rows('View', 's view SIMILAR.md') }
+				actions << action_rows('AI', 'f fix with AI and commit locally', 'F quickfix with AI using the suggested patch', 'b find similar bugs')
+				actions << action_rows('Edit', 'e edit REPORT.md', 't move to the attic')
+			}
+			tui_follow_ups {
+				actions << action_rows('View', 'v view this item', 'o view its RESULT.md')
+				actions << action_rows('AI', 'f fix locally with AI (leaves edits for review)')
+			}
+			tui_unstaged { actions << action_rows('View', 'v view draft') }
+			tui_agents {
+				actions << action_rows('View', 'v live log')
+				if selected[1] in ['starting', 'running', 'interrupting'] {
+					actions << action_rows('Run', 'x interrupt')
+				} else {
+					actions << action_rows('Run', 'r resume saved result', 'd delete run')
+				}
+			}
+			else {
+				if view in [1, 3] { actions << action_rows('View', 'v view diff') }
+				if view == 2 { actions << action_rows('View', 'v view conversation') }
+				if view in [2, 3] { actions << action_rows('View', 'u unstaged reviews') }
+				if view == 2 {
+					actions << action_rows('AI', 'S implement the issue locally with AI', 'R investigate requirements and draft a comment', 'B find related issues and draft cross-references')
+					actions << action_rows('Post', 'M post a discussion comment')
+				}
+				if view == 3 {
+					actions << action_rows('AI', 'M merge with AI into one local commit', 'Q quick review from description and diff', 'R review for the contributor')
+					actions << action_rows('Post', 'D post a discussion comment')
+				}
+				if view in [2, 3] { actions << action_rows('Edit', 't change title', 'E edit description in \$EDITOR') }
+				if input != '' { actions << action_rows('AI', 'r review source with AI', 'b find similar bugs') }
+				if id != '' {
+					actions << action_rows('View', if input == '' { 'v view advisory' } else { 'V view linked advisory' }, 's status details')
+					actions << action_rows('AI', if input == '' { 'r review advisory with AI' } else { 'Y review linked advisory with AI' })
+					if input == '' { actions << action_rows('AI', 'b find similar bugs') }
+					actions << action_rows('Edit', 'e edit advisory')
+					if api.provider == 'github' { actions << action_rows('Edit', 'C manage credits') }
+					actions << action_rows('Advisory lifecycle', ...lifecycle)
+				}
+			}
+		}
+		if run_id != '' { actions << action_rows('View', 'W open run in Agents') }
+		if api.repo != '' && view !in [tui_unstaged, tui_agents] { actions << action_rows('Edit', 'm mark') }
+	}
+	if api.repo != '' && view !in [tui_agents, tui_unstaged, tui_follow_ups] {
+		actions << action_rows('Advisory drafts', 'n draft or import an advisory', 'N write a draft manually')
+	}
+	actions << action_rows('Project', ', settings', 'Ctrl+R reload', '? help')
+	return actions
+}
+
+fn action_panel(title string, detail string, actions []TuiAction) string {
+	mut screen := TuiScreen{}
+	mut ordered := []TuiAction{}
+	mut groups := []string{}
+	for action in actions {
+		if action.group !in groups { groups << action.group }
+	}
+	for group in groups { ordered << actions.filter(it.group == group) }
+	mut selection := 0
+	mut top := 0
+	for {
+		w, h := terminal_size()
+		layout := tui_layout(h, 2, 1)
+		selection = int_min(int_max(0, selection), ordered.len - 1)
+		top = list_top(top, selection, ordered.len, layout.page)
+		mut body := []string{}
+		for i in top .. int_min(ordered.len, top + layout.page) {
+			action := ordered[i]
+			category := if w >= 80 && (i == top || ordered[i - 1].group != action.group) { action.group } else { '' }
+			line := if w >= 80 { '${category:-20}  ${action.hint()}' } else { action.hint() }
+			body << if i == selection { term.inverse(line) } else { line }
+		}
+		screen.draw(list_frame(layout, [term.bold(title), detail], body, ['Choose a key or Enter · ↑/↓ move · Esc back']), w, h)
+		pressed := key(w, h)
+		match pressed {
+			'\n', '\r' { return ordered[selection].key }
+			'j', '\x1b[B' { selection++ }
+			'k', '\x1b[A' { selection-- }
+			'J', '\x1b[6~' { selection += layout.page }
+			'K', '\x1b[5~' { selection -= layout.page }
+			'q', '\x1b', '\x03', '\x04' { return '' }
+			'\x12' { return 'Ctrl+R' }
+			else { if ordered.any(it.key == pressed) { return pressed } }
+		}
+	}
+	return ''
+}

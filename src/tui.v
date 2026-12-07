@@ -510,6 +510,8 @@ fn action_input(prompt string) ?string {
 // Interactive actions start in cooked mode; input is a commit or URL.
 fn run_tui_action(k string, api Repository, id string, input string) !WorkflowResult {
 	match k {
+		'V' { return advisory_tui(api, id, 'v') }
+		'Y' { return advisory_tui(api, id, 'r') }
 		'C' {
 			credits_tui(api, id)!
 		}
@@ -1406,22 +1408,9 @@ fn tui(label_override ?string) {
 		}
 		// Keep the active view visible when a short terminal only has one header.
 		if !split && layout.head == 1 { headers[0] = headers[1] }
-		mut item_hints := if view == 4 {
-			['a actions', 'm mark', 'Enter preview', 'v view', 'e edit', 'o result', 'd advisory', 'b similar', 's similar.md', 't attic']
-		} else if view == tui_follow_ups {
-			['a actions', 'm mark', 'Enter preview', 'v view', 'o result']
-		} else if view == tui_unstaged {
-			['Enter preview', 'v view']
-		} else if view == tui_agents {
-			['Enter preview', 'v live log', 'x interrupt', 'd delete', 'r resume', 'f/F state']
-		} else if view == 2 {
-			['u unstaged', 'a actions', 'Enter preview', 'M comment', 'S implement', 'R investigate', 'B related issues', 'm mark', 'n new']
-		} else if view == 3 {
-			['M merge with AI', 'Q quick review', 'a actions', 'v diff', 'u unstaged', 'Enter conversation', 'm mark', 'e edit', 'r review', 'n new', 'N manual draft', 'A agent']
-		} else {
-			['a actions', 'm mark', 'Enter preview', 'v view', 'e edit', 'r review', 'n new', 'N manual draft', 'A agent']
-		}
-		if merge_run.id != '' { item_hints.insert(2, 'W merge agent') }
+		entry_actions := tui_actions(api, view, input, id, actions,
+			if selected >= 0 { active_entries[selected] } else { []string{} }, merge_run.id)
+		item_hints := ['a actions', 'Enter preview', ...entry_actions.filter(it.group != 'Project').map(it.hint())]
 		mut frame := list_frame(layout, headers, body, [filter_hint,
 			if mark_note != '' { mark_note } else { key_hints(item_hints, width) },
 			key_hints(['? help', 'q quit', 'hjkl move', '/ text', ', settings', 'f/F state', 'g/G first/last', 'Ctrl+R reload'], width)])
@@ -1453,9 +1442,9 @@ fn tui(label_override ?string) {
 		}
 		if k == '' { continue }
 		view_chosen = true
-		pr_key := k in ['v', 'a', 'M', 'Q', 'W', 'D'] && view == 3 && selected >= 0
-		agent_key := view == tui_agents && selected >= 0 && k in ['v', 'd', 'x', 'r']
-		if split && (preview.doc.entering || (!pr_key && !agent_key && k !in ['\t', '\x1b[Z'])) {
+		list_action := k in ['a', ',', '?', '\x12', '\t', '\x1b[Z'] ||
+			(k !in ['n', 'p'] && entry_actions.any(it.key == k && it.key !in ['f', 'F']))
+		if split && (preview.doc.entering || !list_action) {
 			if !preview.doc.entering && k in ['j', 'k', '\x1b[A', '\x1b[B'] {
 				step := if k in ['j', '\x1b[B'] { 1 } else { -1 }
 				next := if selected < 0 { sel[view] } else { sel[view] + step }
@@ -1483,6 +1472,18 @@ fn tui(label_override ?string) {
 		}
 		mut show_input := input
 		status = ''
+		mut fix_command := ''
+		mut follow_up_fix := false
+		if k == 'a' {
+			screen.width = 0
+			name := if report.len > 0 { report[3] } else if follow_up_name != '' { follow_up_name } else { target }
+			k = action_panel(if name == '' { 'Actions' } else { 'Actions for ${name}' },
+				if mark_note != '' { mark_note } else { hint }, entry_actions)
+			if k == '' { continue }
+			if k == 'Ctrl+R' { k = '\x12' }
+			follow_up_fix = view == tui_follow_ups && k == 'f'
+			if view == 4 && k in ['f', 'F'] { fix_command = if k == 'f' { 'fix' } else { 'quickfix' } }
+		}
 		if view == tui_agents && k in ['v', 'x', 'd', 'r'] {
 			if selected < 0 { status = 'Select an agent run'; continue }
 			id_run := active_entries[selected][0]
@@ -1521,8 +1522,6 @@ fn tui(label_override ?string) {
 		if view == tui_agents && k in ['a', 'm', 'i', 'I', 'c', 'p', 'e', 'b', 'n', 'N', 's', 'C', 'M', 'R', 'S', 'B'] {
 			continue
 		}
-		mut fix_command := ''
-		mut follow_up_fix := false
 		if k == 'u' && view in [2, 3] && input != '' {
 			drafts = api.review_rows() or { status = err.msg(); continue }
 			loaded[tui_unstaged], changed[tui_unstaged] = true, true
@@ -1542,66 +1541,7 @@ fn tui(label_override ?string) {
 		if view == tui_unstaged && k in ['a', 'm', 'i', 'I', 'c', 'd', 'p', 'x', 'v', 'e', 'r', 'b', 'n', 'N', 's', 'C', 'M', 'R', 'S', 'B'] {
 			continue
 		}
-		if k == 'a' {
-			screen.width = 0
-			if view == tui_follow_ups {
-				if follow_up.len == 0 {
-					status = 'no follow-up selected'
-					continue
-				}
-				k = tui_dialog('Actions for ${follow_up_name}\n${follow_up_row(follow_up, 0)}\n\n' +
-					'v view this item\no view its RESULT.md\nf fix locally with AI (leaves edits for review)\n' +
-					'm mark (including fixed)\n\nChoose a key; Enter/Esc cancels.')
-				if k !in ['v', 'o', 'f', 'm'] { continue }
-				follow_up_fix = k == 'f'
-			} else if view == 4 {
-				if report.len == 0 {
-					status = 'no report selected'
-					continue
-				}
-				k = tui_dialog('Actions for ${report[3]}\n${hint}' + if mark_note == '' { '' } else { '\n${mark_note}' } +
-					'\n\nv view REPORT.md\ne edit REPORT.md in \$EDITOR\nf fix with AI after confirming the bug (commits locally)\n' +
-					'F quickfix with AI using the suggested patch (no builds or tests)\n' +
-					if os.exists(wip_path(report[0])) { 'w view WIP.txt\n' } else { '' } +
-					if os.exists(result_path(report[0])) { 'o view RESULT.md\n' } else { '' } +
-					if os.exists(advisory_path(report[0])) { 'd view ADVISORY.md (advisory draft from the fix)\n' } else { '' } +
-					'b find similar bugs using it as a template (saved as SIMILAR.md)\n' +
-					if report.len >= 11 && report[10] != '' { 's view SIMILAR.md\n' } else { '' } +
-					't move to the attic (${project_setting('attic')})\nm mark (important, wip, pin, ignore, invalid)\n\nChoose a key; Enter/Esc cancels.')
-				if k !in ['v', 'e', 'f', 'F', 'o', 'w', 'd', 'b', 's', 't', 'm'] { continue }
-				fix_command = match k {
-					'f' { 'fix' }
-					'F' { 'quickfix' }
-					else { '' }
-				}
-			} else {
-				if target == '' {
-					status = 'no item selected'
-					continue
-				}
-				what := ['', 'commit', 'issue', if api.provider == 'gitlab' { 'MR' } else { 'PR' }][view]
-				source_menu := if input == '' { '' } else {
-					'Selected ${what}:\n' +
-						if view == 2 { 'M post a discussion comment\nS implement the issue locally with AI\nR investigate requirements and draft a comment\nB find related issues and draft cross-references\n' } else { '' } +
-						if view == 3 { 'M merge with AI into one local commit\nQ quick review from description and diff\nR review it and draft a comment for the contributor\nD post a discussion comment\n' } else { '' } +
-						if view == 3 && merge_run.id != '' { 'W open the merge run in Agents\n' } else { '' } +
-						if view in [2, 3] { 't change title\nE edit description in \$EDITOR\n' } else { '' } +
-						'r AI review\nn draft an advisory from it with AI\nb find similar bugs using it as a template\n\n'
-				}
-				advisory_menu := if id == '' { '' } else {
-					'Advisory ${id}:\nv view\ne edit\ns status details\n' + if input == '' { 'r AI review\nb find similar bugs using it as a template\n' } else { '' } +
-						if api.provider == 'github' { 'C manage credits\n' } else { '' } + actions.map(it + '\n').join('') + '\n'
-				}
-				fixed_mark := if view == 0 { ', fixed' } else { '' }
-				k = tui_dialog('Actions for ${target}\n${hint}' + if mark_note == '' { '' } else { '\n${mark_note}' } + '\n\n' +
-					source_menu + advisory_menu + 'N write a draft manually\nm mark (important, wip, pin, ignore, invalid${fixed_mark})\n\nChoose a key; Enter/Esc cancels.')
-				if k == 'v' && id != '' {
-					show_input = ''
-				} else if k !in ['s', 'e', 'r', 'b', 'C', 'M', 'Q', 'D', 'W', 'R', 'S', 'B', 'N', 'n', 'm', 't', 'E'] && !actions.any(it.starts_with(k + ' ')) {
-					continue
-				}
-			}
-		}
+
 		if k == 'W' && view == 3 {
 			if merge_run.id == '' { status = 'No merge agent for this PR/MR' }
 			agent_focus = merge_run.id
@@ -1902,6 +1842,7 @@ fn tui(label_override ?string) {
 					api.mark_invalid(mark_target, text) or { status = 'error: ${err}'; continue }
 					status = 'Marked ${mark_name} invalid locally: ${text.trim_space()}'
 				} else {
+					if current.kind != 'invalid' { status = 'No invalid tag on ${mark_name}'; continue }
 					api.clear_mark(mark_target) or { status = 'error: ${err}'; continue }
 					status = 'Removed local invalid tag from ${mark_name}'
 				}
@@ -1924,7 +1865,7 @@ fn tui(label_override ?string) {
 					if api.provider == 'gitlab' && view == 2 { loader.request(api, .advisories, true) }
 				}
 			}
-			'v', 'e', 'r', 'b', 'n', 'N', 's', 'C', 'M', 'Q', 'D', 'R', 'S', 'B', '?' {
+			'v', 'V', 'Y', 'e', 'r', 'b', 'n', 'N', 's', 'C', 'M', 'Q', 'D', 'R', 'S', 'B', '?' {
 				if view == tui_follow_ups && k != '?' { continue }
 				if api.repo == '' && k != '?' && !(view == 1 && k in ['v', 'r']) {
 					status = 'Repository unavailable. Wait for loading or press Ctrl+R to retry.'
@@ -1933,13 +1874,16 @@ fn tui(label_override ?string) {
 				if k in ['M', 'R'] && (view !in [2, 3] || input == '') { status = 'select an issue or PR/MR'; continue }
 				if k in ['Q', 'D'] && (view != 3 || input == '') { status = 'select a PR/MR'; continue }
 				if k in ['S', 'B'] && (view != 2 || input == '') { status = 'select an issue'; continue }
-				if id == '' && (k in ['e', 's', 'C'] || (k in ['v', 'b', 'r'] && input == '')) {
+				if id == '' && (k in ['e', 's', 'C', 'V', 'Y'] || (k in ['v', 'b', 'r'] && input == '')) {
 					status = 'no advisory selected; press N for a manual draft or n for AI'
 					continue
 				}
 				screen.width = 0
 				if k == '?' {
-					tui_dialog(api.help_text() + '\n\nagent: ${setting('AI') or { agents[0] }}')
+					action_help := entry_actions.map(it.hint()).join('\n')
+					tui_dialog('Keys for ${tabs[view]}\n\n${action_help}\n\n' +
+						'Tab/Shift-Tab change tabs · j/k move · Enter preview · / filter · f/F state\n' +
+						'a actions · q back or quit · Ctrl+R reload\n\nAgent: ${project_setting('ai')}')
 					continue
 				}
 				if k == 'n' {
