@@ -95,6 +95,129 @@ fn (api GitHub) pr_diff(ref string) !string {
 	return api.request_diff('repos/${api.repo}/pulls/${ref}', 'diff')
 }
 
+struct GitHubReviewActor {
+	login string
+	kind string
+}
+
+struct GitHubReviewCommit {
+	oid string
+	committed_at string @[json: 'committedDate']
+}
+
+struct GitHubReviewCommitNode {
+	commit GitHubReviewCommit
+}
+
+struct GitHubReviewNodes[T] {
+	nodes []T
+}
+
+struct GitHubReviewNote {
+	author GitHubReviewActor
+	association string @[json: 'authorAssociation']
+	body string
+	state string
+	created_at string @[json: 'createdAt']
+	submitted_at string @[json: 'submittedAt']
+	minimized bool @[json: 'isMinimized']
+	commit GitHubReviewCommit
+}
+
+struct GitHubReviewThread {
+	resolved bool @[json: 'isResolved']
+	comments GitHubReviewNodes[GitHubReviewNote]
+}
+
+struct GitHubReviewDetails {
+	number u64
+	state string
+	draft bool @[json: 'isDraft']
+	head string @[json: 'headRefOid']
+	author GitHubReviewActor
+	commits GitHubReviewNodes[GitHubReviewCommitNode]
+	comments GitHubReviewNodes[GitHubReviewNote]
+	reviews GitHubReviewNodes[GitHubReviewNote]
+	threads GitHubReviewNodes[GitHubReviewThread] @[json: 'reviewThreads']
+}
+
+struct GitHubReviewData {
+	repository map[string]GitHubReviewDetails
+}
+
+struct GitHubReviewResponse {
+	data GitHubReviewData
+}
+
+fn (node GitHubReviewNote) note(origin PrReviewOrigin, reply string) ?PrReviewNote {
+	if node.minimized || node.author.login == '' || node.author.kind == 'Bot'
+		|| node.author.login.ends_with('[bot]') { return none }
+	at := if origin == .review { node.submitted_at } else { node.created_at }
+	return PrReviewNote{
+		author: node.author.login
+		at: at
+		body: node.body
+		origin: origin
+		state: node.state
+		commit: node.commit.oid
+		maintainer: node.association in ['OWNER', 'MEMBER', 'COLLABORATOR']
+		replied: reply > at
+	}
+}
+
+fn (details GitHubReviewDetails) status() PrReviewStatus {
+	mut notes := []PrReviewNote{}
+	for node in details.comments.nodes {
+		if note := node.note(.discussion, '') { notes << note }
+	}
+	for node in details.reviews.nodes {
+		if note := node.note(.review, '') { notes << note }
+	}
+	for discussion in details.threads.nodes {
+		if discussion.resolved { continue }
+		mut reply := ''
+		for node in discussion.comments.nodes {
+			if node.author.login == details.author.login && !node.minimized && node.created_at > reply {
+				reply = node.created_at
+			}
+		}
+		for node in discussion.comments.nodes {
+			if note := node.note(.inline, reply) { notes << note }
+		}
+	}
+	head_commit := details.commits.nodes[0] or { GitHubReviewCommitNode{} }
+	return PrReview{details.state, details.draft, details.author.login, details.head,
+		head_commit.commit.committed_at, notes}.status()
+}
+
+fn (api GitHub) review_statuses(numbers []u64) !map[u64]PrReviewStatus {
+	owner := json2.encode(api.repo.all_before('/'))
+	name := json2.encode(api.repo.all_after('/'))
+	mut fields := []string{cap: numbers.len}
+	for number in numbers {
+		fields << 'p${number}: pullRequest(number: ${number}) {
+			number state isDraft headRefOid author { login }
+			commits(last: 1) { nodes { commit { committedDate } } }
+			reviews(last: 16) { nodes {
+				body state submittedAt authorAssociation author { login kind: __typename } commit { oid }
+			} }
+			comments(last: 24) { nodes {
+				body createdAt authorAssociation isMinimized author { login kind: __typename }
+			} }
+			reviewThreads(last: 12) { nodes { isResolved comments(last: 4) { nodes {
+				body createdAt isMinimized author { login kind: __typename }
+			} } } }
+		}'
+	}
+	query := '{ repository(owner: ${owner}, name: ${name}) { ${fields.join(' ')} } }'
+	response := json2.decode[GitHubReviewResponse](api.request('graphql', '-f', 'query=${query}')!)!
+	mut statuses := map[u64]PrReviewStatus{}
+	for _, details in response.data.repository {
+		if details.number > 0 { statuses[details.number] = details.status() }
+	}
+	return statuses
+}
+
 fn (api GitHub) request_diff(path string, format string) !string {
 	// Keep raw diff content for the viewer and source evidence.
 	header := 'Accept: application/vnd.github.${format}'

@@ -15,6 +15,11 @@ fn (api Repository) pr_commands(n string) string {
 	return '${cmd} view ${n} -R ${repo} --comments\n${cmd} diff ${n} -R ${repo}'
 }
 
+fn (api Repository) pr_review_statuses(numbers []u64) !map[u64]PrReviewStatus {
+	if api.provider != 'github' || numbers.len == 0 { return map[u64]PrReviewStatus{} }
+	return GitHub{repo: api.repo, host: api.host}.review_statuses(numbers)
+}
+
 fn (api Repository) is_advisory(input string) bool {
 	return if api.provider == 'gitlab' { input.starts_with('GL-') } else { input.starts_with('GHSA-') }
 }

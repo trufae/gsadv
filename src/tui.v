@@ -905,6 +905,7 @@ fn tui(label_override ?string) {
 	mut git_status := 'loading...'
 	mut loader := TuiLoader{}
 	mut sources := TuiSourceLoader{}
+	mut pr_reviews := TuiPrReviews{}
 	mut source_revisions := [-1, -1]
 	action_results := chan TuiActionResult{cap: 1}
 	mut pending_action := ''
@@ -941,6 +942,7 @@ fn tui(label_override ?string) {
 		mut follow_ups_changed := false
 		mut agents_changed := false
 		mut agents_refreshed := false
+		if pr_reviews.poll() { lists[3].formatted.clear() }
 		if job_started && !workflow_stays_on_source() { agent_focus = launched_id }
 		focus_agent := agent_focus != ''
 		previous_agent := if focus_agent {
@@ -1334,13 +1336,17 @@ fn tui(label_override ?string) {
 			tracker_columns(w)
 		}
 		mut body := []string{}
-		for entry in rows[list_top_row..int_min(rows.len, list_top_row + page)] {
+		displayed_rows := rows[list_top_row..int_min(rows.len, list_top_row + page)]
+		if view == 3 { pr_reviews.request(api, active_entries, displayed_rows, selected) }
+		for entry in displayed_rows {
 			if entry.index < 0 {
 				body << commit_tag_row(entry.tag, w)
 			} else {
-				badge := if view in [0, 1, 2, 3, 4, tui_follow_ups] {
+				agent_badge := if view in [0, 1, 2, 3, 4, tui_follow_ups] {
 					agent_state_symbol(source_runs[agent_source_key(active_entries[entry.index][0])].state)
 				} else { '' }
+				review_badge := if view == 3 { pr_reviews.stamps[active_entries[entry.index][0]].status.symbol() } else { '' }
+				badge := [review_badge, agent_badge].filter(it != '').join(' ')
 				body << lists[view].line(entry.index, active_entries, advs, view, w, entry.index == selected, badge)
 			}
 		}
@@ -1410,11 +1416,21 @@ fn tui(label_override ?string) {
 			if view == 0 { release_hint(advs[ai]) + ' | ' } else { '' } + '${id} | ${advs[ai][1]} | ${visibility}${cve}'
 		} else if !loaded[view] && loading != '' {
 			loading
+		} else if view == 3 && selected >= 0 {
+			'Enter previews conversation · v opens diff'
 		} else {
 			'No advisory selected; N writes a draft manually; n drafts from a commit, issue or PR'
 		}
 		filter_label := if view == tui_unstaged && draft_source != '' { draft_source } else { queries[view] }
 		mut filter_hint := if filter_label == '' { hint } else { '/${filter_label} | ${hint}' }
+		if view == 3 && selected >= 0 && status == '' && pending_action == '' {
+			entry := active_entries[selected]
+			review := pr_reviews.stamps[entry[0]]
+			if review.status != .unknown {
+				review_hint := if review.revision == pr_row_version(entry) { review.status.hint() } else { 'Last known review status' }
+				filter_hint = '${review.status.symbol()} ${review_hint} | ${filter_hint}'
+			}
+		}
 		if w < tracker_details_width && view in [2, 3] && selected >= 0 && status == '' && pending_action == '' {
 			date, author := tracker_row_details(active_entries[selected])
 			filter_hint = '${date} ${author} | ${filter_hint}'
@@ -1456,7 +1472,7 @@ fn tui(label_override ?string) {
 		if split { preview.doc.cursor(w, h) }
 		mut k := ''
 		for {
-			if loader.results.len > 0 || sources.results.len > 0 || action_results.len > 0 || (preview.ref != '' && (preview.result.len > 0 || preview.due())) { break }
+			if loader.results.len > 0 || sources.results.len > 0 || pr_reviews.results.len > 0 || action_results.len > 0 || (preview.ref != '' && (preview.result.len > 0 || preview.due())) { break }
 			k = poll_key(split)
 			nw, nh := terminal_size()
 			if k != '' || nw != w || nh != h || time.since(marks_checked) >= time.second { break }
@@ -2027,9 +2043,13 @@ fn tui(label_override ?string) {
 				screen.width = 0
 				if k == '?' {
 					action_help := entry_actions.map(it.hint()).join('\n')
+					review_help := if view == 3 && api.provider == 'github' {
+						'\n\n' + [PrReviewStatus.waiting, .feedback, .changes, .rereview, .approved, .draft, .merged, .closed]
+							.map(it.symbol() + ' ' + it.hint()).join('\n')
+					} else { '' }
 					tui_dialog('Keys for ${tabs[view]}\n\n${action_help}\n\n' +
 						'Tab/Shift-Tab change tabs · j/k move · Enter preview · / filter · f/F state\n' +
-						'a actions · q back or quit · Ctrl+R reload\n\nAgent: ${project_setting('ai')}')
+						'a actions · q back or quit · Ctrl+R reload\n\nAgent: ${project_setting('ai')}${review_help}')
 					continue
 				}
 				if k in ['n', '+'] {

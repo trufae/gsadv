@@ -187,6 +187,25 @@ and a red badge shows the new comments (`❶`..`❿`, `❿+`), or `●` for othe
 Items never viewed are not badged.
 The `gsadv issues` CLI command lists all states.
 
+GitHub PR rows also show a review badge beside the title. Statuses load in the
+background for the visible rows, and the selected row's status line explains
+its badge.
+
+| Badge | Review status |
+| --- | --- |
+| 👀 | Awaiting review |
+| 💬 | A reviewer asked the contributor to respond or follow up |
+| 🛠 | A reviewer formally requested changes |
+| 🔁 | A contributor replied or pushed commits since the review |
+| ✅ | Approval or positive feedback on the current revision |
+| 📝 | Draft |
+| 🔀 / 🔒 | Merged / closed |
+
+Review badges use recent reviews, discussion and unresolved review threads.
+For example, “LGTM” and “looks good” signal approval, while “please rebase”
+or “can you add a test?” signal that the contributor has something to address.
+Requests take priority in mixed messages. Bot comments and quoted text are ignored.
+
 The commits tab only lists commits whose message matches the `grep` setting,
 a `git log -E --grep` regex such as `##(crash|security|vuln|sandbox)`;
 it is empty by default, which shows all commits.
