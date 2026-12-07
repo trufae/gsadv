@@ -38,10 +38,6 @@ fn (launch LaunchSettings) options() []string {
 	return options
 }
 
-fn workflow_stays_on_source() bool {
-	return project_setting('ai_background_view') == 'source'
-}
-
 fn workflow_launch(args []string, initial []string) ?WorkflowLaunch {
 	command := args[0]
 	if command !in ['review', 'pr-review', 'pr-merge', 'issue-review', 'issue-fix', 'issue-related', 'classify', 'similar',

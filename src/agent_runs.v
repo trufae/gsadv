@@ -206,7 +206,6 @@ fn spawn_agent_worker(path string) &os.Process {
 
 fn launch_detached_agent(dir string, as_json bool) ! {
 	run := start_detached_agent(dir)!
-	if result_path := os.getenv_opt('_GSADV_TUI_RUN') { os.write_file(result_path, run.id) or { eprintln(err) } }
 	if as_json { return cli_json(run) }
 	println('Agent run ${run.id} | ${run.state}\nRecovery files: ${run.recovery}\nProgress: gsadv agent-log ${run.id} --follow')
 }

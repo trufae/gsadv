@@ -106,6 +106,8 @@ Use `f` to toggle foreground/background, `c` to toggle current checkout/worktree
 The `w`, `d`, and `b` keys select worktree foreground, current background, and
 worktree background respectively. Enter starts the run and Escape cancels it.
 Open AI settings with `,` to save defaults, including `worktree_dir`.
+Set `ai_execution (global)` to choose foreground or background across projects.
+`ai_execution` sets an override for the current project.
 See [protected environments](ai-agent.md#protected-environments).
 
 For `M` in PRs/MRs, the launch choices apply to local checkouts and worktrees,
@@ -114,9 +116,9 @@ with `s` for an optional local agent sandbox. The PR/MR row and status line show
 The status names the agent, and `W` opens its exact run in Agents. When several
 runs exist for the same request, the newest active run takes precedence.
 
-Background launches take you to **Agents**, the last tab, unless `ai_background_view`
-is set to `source`. Press `L` to open Agents from
-another tab. It lists runs across projects and refreshes as their status changes.
+Background launches keep the current tab, selection and preview. Press `W` to
+open the selected item's run or `L` to open the **Agents** tab. It lists runs
+across projects and refreshes as their status changes.
 Use `/` to find a task and `f`/`F` to cycle through states.
 
 | Key | Action |

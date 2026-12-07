@@ -4,6 +4,9 @@ import os
 import term
 
 const settings_file = '.gsadv.ini'
+const global_ai_execution = 'ai_execution (global)'
+const ai_execution_git_key = 'gsadv.ai-execution'
+const default_ai_execution = 'foreground'
 
 struct ProjectSetting {
 	key         string
@@ -19,10 +22,9 @@ const project_settings = [
 	ProjectSetting{'worktree_dir', '/tmp', 'directory for AI worktrees; relative paths start at the main checkout'},
 	ProjectSetting{'pmai_box', '', 'optional project path or ID for opt-in pmai box runs; empty selects this project'},
 	ProjectSetting{'ai', agents[0], 'agent preset or custom command'},
-	ProjectSetting{'ai_execution', 'foreground', 'foreground or background execution'},
+	ProjectSetting{'ai_execution', default_ai_execution, 'project execution override; reset to inherit'},
 	ProjectSetting{'ai_checkout', 'current', 'current checkout or a new worktree'},
 	ProjectSetting{'ai_isolation', 'default', 'default, sandbox, or pmai box'},
-	ProjectSetting{'ai_background_view', 'agents', 'open Agents or stay on the selected source'},
 	ProjectSetting{'ai_quick_launch', 'confirm', 'show the launch panel or start Q directly'},
 ]
 
@@ -114,17 +116,29 @@ fn setting_source(name string, values map[string]string) ?(string, string) {
 fn setting_choices(key string) []string {
 	return match key {
 		'ai' { [agents[0], agents[1], agents[2], agents[3], 'custom…'] }
-		'ai_execution' { ['foreground', 'background'] }
+		'ai_execution', global_ai_execution { [default_ai_execution, 'background'] }
 		'ai_checkout' { ['current', 'worktree'] }
 		'ai_isolation' { ['default', 'sandbox', 'box'] }
-		'ai_background_view' { ['agents', 'source'] }
 		'ai_quick_launch' { ['confirm', 'direct'] }
 		else { []string{} }
 	}
 }
 
-// Edit .gsadv.ini in place and return the keys saved. Keys in live show and
-// receive the value the session uses, which may come from flags or the environment.
+fn save_global_ai_execution(value ?string) ! {
+	mut args := ['git', 'config', '--global']
+	if mode := value {
+		args << ['--replace-all', ai_execution_git_key, mode]
+	} else {
+		args << ['--unset-all', ai_execution_git_key]
+	}
+	r := os.exec(args)
+	if r.exit_code != 0 && !(value == none && r.exit_code == 5) {
+		return error(r.output.trim_space())
+	}
+}
+
+// Edit settings and return the keys saved. Keys in live show and receive the
+// value the session uses, which may come from flags or the environment.
 fn settings_tui(mut live map[string]string, groups ...string) []string {
 	path := settings_path()
 	ai_only := (groups[0] or { '' }) == 'ai'
@@ -135,13 +149,21 @@ fn settings_tui(mut live map[string]string, groups ...string) []string {
 	mut screen := TuiScreen{}
 	mut values := parse_ini(os.read_file(path) or { '' })
 	mut effective := map[string]string{}
+	mut global_mode := default_ai_execution
 	for {
 		mut keys := project_settings.map(it.key).filter(!ai_only || it.starts_with('ai') || it in ['worktree_dir', 'pmai_box'])
+		keys.insert(keys.index('ai_execution') + 1, global_ai_execution)
 		for k, _ in values {
-			if !ai_only && k !in keys { keys << k }
+			if !ai_only && k !in keys && k != 'ai_background_view' { keys << k }
 		}
 		if effective.len == 0 {
 			for k in keys {
+				if k == global_ai_execution {
+					r := os.exec(['git', 'config', '--global', '--get', ai_execution_git_key])
+					global_mode = if r.exit_code == 0 { r.output.trim_right('\r\n') } else { default_ai_execution }
+					effective[k] = '${global_mode}  (${if r.exit_code == 0 { 'Git global config' } else { 'default' }})'
+					continue
+				}
 				default := project_settings.filter(it.key == k).map(it.value)[0] or { '' }
 				value, origin := setting_source(k.to_upper(), values) or { default, 'default' }
 				effective[k] = if current := live[k] {
@@ -162,7 +184,9 @@ fn settings_tui(mut live map[string]string, groups ...string) []string {
 			line := '${k}=${effective[k]}'
 			body << clip_line(if i == sel { term.inverse(term.strip_ansi(line)) } else { line }, width)
 		}
-		info := project_settings.filter(it.key == keys[sel]).map(it.description)[0] or { 'custom setting' }
+		info := if keys[sel] == global_ai_execution { 'default AI execution across projects' } else {
+			project_settings.filter(it.key == keys[sel]).map(it.description)[0] or { 'custom setting' }
+		}
 		screen.draw(list_frame(layout, [term.bold('Settings | ${path}'), ''], body, [info, status,
 			key_hints(['j/k move', 'Enter edit', 'Space cycle', 'd reset', 'q/Esc back'], width)]), w, h)
 		k := key(w, h)
@@ -176,7 +200,9 @@ fn settings_tui(mut live map[string]string, groups ...string) []string {
 				mut value := ?string(none)
 				if k != 'd' {
 					screen.width = 0
-					current := live[name] or { values[name] or { project_setting(name) } }
+					current := if name == global_ai_execution { global_mode } else {
+						live[name] or { values[name] or { project_setting(name) } }
+					}
 					choices := setting_choices(name)
 					if k == ' ' && choices.len > 0 {
 						value = choices[(choices.index(current) + 1) % choices.len]
@@ -190,6 +216,16 @@ fn settings_tui(mut live map[string]string, groups ...string) []string {
 					if choices.len == 0 || (value or { '' }) == 'custom…' {
 						value = tui_input('Set ${name} in ${path}. Enter saves; Esc cancels.', '${name}=', current, false) or { continue }
 					}
+				}
+				if name == global_ai_execution {
+					save_global_ai_execution(value) or {
+						status = 'error: ${err}'
+						continue
+					}
+					effective.clear()
+					if 'ai_execution' !in saved { saved << 'ai_execution' }
+					status = 'Saved ${name}.'
+					continue
 				}
 				text := set_ini(os.read_file(path) or { '' }, name, if v := value { v.trim_space() } else { none })
 				os.write_file(path, text) or {

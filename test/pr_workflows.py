@@ -78,6 +78,7 @@ def check(binary, root):
     env.update(TMPDIR=str(root), XDG_STATE_HOME=str(root / 'state'), XDG_CACHE_HOME=str(root / 'cache'),
                PATH=str(root) + os.pathsep + env['PATH'], PR_FIXTURE=str(root), EDITOR='true',
                GSADV_AI=cmd + ' agent', GSADV_WORKTREE_DIR=str(root / 'worktrees'),
+               GIT_CONFIG_GLOBAL=str(root / 'gitconfig'), GIT_CONFIG_NOSYSTEM='1',
                GIT_SSH_VARIANT='ssh', GIT_SSH_COMMAND=shlex.quote(str(root / 'fixture-ssh')))
     for name, body in [('gh', f'exec {cmd} forge "$@"'),
                        ('fixture-ssh', 'exec git-upload-pack "$PR_FIXTURE/upstream"')]:
@@ -133,27 +134,36 @@ def check(binary, root):
         assert 'M merge with AI' in menu and 'Q quick review' in menu
         ui.send(',')
         ui.expect('Settings |')
-        ui.expect('ai=')
+        ui.expect('ai_execution (global)=foreground')
+        ui.send('j' * 8 + '\n')
+        ui.expect('Set ai_execution (global)')
+        ui.send('2')
+        ui.expect('Saved ai_execution (global).')
+        assert git('config', '--global', '--get', 'gsadv.ai-execution') == 'background'
+        assert not (repo / '.gsadv.ini').exists()
         ui.send('q')
         ui.expect('[PRs 1 (open)]')
         ui.send('a')
         ui.expect('Choose a key')
         ui.send('M')
         ui.expect('AI run [Merge with AI')
+        ui.expect('Execution    Background')
         ui.send('e')
         ui.expect('Extra context:')
         ui.send(TOPIC + '\n')
         ui.expect('AI run [')
-        ui.send('b\n')
-        ui.expect('🤖 pr-merge ' + PR)
+        ui.send('c\n')
+        screen = ui.expect('Started background run')
+        assert '[PRs 1 (open)]' in screen, screen
         merge, = json.loads(run('agents', '--running', '--json'))
         assert merge['target'] == PR and merge['detached'] and Path(merge['worktree']).is_dir(), merge
         ui.send('H\t\t')
         ui.expect('🤖 Merge in progress | W agent')
         ui.send('Q')
-        ui.expect('AI run [')
-        ui.send('d\n')
-        ui.expect('pr-review ' + PR)
+        ui.expect('Execution    Background')
+        ui.send('\n')
+        screen = ui.expect('Started background run')
+        assert '[PRs 1 (open)]' in screen, screen
         ui.send('H\t\t')
         ui.expect('🤖 Merge in progress | W agent')
         ui.send('W')
@@ -198,8 +208,7 @@ def check(binary, root):
     assert parser.read_text() == 'compatible parser and local behavior\n'
     assert git('status', '--porcelain') == '' and git('for-each-ref', 'refs/gsadv') == ''
 
-    env.update(XDG_CACHE_HOME=str(root / 'queue-cache'), GSADV_AI_EXECUTION='background',
-               GSADV_AI_QUICK_LAUNCH='direct', GSADV_AI_BACKGROUND_VIEW='source',
+    env.update(XDG_CACHE_HOME=str(root / 'queue-cache'), GSADV_AI_QUICK_LAUNCH='direct',
                EDITOR='printf "Edited fixture review\\n" >')
     with Terminal(binary, repo, 'tui', env, size=(140, 30), controlling=True) as ui:
         ui.expect('Reports')
@@ -212,7 +221,9 @@ def check(binary, root):
         ui.send('\n')
         ui.expect('Fixture discussion')
         ui.send('Q')
-        ui.read(.4)
+        ui.expect('Agent run ')
+        screen = ui.expect('Fixture discussion')
+        assert '[PRs 1 (open)]' in screen and 'Preview ' + PR in screen, screen
         ui.send('u')
         ui.expect('old parser behavior')
         ui.send('e')

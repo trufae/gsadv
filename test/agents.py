@@ -175,6 +175,9 @@ esac
             choices = ui.expect('b worktree background')
             assert 'Foreground' in choices
             ui.send('b\n')
+            screen = ui.expect('Started background run')
+            assert '[issues ' in screen, screen
+            ui.send('W')
             ui.expect('[Agents 1 (all)]')
             ui.expect('issue-fix ' + ISSUE)
             ui.send('\n')

@@ -291,12 +291,7 @@ fn key_hints(items []string, width int) string {
 // handler resets on exec, so the child and its AI/editor still receive Ctrl+C.
 fn wait_for_workflow(_ os.Signal) {}
 
-struct WorkflowOutput {
-	run_id string
-	change string
-}
-
-fn tui_workflow(api Repository, options []string, args ...string) !WorkflowOutput {
+fn tui_workflow(api Repository, options []string, args ...string) !string {
 	terminal := os.exec(['stty', '-g'])
 	if terminal.exit_code != 0 { return error('workflow requires an interactive terminal') }
 	previous := os.signal_opt(.int, wait_for_workflow)!
@@ -304,9 +299,6 @@ fn tui_workflow(api Repository, options []string, args ...string) !WorkflowOutpu
 	dir := create_temp_dir('gsadv-error-')!
 	defer { os.rmdir_all(dir) or {} }
 	failure := os.join_path(dir, 'error.txt')
-	run_file := os.join_path(dir, 'run')
-	os.setenv('_GSADV_TUI_RUN', run_file, true)
-	defer { os.unsetenv('_GSADV_TUI_RUN') }
 	change_file := os.join_path(dir, 'change')
 	os.setenv('_GSADV_TUI_CHANGE', change_file, true)
 	defer { os.unsetenv('_GSADV_TUI_CHANGE') }
@@ -323,7 +315,7 @@ fn tui_workflow(api Repository, options []string, args ...string) !WorkflowOutpu
 		msg := (os.read_file(failure) or { '' }).trim_space()
 		return error_with_code(if msg == '' { 'exited with status ${code}' } else { msg }, code)
 	}
-	return WorkflowOutput{os.read_file(run_file) or { '' }, os.read_file(change_file) or { '' }}
+	return os.read_file(change_file) or { '' }
 }
 
 // The error of an action that was already shown with failure_prompt.
@@ -337,7 +329,6 @@ enum WorkflowState {
 
 struct WorkflowResult {
 	state WorkflowState
-	run_id string
 	change string
 }
 
@@ -352,7 +343,7 @@ fn workflow_pause_options(api Repository, pause bool, initial []string, args ...
 	mut cmd := launch.args.clone()
 	mut options := launch.options.clone()
 	for {
-		output := tui_workflow(api, options, ...cmd) or {
+		change := tui_workflow(api, options, ...cmd) or {
 			if err.code() == 130 { return err }
 			resume := resume_dir(err.msg())
 			agent := setting('AI') or { agents[0] }
@@ -371,9 +362,9 @@ fn workflow_pause_options(api Repository, pause bool, initial []string, args ...
 			if keep { hint += ' | c: gsadv continue ${os.quoted_path(resume)}' }
 			return error_with_code('${cmd[0]} failed: ${summary}${hint}', shown_failure)
 		}
-		if '--detach' in options { return WorkflowResult{state: .detached, run_id: output.run_id} }
+		if '--detach' in options { return WorkflowResult{state: .detached} }
 		if pause { pause_key(term.green('${cmd[0]} done.') + ' Press Enter to return: ') }
-		return WorkflowResult{state: .finished, change: output.change}
+		return WorkflowResult{state: .finished, change: change}
 	}
 	return WorkflowResult{}
 }
@@ -896,7 +887,6 @@ fn tui(label_override ?string) {
 	mut agent_project_only := false
 	mut linked_project := ''
 	mut job_started := false
-	mut launched_id := ''
 	mut draft_source := ''
 	mut draft_focus := ''
 	mut reports_dir := ''
@@ -943,29 +933,24 @@ fn tui(label_override ?string) {
 		mut agents_changed := false
 		mut agents_refreshed := false
 		if pr_reviews.poll() { lists[3].formatted.clear() }
-		if job_started && !workflow_stays_on_source() { agent_focus = launched_id }
+		if job_started {
+			status = '🤖 Started background run | W run · L Agents'
+			agents_checked = time.now().add(-time.second)
+			job_started = false
+		}
 		focus_agent := agent_focus != ''
 		previous_agent := if focus_agent {
 			agent_reveal = agent_focus
 			agent_focus
-		} else if !job_started {
-			if index := lists[tui_agents].visible[sel[tui_agents]] {
-				if entry := agent_rows[index] { entry[0] } else { '' }
-			} else { '' }
+		} else if index := lists[tui_agents].visible[sel[tui_agents]] {
+			if entry := agent_rows[index] { entry[0] } else { '' }
 		} else { '' }
-		if job_started && !focus_agent && workflow_stays_on_source() {
-			status = '🤖 Started background run | W run · L Agents'
-			job_started = false
-			agents_checked = time.now().add(-time.second)
-		}
-		if job_started || focus_agent {
+		if focus_agent {
 			view = tui_agents
 			split = false
 			preview = TuiPreview{}
-			if previous_agent == '' { sel[view], top[view] = 0, 0 }
 			agents_checked = time.now().add(-time.second)
 			agent_focus = ''
-			job_started = false
 		}
 		previous_report := if index := lists[4].visible[sel[4]] {
 			if entry := reports[index] { entry[0] } else { '' }
@@ -1764,7 +1749,7 @@ fn tui(label_override ?string) {
 			cooked()
 			if follow_up_fix {
 				outcome := workflow_pause(api, true, 'follow-up', follow_up[1], follow_up_digest(follow_up[3])) or { status = err.msg(); WorkflowResult{} }
-				job_started, launched_id = outcome.state == .detached, outcome.run_id
+				job_started = outcome.state == .detached
 				if outcome.change == 'git' { loader.request(api, .git_status, true) }
 			} else {
 				shown := if k == 'o' { os.read_file(follow_up[1]) or { 'error: ${err}' } } else { follow_up_text(follow_up) }
@@ -1818,7 +1803,7 @@ fn tui(label_override ?string) {
 				loader.request(api, .reports, true)
 			} else if fix_command != '' {
 				outcome := workflow_pause(api, true, fix_command, path) or { status = err.msg(); WorkflowResult{} }
-				job_started, launched_id = outcome.state == .detached, outcome.run_id
+				job_started = outcome.state == .detached
 				if outcome.change == 'report' {
 					loader.request(api, .reports, true)
 					loader.request(api, .follow_ups, true)
@@ -1827,7 +1812,7 @@ fn tui(label_override ?string) {
 				}
 			} else if k == 'b' {
 				outcome := similar_tui(api, path) or { status = err.msg(); WorkflowResult{} }
-				job_started, launched_id = outcome.state == .detached, outcome.run_id
+				job_started = outcome.state == .detached
 				if outcome.change == 'report' { loader.request(api, .reports, true) }
 			} else {
 				shown := match k {
@@ -2101,7 +2086,7 @@ fn tui(label_override ?string) {
 					}
 					WorkflowResult{}
 				}
-				job_started, launched_id = outcome.state == .detached, outcome.run_id
+				job_started = outcome.state == .detached
 				raw()
 				if viewed {
 					api.mark_seen(active_entries[selected]) or { status = 'seen state: ${err}' }

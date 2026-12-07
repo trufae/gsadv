@@ -134,9 +134,9 @@ Follow-ups, Unstaged, and Agents.
 
 The AI launch panel shows the target and agent before starting. Change execution,
 checkout and isolation independently, and press `e` to add instructions. Press
-`,` to choose the agent and save project defaults for future launches, or Enter to run with the displayed
-choices. The default background destination is **Agents**, where
-you can preview progress with Enter or open the live log with `v`. Press `o`
+`,` to choose the agent and save defaults for future launches, or Enter to run with
+the displayed choices. Background runs keep the current tab and selection. In
+**Agents**, you can preview progress with Enter or open the live log with `v`. Press `o`
 in the log to switch to stdout. Press `x` to interrupt, `d` to delete a stopped
 run, or `r` to open saved output. `W` opens the linked run from any source tab.
 From Agents, use `O` to return to the source, `u` for its pending draft, and `D`
@@ -305,15 +305,18 @@ number appears in the preview. Use `m` then `f` to mark an item fixed in a
 configured repository, and `f`/`F` in the list to switch between all, open, and
 fixed items. Press `Ctrl+R` to rescan after editing the result files.
 
-Press `,` to open the settings screen (`grep`, `label`, `antfind`, `attic`): move
-with `j`/`k` or the arrows, press Enter to change a value and `d` to reset it to the
-default. Changes apply when you leave the screen and are saved per project in
+Press `,` to open Settings. Move with `j`/`k` or the arrows, press Enter to change
+a value, Space to cycle choices, or `d` to reset it. Project settings are saved in
 `.gsadv.ini` at the root of the Git checkout (or the current directory outside Git),
-one `key=value` per line; `#` and `;` start comments. Other `gsadv` settings, such
-as `ai`, can also be set there. The AI prompts are text files in `src/prompts`,
-embedded at build time. `GSADV_*` environment variables and the `--label`/
-`--grep` flags override the file for that run (the screen marks such values as not
-saved), and the file overrides `git config gsadv.*`.
+with one `key=value` per line. Lines starting with `#` or `;` are comments.
+`GSADV_*` environment variables and the `--label`/`--grep` flags override the
+file for that run, and the file overrides `git config gsadv.*`. The AI prompts
+are text files in `src/prompts`, embedded at build time.
+
+Set `ai_execution (global)` to `background` or `foreground` to set the default for
+AI launches across projects. This saves to `git config --global gsadv.ai-execution`.
+A project can override it with `ai_execution` in Settings or `gsadv.ai-execution` in
+local Git config. `GSADV_AI_EXECUTION` takes precedence for the current process.
 
 Press `m` to mark the selected item. Use `p` to pin it to the top of the list (📌).
 Other marks are `*` important, `@` work in progress, `-` ignore (dimmed, listed
