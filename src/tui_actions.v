@@ -115,8 +115,13 @@ fn action_panel(title string, detail string, actions []TuiAction) string {
 		for i in top .. int_min(ordered.len, top + layout.page) {
 			action := ordered[i]
 			category := if w >= 80 && (i == top || ordered[i - 1].group != action.group) { action.group } else { '' }
-			line := if w >= 80 { '${category:-20}  ${action.hint()}' } else { action.hint() }
-			body << if i == selection { term.inverse(line) } else { line }
+			accent := match action.group {
+				'AI', 'Run' { '35' }
+				'Advisory lifecycle', 'Submit', 'Post' { '33' }
+				else { '36' }
+			}
+			line := if w >= 80 { '${tui_accent('${category:-20}', accent)}  ${action.hint()}' } else { action.hint() }
+			body << if i == selection { tui_selection(line) } else { line }
 		}
 		screen.draw(list_frame(layout, [term.bold(title), detail], body, ['Choose a key or Enter · ↑/↓ move · Esc back']), w, h)
 		pressed := key(w, h)

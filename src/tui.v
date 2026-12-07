@@ -1412,7 +1412,7 @@ fn tui(label_override ?string) {
 		entry_actions := tui_actions(api, view, if view == tui_unstaged { draft_source } else { input }, id, actions,
 			if selected >= 0 { active_entries[selected] } else { []string{} }, linked_run.id)
 		item_hints := ['a actions', 'Enter preview', ...entry_actions.filter(it.group != 'Project').map(it.hint())]
-		mut frame := list_frame(layout, headers, body, [filter_hint,
+		mut frame := list_frame(layout, headers, body, [tui_status_style(filter_hint),
 			if mark_note != '' { mark_note } else { key_hints(item_hints, width) },
 			key_hints(['? help', 'q quit', 'hjkl move', '/ text', ', settings', 'f/F state', 'g/G first/last', 'Ctrl+R reload'], width)])
 		if split {
@@ -1427,8 +1427,8 @@ fn tui(label_override ?string) {
 					continue
 				}
 				if h - frame.len > 2 {
-					badge := if run_badge == '' { '' } else { run_badge + ' ' }
-					frame << term.inverse(' Preview ${badge}${preview.title} ')
+					badge := if run_badge == '' { '' } else { ' ' + run_badge }
+					frame << term.inverse(' Preview ${preview.title}${badge} ')
 				}
 			}
 			frame << preview.doc.frame(w, h - frame.len, true)

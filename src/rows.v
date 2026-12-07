@@ -17,23 +17,23 @@ fn color(state string, s string) string {
 
 fn severity_icon(severity string) string {
 	return match severity.to_lower() {
-		'critical' { '🔴' }
-		'high' { '🟠' }
-		'medium', 'moderate' { '🟡' }
-		'low' { '🟢' }
-		else { '⚪' }
+		'critical' { status_icon('🔴', 'C') }
+		'high' { status_icon('🟠', 'H') }
+		'medium', 'moderate' { status_icon('🟡', 'M') }
+		'low' { status_icon('🟢', 'L') }
+		else { status_icon('⚪', '?') }
 	}
 }
 
 fn release_icon(state string) string {
 	return match state {
-		'released' { '🟢' }
-		'prerelease' { '🟡' }
-		'draft' { '🔵' }
-		'upcoming' { '🟠' }
-		'no release' { '🔴' }
-		'mixed' { '🟣' }
-		else { '⚪' }
+		'released' { status_icon('🟢', 'released') }
+		'prerelease' { status_icon('🟡', 'pre') }
+		'draft' { status_icon('🔵', 'draft') }
+		'upcoming' { status_icon('🟠', 'soon') }
+		'no release' { status_icon('🔴', 'none') }
+		'mixed' { status_icon('🟣', 'mixed') }
+		else { status_icon('⚪', '?') }
 	}
 }
 
@@ -52,7 +52,7 @@ fn commit_row(c []string, a []string, w int) string {
 	} else {
 		'-'
 	}
-	severity := if linked && severity_icon(a[3]) != '⚪' {
+	severity := if linked && severity_icon(a[3]) != status_icon('⚪', '?') {
 		a[3]
 	} else {
 		commit_severity(c[2])

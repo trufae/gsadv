@@ -483,11 +483,11 @@ fn (mut list TuiList) line(index int, entries [][]string, advs [][]string, view 
 			4 { report_row(entries[index], width, kind == 'invalid') }
 			tui_follow_ups { follow_up_row(entries[index], width) }
 			tui_unstaged { entries[index][0] + '  ' + entries[index][1].all_before('\n') }
-			tui_agents { agent_tui_row(entries[index]) }
+				tui_agents { agent_tui_row(entries[index]) }
 			else { issue_row(entries[index], a, width, list.unread[index] or { 0 }, ...task_badge) }
 		}
 		normal := marked_row(if kind == 'ignore' { term.dim(term.strip_ansi(line)) } else { line }, mark_symbol(kind), width)
-		list.formatted[index] = TuiRow{normal, term.inverse(term.strip_ansi(normal))}
+		list.formatted[index] = TuiRow{normal, tui_selection(normal)}
 	}
 	line := list.formatted[index]
 	return if selected { line.selected } else { line.normal }

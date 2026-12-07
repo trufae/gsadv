@@ -35,9 +35,11 @@ fn test_gitlab_payload_confidentiality_and_supported_actions() ! {
 	assert api.actions(['GL-1', 'closed', '-', '', 'Title']) == ['c CVE request instructions', 'd reopen issue']
 	assert api.reply_instructions().contains('Use glab')
 	assert !api.reply_instructions().contains('GitHub')
-	assert !api.help_text().contains('p: publish')
-	assert api.help_text().contains('States: opened, closed')
-	assert api.help_text().contains('Confidentiality is shown separately')
+	advisory := ['GL-1', 'opened', '-', '', 'Title']
+	choices := tui_actions(api, 0, '', advisory[0], api.actions(advisory), advisory, '')
+	assert !choices.any(it.key in ['p', 'C'])
+	assert choices.any(it.key == 'c' && it.label == 'CVE request instructions')
+	assert choices.any(it.key == ',' && it.label == 'settings')
 	for state in ['draft', 'published'] {
 		if _ := api.set_state('GL-1', state) { assert false, 'unsupported transition reached API' }
 	}

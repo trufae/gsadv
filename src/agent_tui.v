@@ -10,17 +10,24 @@ fn agent_tui_rows(runs []AgentRun) [][]string {
 }
 
 fn agent_tui_row(entry []string) string {
-	badge := if entry[10] == '' { agent_state_symbol(entry[1]) } else { '📝' }
-	label := if entry[2] == 'pr-merge' { '${badge} ${entry[2]} ${entry[3]}' } else { '${entry[2]} ${entry[3]}' }
-	return '${entry[1]:-12} ${label}'.replace('\x1b', r'\x1b').replace('\n', ' ').replace('\r', ' ')
+	badge := if entry[10] == '' { agent_state_symbol(entry[1]) } else { status_icon('📝', '[draft]') }
+	target := entry[3].replace('\x1b', r'\x1b').replace('\n', ' ').replace('\r', ' ')
+	label := if entry[2] == 'pr-merge' { '${badge} ${entry[2]} ${target}' } else { '${entry[2]} ${target} ${badge}' }
+	accent := match entry[1] {
+		'completed' { if entry[10] == '' { '32' } else { '33' } }
+		'failed', 'lost' { '31' }
+		'interrupting', 'interrupted' { '33' }
+		else { '36' }
+	}
+	return '${tui_accent('${entry[1]:-12}', accent)} ${label}'
 }
 
 fn agent_state_symbol(state string) string {
 	return match state {
-		'starting', 'running' { '🤖' }
-		'completed' { '✅' }
-		'interrupting', 'interrupted' { '🛑' }
-		'failed', 'lost' { '❌' }
+		'starting', 'running' { status_icon('🤖', '[run]') }
+		'completed' { status_icon('✅', '[ok]') }
+		'interrupting', 'interrupted' { status_icon('🛑', '[stop]') }
+		'failed', 'lost' { status_icon('❌', '[error]') }
 		else { '' }
 	}
 }
@@ -53,7 +60,7 @@ fn agent_draft_id(run AgentRun) string {
 fn agent_status_line(entry []string) string {
 	end := if entry[9].i64() > 0 { entry[9].i64() } else { time.now().unix() }
 	elapsed := format_elapsed(int(end - entry[8].i64()))
-	state := if entry[10] != '' { '📝 Ready for review' } else { '${agent_state_symbol(entry[1])} ${entry[1]}' }
+	state := if entry[10] != '' { '${status_icon('📝', '[draft]')} Ready for review' } else { '${agent_state_symbol(entry[1])} ${entry[1]}' }
 	return [entry[0], '${state} · ${elapsed}', entry[6], entry[7], entry[4]].filter(it != '').join(' | ')
 }
 

@@ -90,7 +90,7 @@ def calls(root, kind):
 
 
 def selected(ui, index):
-    wait_for(ui, lambda: re.search(r'\x1b\[7m[^\x1b]*commit-' + f'{index:04}', ui.buffer))
+    wait_for(ui, lambda: re.search(r'\x1b\[7m(?:[^\x1b]|\x1b\[(?!27m)[0-9;]*m)*commit-' + f'{index:04}', ui.buffer))
 
 
 def navigation(binary, root):
@@ -174,7 +174,7 @@ def background(binary, root):
         ui.send('y')
         ui.expect('Updating GHSA-0000...')
         ui.send('j')
-        wait_for(ui, lambda: re.search(r'\x1b\[7m[^\x1b]*GHSA-0001', ui.buffer))
+        wait_for(ui, lambda: re.search(r'\x1b\[7m(?:[^\x1b]|\x1b\[(?!27m)[0-9;]*m)*GHSA-0001', ui.buffer))
         (root / 'advisories').write_text((root / 'advisories').read_text()
                                        .replace('Advisory 0\t', 'Fresh advisory\t')
                                        .replace('GHSA-0000\tdraft', 'GHSA-0000\tpublished'))

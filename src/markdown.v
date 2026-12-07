@@ -68,6 +68,10 @@ fn markdown_block(node &markdown.Node, md &markdown.Markdown) string {
 			return prefix + markdown_inline(markdown.parse_inline(node.literal, md.opts, md.ref_map), style)
 		}
 		.fenced_code {
+			language := node.fence_info.fields()[0] or { '' }
+			if language in ['diff', 'patch'] {
+				return color_diff_lines(node.literal.trim_right('\n').split('\n')).join('\n')
+			}
 			code := markdown_style(node.literal.trim_string_right('\n'), '33')
 			return markdown_style('```${node.fence_info}', '2') + '\n' + code + '\n' + markdown_style('```', '2')
 		}
@@ -94,9 +98,36 @@ fn markdown_block(node &markdown.Node, md &markdown.Markdown) string {
 			return items.join(if node.is_tight { '\n' } else { '\n\n' })
 		}
 		.table_row { return '| ' + node.children.map(markdown_block(it, md)).join(' | ') + ' |' }
-		.table, .table_head, .table_body {
+		.table { return markdown_table(node, md) }
+		.table_head, .table_body {
 			return node.children.map(markdown_block(it, md)).join('\n')
 		}
 		else { return node.children.map(markdown_block(it, md)).join('\n\n') }
 	}
+}
+
+fn markdown_table(node &markdown.Node, md &markdown.Markdown) string {
+	mut rows := [][]string{}
+	mut widths := []int{}
+	for section in node.children {
+		for table_row in section.children {
+			cells := table_row.children.map(markdown_block(it, md).replace('\n', ' '))
+			for column, cell in cells {
+				if column == widths.len { widths << 0 }
+				widths[column] = int_max(widths[column], tui_text_width(cell))
+			}
+			rows << cells
+		}
+	}
+	mut lines := []string{}
+	for index, cells in rows {
+		mut padded := []string{}
+		for column, width in widths {
+			cell := cells[column] or { '' }
+			padded << cell + ' '.repeat(width - tui_text_width(cell))
+		}
+		lines << '| ' + padded.join(' | ') + ' |'
+		if index == 0 { lines << '+-' + widths.map('-'.repeat(it)).join('-+-') + '-+' }
+	}
+	return lines.join('\n')
 }

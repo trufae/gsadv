@@ -270,6 +270,10 @@ available in the regular editor.
 
 ## Terminal behavior
 
+Action groups and statuses use color when available. Set `NO_COLOR=1` for plain
+colors or `GSADV_ICONS=text` for text badges. Markdown views align tables and color
+fenced diffs. Use `[` and `]` to move between headings, diff files and hunks.
+
 The lists and forms use the actual terminal dimensions, including very narrow or short
 windows. Rows are clipped at Unicode character boundaries using terminal cell widths,
 so wide characters and severity circles do not wrap into neighboring rows. Narrow lists

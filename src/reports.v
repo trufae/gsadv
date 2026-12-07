@@ -479,18 +479,19 @@ fn regular_report_file(path string) bool {
 
 fn report_state_cell(labels string, invalid bool) string {
 	mut icons := labels.fields().map(match it {
-		'working' { '🤖' }
-		'stopped' { '🛑' }
-		'confirmed' { '👍' }
-		'advisory' { '📝' }
-		'similar' { '🔍' }
-		'false-pos' { '❌' }
-		'fixed-old' { '🔧' }
-		'unclear' { '❓' }
-		'done' { '✅' }
+		'working' { status_icon('🤖', 'run') }
+		'stopped' { status_icon('🛑', 'stop') }
+		'confirmed' { status_icon('👍', 'yes') }
+		'advisory' { status_icon('📝', 'draft') }
+		'similar' { status_icon('🔍', 'similar') }
+		'false-pos' { status_icon('❌', 'no') }
+		'fixed-old' { status_icon('🔧', 'fixed') }
+		'unclear' { status_icon('❓', '?') }
+		'done' { status_icon('✅', 'done') }
 		else { '' }
 	})
-	if invalid && '❌' !in icons { icons << '❌' }
+	invalid_icon := status_icon('❌', 'no')
+	if invalid && invalid_icon !in icons { icons << invalid_icon }
 	return table_cell(icons.join(' '), report_state_width)
 }
 

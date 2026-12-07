@@ -4,6 +4,21 @@ import encoding.utf8
 import os
 import term
 
+fn test_markdown_table_cells_align_and_sections_can_be_visited() {
+	text := '# First\n\n| Name | State |\n|---|---|\n| 界 | ready |\n| x | done |\n\n# Next\n\n```diff\n@@ -1 +1 @@\n-old\n+new\n```'
+	styled := term.strip_ansi(color_markdown(text))
+	assert styled.contains('| 界   | ready |')
+	assert styled.contains('| x    | done  |')
+	assert styled.contains('@@ -1 +1 @@\n-old\n+new')
+	mut doc := DocumentView{}
+	doc.set_text(text, .markdown, false)
+	doc.frame(80, 8, false)
+	doc.handle(']')
+	assert term.strip_ansi(doc.lines[doc.rows[doc.top].line]) == '# Next'
+	doc.handle('[')
+	assert term.strip_ansi(doc.lines[doc.rows[doc.top].line]) == '# First'
+}
+
 fn test_clip_terminal_cells_and_styles() {
 	assert clip_line('ab界cd', 4) == 'ab界'
 	assert clip_line('ab界cd', 3) == 'ab'

@@ -87,6 +87,8 @@ Press `a` in any tab or split preview for the actions panel. Move with the arrow
 and press Enter, or use the displayed keys. The panel and `?` help show actions
 that apply to the selection, and the panel always offers Settings. Use `V` to open
 an advisory linked to a source and `Y` to review it with AI.
+Panels use colors for action groups and state, and document views support `[` and
+`]` to jump between sections or diff hunks. Set `GSADV_ICONS=text` for text badges.
 In Issues and PRs/MRs, choose `t` to change the title or `E` to edit the
 description in `$EDITOR`. Both actions start with the current text and ask for
 confirmation before saving.

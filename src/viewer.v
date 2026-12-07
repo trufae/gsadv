@@ -192,6 +192,7 @@ fn (mut doc DocumentView) frame(w int, h int, split bool) []string {
 			if doc.can_save { hints << ':w <path> save' }
 			hints << 'q close'
 			if doc.can_save { hints << ':e edit' }
+			if doc.format != .plain { hints << '[/] sections' }
 			if split { hints << 'Tab/Shift-Tab switch tabs' }
 			term.dim(pos) + '  ' + key_hints(hints, width - pos.len - 2)
 		}
@@ -224,6 +225,7 @@ fn (mut doc DocumentView) handle(k string) DocumentAction {
 		'K', 'h', 'b', '\x1b[5~', '\x1b[D' { doc.top = int_max(0, doc.top - page) }
 		'g', '\x1b[H', '\x1bOH', '\x1b[1~' { doc.top = 0 }
 		'G', '\x1b[F', '\x1bOF', '\x1b[4~' { doc.top = last }
+		'[', ']' { doc.jump_section(if k == ']' { 1 } else { -1 }) }
 		':' {
 			doc.cmd = LineInput{}
 			doc.entering = true
@@ -233,6 +235,19 @@ fn (mut doc DocumentView) handle(k string) DocumentAction {
 	}
 	if doc.top != previous { doc.anchor = doc.rows[doc.top] }
 	return .stay
+}
+
+fn (mut doc DocumentView) jump_section(step int) {
+	if doc.rows.len == 0 || doc.format == .plain { return }
+	start := doc.rows[doc.top].line
+	for number := start + step; number >= 0 && number < doc.lines.len; number += step {
+		line := term.strip_ansi(doc.lines[number])
+		if !line.starts_with('diff --git ') && !line.starts_with('@@ ') &&
+			!(line.starts_with('#') && line.trim_left('#').starts_with(' ')) { continue }
+		for i, item in doc.rows {
+			if item.line == number { doc.top = i; return }
+		}
+	}
 }
 
 fn (mut doc DocumentView) command_key(k string) DocumentAction {

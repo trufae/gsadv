@@ -812,9 +812,9 @@ if path.name == 'view.md':
         assert 'Prepare fixture release' not in commits, commits
         assert re.search(r'Tagged fix ##security[^\r\n]*' + separator + r'[^\r\n]*Fix parser', commits), commits
         os.write(master, b'j')
-        assert re.search(r'\x1b\[7m[^\x1b]*Fix parser', until('Fix parser'))
+        assert re.search(r'\x1b\[7m(?:[^\x1b]|\x1b\[(?!27m)[0-9;]*m)*Fix parser', until('Fix parser'))
         os.write(master, b'k')
-        assert re.search(r'\x1b\[7m[^\x1b]*Tagged fix', until('Tagged fix'))
+        assert re.search(r'\x1b\[7m(?:[^\x1b]|\x1b\[(?!27m)[0-9;]*m)*Tagged fix', until('Tagged fix'))
         os.write(master, b'Lhhhh')
         disclosures_loading = until('[disclosures 0 (all) loading...]')
         assert 'FIXED IN' in disclosures_loading and 'RELEASE' in disclosures_loading, disclosures_loading
@@ -891,7 +891,7 @@ if path.name == 'view.md':
         os.write(master, b'j')
         next_commit = until(f'commit {older}')
         assert f'Preview {older}' in next_commit, next_commit
-        assert re.search(r'\x1b\[7m[^\x1b]*Fix parser', next_commit), next_commit
+        assert re.search(r'\x1b\[7m(?:[^\x1b]|\x1b\[(?!27m)[0-9;]*m)*Fix parser', next_commit), next_commit
         # At the end of the filtered list, keep the preview and accept filenames with n/p.
         os.write(master, b'\x1b[B:w next preview.txt\r')
         until('Saved next preview.txt')
