@@ -174,6 +174,7 @@ fn continue_edit(dir string, run_ai bool, resume string) ! {
 	}
 	if session.kind == 'pr-merge' {
 		if run_ai { ask_ai(dir, false, true, '', '', '')! }
+		if run_ai && session.worktree == '' { record_tui_change('git') }
 		return show_pr_merge(dir, session)
 	}
 	if session.kind in ['source-review', 'pr-review', 'issue-review', 'comment', 'local-review'] {
@@ -202,6 +203,7 @@ fn continue_edit(dir string, run_ai bool, resume string) ! {
 		if outcome != '' { println(outcome) }
 		// Resuming without the agent can display a partial reply from an interrupted run.
 		if run_ai && saved != os.join_path(dir, 'reply.txt') { cleanup_session(dir) }
+		if run_ai && (fix || is_report(session.id)) { record_tui_change('report') }
 		return
 	}
 	orig := os.read_file(os.join_path(dir, 'original.md'))!
@@ -250,6 +252,7 @@ fn continue_edit(dir string, run_ai bool, resume string) ! {
 			println('Saved changes to ${session.id} on ${api.provider}.')
 		}
 		cleanup_session(dir)
+		record_tui_change('advisory')
 		return
 	}
 }
@@ -1290,6 +1293,7 @@ fn post_saved_comment(api Repository, target Source, dir string, draft string, b
 	url := if draft == '' { api.comment(target, body)! } else {
 		api.submit_review_draft(draft, ReviewDraft{url: target.url, body: body}, false)!
 	}
+	record_tui_change('source')
 	write_private_file(receipt, url) or {
 		eprintln('Comment posted: ${url}. Could not save the local posting receipt: ${err}')
 		return url

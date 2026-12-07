@@ -291,7 +291,12 @@ fn key_hints(items []string, width int) string {
 // handler resets on exec, so the child and its AI/editor still receive Ctrl+C.
 fn wait_for_workflow(_ os.Signal) {}
 
-fn tui_workflow(api Repository, options []string, args ...string) !string {
+struct WorkflowOutput {
+	run_id string
+	change string
+}
+
+fn tui_workflow(api Repository, options []string, args ...string) !WorkflowOutput {
 	terminal := os.exec(['stty', '-g'])
 	if terminal.exit_code != 0 { return error('workflow requires an interactive terminal') }
 	previous := os.signal_opt(.int, wait_for_workflow)!
@@ -302,6 +307,9 @@ fn tui_workflow(api Repository, options []string, args ...string) !string {
 	run_file := os.join_path(dir, 'run')
 	os.setenv('_GSADV_TUI_RUN', run_file, true)
 	defer { os.unsetenv('_GSADV_TUI_RUN') }
+	change_file := os.join_path(dir, 'change')
+	os.setenv('_GSADV_TUI_CHANGE', change_file, true)
+	defer { os.unsetenv('_GSADV_TUI_CHANGE') }
 	os.setenv('GSADV_ERROR_FILE', failure, true)
 	defer { os.unsetenv('GSADV_ERROR_FILE') }
 	repo_args := if api.repo == '' { []string{} } else { ['--provider', api.provider, '-r', api.url()] }
@@ -315,7 +323,7 @@ fn tui_workflow(api Repository, options []string, args ...string) !string {
 		msg := (os.read_file(failure) or { '' }).trim_space()
 		return error_with_code(if msg == '' { 'exited with status ${code}' } else { msg }, code)
 	}
-	return os.read_file(run_file) or { '' }
+	return WorkflowOutput{os.read_file(run_file) or { '' }, os.read_file(change_file) or { '' }}
 }
 
 // The error of an action that was already shown with failure_prompt.
@@ -330,6 +338,7 @@ enum WorkflowState {
 struct WorkflowResult {
 	state WorkflowState
 	run_id string
+	change string
 }
 
 // Run a workflow and, with pause, keep its output on screen until it is acknowledged.
@@ -343,7 +352,7 @@ fn workflow_pause_options(api Repository, pause bool, initial []string, args ...
 	mut cmd := launch.args.clone()
 	mut options := launch.options.clone()
 	for {
-		run_id := tui_workflow(api, options, ...cmd) or {
+		output := tui_workflow(api, options, ...cmd) or {
 			if err.code() == 130 { return err }
 			resume := resume_dir(err.msg())
 			agent := setting('AI') or { agents[0] }
@@ -362,9 +371,9 @@ fn workflow_pause_options(api Repository, pause bool, initial []string, args ...
 			if keep { hint += ' | c: gsadv continue ${os.quoted_path(resume)}' }
 			return error_with_code('${cmd[0]} failed: ${summary}${hint}', shown_failure)
 		}
-		if '--detach' in options { return WorkflowResult{state: .detached, run_id: run_id} }
+		if '--detach' in options { return WorkflowResult{state: .detached, run_id: output.run_id} }
 		if pause { pause_key(term.green('${cmd[0]} done.') + ' Press Enter to return: ') }
-		return WorkflowResult{state: .finished}
+		return WorkflowResult{state: .finished, change: output.change}
 	}
 	return WorkflowResult{}
 }
@@ -454,12 +463,13 @@ fn action_input(prompt string) ?string {
 }
 
 // Interactive actions start in cooked mode; input is a commit or URL.
-fn run_tui_action(k string, api Repository, id string, input string) !WorkflowResult {
+fn run_tui_action(k string, api Repository, id string, input string, cached TuiPreviewResult) !WorkflowResult {
 	match k {
 		'V' { return advisory_tui(api, id, 'v') }
 		'Y' { return advisory_tui(api, id, 'r') }
 		'C' {
 			credits_tui(api, id)!
+			return WorkflowResult{state: .finished, change: 'advisory'}
 		}
 		'e' {
 			return advisory_tui(api, id, k)
@@ -514,7 +524,11 @@ fn run_tui_action(k string, api Repository, id string, input string) !WorkflowRe
 		}
 		else {
 			if input == '' {
-				return advisory_tui(api, id, 'v')
+				return advisory_tui(api, id, 'v', cached.text)
+			}
+			if cached.text != '' {
+				view_text(cached.text, cached.vf)!
+				return WorkflowResult{state: .finished}
 			}
 			if !input.starts_with('https://') {
 				view_text(local_commit_text(input)!, .diff)!
@@ -537,26 +551,36 @@ fn similar_tui(api Repository, input string) !WorkflowResult {
 }
 
 // Stay on the same advisory while viewing, editing, reviewing and finding related bugs.
-fn advisory_tui(api Repository, id string, first string) !WorkflowResult {
+fn advisory_tui(api Repository, id string, first string, supplied ...string) !WorkflowResult {
 	mut action := first
+	mut content := supplied[0] or { '' }
+	mut impact := ''
 	for {
 		match action {
-			'v' { view_text(api.advisory(id)!, .advisory)! }
-			'e' { workflow_pause(api, false, 'edit', id)! }
+			'v' {
+				text := if content == '' { api.advisory(id)! } else { content }
+				view_text(text, .advisory)!
+				content = ''
+			}
+			'e' {
+				edited := workflow_pause(api, false, 'edit', id)!
+				if edited.change != '' { impact = edited.change }
+			}
 			'b' {
 				result := similar_tui(api, id)!
-				if result.state != .finished { return result }
+				if result.state != .finished { return WorkflowResult{...result, change: impact} }
 			}
 			'r' {
 				result := workflow_pause(api, false, 'review', id)!
-				if result.state != .finished { return result }
+				if result.state != .finished { return WorkflowResult{...result, change: impact} }
+				if result.change != '' { impact = result.change }
 			}
 			else {}
 		}
-		action = action_input('[v]iew advisory, [r] AI review, [b] similar bugs, [e]dit. Press Enter to return: ') or { return WorkflowResult{state: .finished} }
-		if action !in ['v', 'r', 'b', 'e'] { return WorkflowResult{state: .finished} }
+		action = action_input('[v]iew advisory, [r] AI review, [b] similar bugs, [e]dit. Press Enter to return: ') or { '' }
+		if action !in ['v', 'r', 'b', 'e'] { break }
 	}
-	return WorkflowResult{state: .finished}
+	return WorkflowResult{state: .finished, change: impact}
 }
 
 // Poll one event against the painted size, including resizes during rendering.
@@ -901,6 +925,7 @@ fn tui(label_override ?string) {
 	mut grep := ''
 	mut screen := TuiScreen{}
 	mut preview := TuiPreview{}
+	mut content_cache := map[string]TuiPreviewResult{}
 	mut split := false
 	raw()
 	loader.request(api, .reports, false)
@@ -948,6 +973,7 @@ fn tui(label_override ?string) {
 		if action_results.try_pop(mut completed) == .success {
 			pending_action = ''
 			status = completed.message
+			content_cache.delete('0:${completed.id}:')
 			if status.starts_with('CVE request accepted;') || status.starts_with('advisory updated;') {
 				// Apply confirmed changes by ID even if the subsequent refresh fails.
 				for mut a in advs {
@@ -1101,11 +1127,16 @@ fn tui(label_override ?string) {
 					linked_project = api.url()
 					new_runs := agent_source_runs(runs, api, local_project)
 					for target_url, old in source_runs {
-						if old.active() && old.project == '${api.provider}:${api.host}/${api.repo}'
-							&& !new_runs[target_url].active() {
-							loader.request(api, .git_status, true)
-							loader.request(api, .commits, true)
-							break
+						if old.active() && !new_runs[target_url].active() {
+							if old.kind in ['fix', 'quickfix', 'similar'] && os.is_abs_path(old.target) {
+								loader.request(api, .reports, true)
+								if old.kind != 'similar' { loader.request(api, .follow_ups, true) }
+							}
+							if old.worktree == '' && old.isolation.kind != 'pmai-box' &&
+								old.kind in ['fix', 'quickfix', 'pr-merge', 'issue-fix', 'follow-up'] {
+								loader.request(api, .git_status, true)
+								if old.kind in ['fix', 'quickfix', 'pr-merge'] { loader.request(api, .commits, true) }
+							}
 						}
 					}
 					source_runs = new_runs.clone()
@@ -1177,7 +1208,7 @@ fn tui(label_override ?string) {
 		active_entries := entries_by_view[view]
 		mut selected := if n > 0 { visible[view][sel[view]] } else { -1 }
 		if split && preview.ref == '' && selected >= 0 {
-			if loaded_preview := start_preview(api, view, active_entries[selected]) {
+			if loaded_preview := start_preview(view, active_entries[selected], content_cache) {
 				preview = loaded_preview
 			}
 		}
@@ -1389,7 +1420,8 @@ fn tui(label_override ?string) {
 				message := if loaded[view] { 'No item to preview' } else { 'Waiting for items...' }
 				if preview.doc.text != message { preview.doc.set_text(message, .plain, false) }
 			} else {
-				if preview.poll() && view == 3 {
+				preview.request(api, view)
+				if preview.poll(mut content_cache) && view == 3 {
 					api.mark_seen(preview.seen_row) or { status = 'seen state: ${err}' }
 					changed[2], changed[3] = true, true
 					continue
@@ -1405,7 +1437,7 @@ fn tui(label_override ?string) {
 		if split { preview.doc.cursor(w, h) }
 		mut k := ''
 		for {
-			if loader.results.len > 0 || sources.results.len > 0 || action_results.len > 0 || (preview.ref != '' && preview.result.len > 0) { break }
+			if loader.results.len > 0 || sources.results.len > 0 || action_results.len > 0 || (preview.ref != '' && (preview.result.len > 0 || preview.due())) { break }
 			k = poll_key(split)
 			nw, nh := terminal_size()
 			if k != '' || nw != w || nh != h || time.since(marks_checked) >= time.second { break }
@@ -1419,7 +1451,7 @@ fn tui(label_override ?string) {
 				step := if k in ['j', '\x1b[B'] { 1 } else { -1 }
 				next := if selected < 0 { sel[view] } else { sel[view] + step }
 				if next >= 0 && next < n {
-					preview = start_preview(api, view, active_entries[visible[view][next]]) or { continue }
+					preview = start_preview(view, active_entries[visible[view][next]], content_cache) or { continue }
 					sel[view] = next
 				}
 			} else {
@@ -1687,8 +1719,7 @@ fn tui(label_override ?string) {
 			if follow_up_fix {
 				outcome := workflow_pause(api, true, 'follow-up', follow_up[1], follow_up_digest(follow_up[3])) or { status = err.msg(); WorkflowResult{} }
 				job_started, launched_id = outcome.state == .detached, outcome.run_id
-				loader.request(api, .git_status, true)
-				loader.request(api, .follow_ups, true)
+				if outcome.change == 'git' { loader.request(api, .git_status, true) }
 			} else {
 				shown := if k == 'o' { os.read_file(follow_up[1]) or { 'error: ${err}' } } else { follow_up_text(follow_up) }
 				view_text(shown, .markdown) or { status = 'error: ${err}' }
@@ -1738,14 +1769,20 @@ fn tui(label_override ?string) {
 			cooked()
 			if k == 'e' {
 				sh('${os.getenv_opt('EDITOR') or { 'vi' }} "\$1"', path)
+				loader.request(api, .reports, true)
 			} else if fix_command != '' {
 				outcome := workflow_pause(api, true, fix_command, path) or { status = err.msg(); WorkflowResult{} }
 				job_started, launched_id = outcome.state == .detached, outcome.run_id
-				loader.request(api, .git_status, true)
-				loader.request(api, .follow_ups, true)
+				if outcome.change == 'report' {
+					loader.request(api, .reports, true)
+					loader.request(api, .follow_ups, true)
+					loader.request(api, .git_status, true)
+					loader.request(api, .commits, true)
+				}
 			} else if k == 'b' {
 				outcome := similar_tui(api, path) or { status = err.msg(); WorkflowResult{} }
 				job_started, launched_id = outcome.state == .detached, outcome.run_id
+				if outcome.change == 'report' { loader.request(api, .reports, true) }
 			} else {
 				shown := match k {
 					'o' { result_path(path) }
@@ -1762,7 +1799,6 @@ fn tui(label_override ?string) {
 				view_text(os.read_file(shown) or { 'error: ${err}' }, vf) or { status = 'error: ${err}' }
 			}
 			raw()
-			loader.request(api, .reports, true)
 			continue
 		}
 		match k {
@@ -1774,7 +1810,7 @@ fn tui(label_override ?string) {
 					status = 'no item selected to preview'
 					continue
 				}
-				preview = start_preview(api, view, active_entries[selected]) or {
+				preview = start_preview(view, active_entries[selected], content_cache) or {
 					status = 'no item selected to preview'
 					continue
 				}
@@ -1881,6 +1917,8 @@ fn tui(label_override ?string) {
 				}
 			}
 			'\x12' {
+				content_cache.clear()
+				if split { preview = TuiPreview{} }
 				agents_checked = time.now().add(-time.second)
 				loader.request(api, .reports, false)
 				loader.request(api, .follow_ups, true)
@@ -1988,9 +2026,25 @@ fn tui(label_override ?string) {
 					tui_details(api, id, false, release_hint(advs[ai]))
 					continue
 				}
+				mut cached := TuiPreviewResult{}
+				if k == 'v' && view in [0, 1, 2, 3] && selected >= 0 {
+					document := preview_cache_key(view, active_entries[selected])
+					if view == 3 {
+						diff_key := 'diff:' + document
+						if found := content_cache[diff_key] {
+							cached = found
+						} else {
+							patch := api.pr_diff(active_entries[selected][1]) or { status = err.msg(); continue }
+							cached = TuiPreviewResult{text: if patch.trim_space() == '' { 'No changes in this diff.' } else { patch }, vf: .diff}
+							cache_preview(mut content_cache, diff_key, cached)
+						}
+					} else {
+						cached = content_cache[document]
+					}
+				}
 				cooked()
 				mut viewed := k == 'v' && view == 2 && selected >= 0 && show_input != ''
-				outcome := run_tui_action(k, api, id, if k in ['e', 's', 'C'] { '' } else { show_input }) or {
+				outcome := run_tui_action(k, api, id, if k in ['e', 's', 'C'] { '' } else { show_input }, cached) or {
 					viewed = false
 					if err.code() in [130, shown_failure] {
 						status = err.msg()
@@ -2006,9 +2060,18 @@ fn tui(label_override ?string) {
 					api.mark_seen(active_entries[selected]) or { status = 'seen state: ${err}' }
 					changed[2], changed[3] = true, true
 				}
-				if api.repo != '' { loader.request(api, .advisories, true) }
-				loader.request(api, .git_status, true)
-				if k == 'M' && view == 3 && outcome.state == .finished { loader.request(api, .commits, true) }
+				match outcome.change {
+					'advisory' {
+						content_cache.delete('0:${id}:')
+						loader.request(api, .advisories, true)
+					}
+					'source' { sources.request(api, label, state_filters, true) }
+					'git' {
+						loader.request(api, .git_status, true)
+						if k == 'M' { loader.request(api, .commits, true) }
+					}
+					else {}
+				}
 			}
 			'c', 'd', 'p', 'x' {
 				if id == '' {

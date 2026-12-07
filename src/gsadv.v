@@ -23,6 +23,10 @@ fn create_temp_dir(prefix string) !string {
 	return dir
 }
 
+fn record_tui_change(change string) {
+	if path := os.getenv_opt('_GSADV_TUI_CHANGE') { os.write_file(path, change) or {} }
+}
+
 // Report a fatal error. The TUI sets GSADV_ERROR_FILE to repeat it once the
 // child exits, so a failure is not lost in the scrolled output.
 @[noreturn]

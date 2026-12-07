@@ -26,6 +26,7 @@ fn resume_implementation(dir string, session EditSession, run_ai bool, resume st
 		verify_implementation_checkout(session)!
 		add_dir := if session.kind == 'follow-up' && session.target != '' { os.dir(session.target.all_before_last('#item=')) } else { '' }
 		ask_ai(dir, false, true, '', add_dir, resume) or { return ai_error(dir, err.msg()) }
+		if session.worktree == '' && session.isolation.kind != 'pmai-box' { record_tui_change('git') }
 	}
 	report := implementation_summary(dir)!
 	view_text(report, .markdown)!

@@ -195,6 +195,18 @@ struct TuiPreviewResult {
 	err string
 }
 
+fn preview_cache_key(view int, entry []string) string {
+	if view !in [0, 1, 2, 3] || entry.len == 0 { return '' }
+	updated := if view in [2, 3] { entry[6] or { '' } } else { '' }
+	return '${view}:${entry[0]}:${updated}'
+}
+
+fn cache_preview(mut cache map[string]TuiPreviewResult, id string, result TuiPreviewResult) {
+	if id == '' || result.err != '' { return }
+	if cache.len >= 32 { cache.clear() }
+	cache[id] = result
+}
+
 struct TuiPreview {
 	ref string
 	title string
@@ -202,6 +214,9 @@ struct TuiPreview {
 	seen_row []string
 mut:
 	doc DocumentView
+	cache_key string
+	request_after time.Time
+	requested bool
 }
 
 fn tui_entry_id(view int, entry []string) string {
@@ -209,7 +224,7 @@ fn tui_entry_id(view int, entry []string) string {
 	return entry[index] or { '' }
 }
 
-fn start_preview(api Repository, view int, entry []string) ?TuiPreview {
+fn start_preview(view int, entry []string, cache map[string]TuiPreviewResult) ?TuiPreview {
 	min_fields := match view {
 		0 { 5 }
 		4 { 9 }
@@ -228,7 +243,8 @@ fn start_preview(api Repository, view int, entry []string) ?TuiPreview {
 	}
 	result := chan TuiPreviewResult{cap: 1}
 	mut preview := TuiPreview{ref: ref, title: title, result: result,
-		seen_row: if view == 3 { entry.clone() } else { []string{} }}
+		seen_row: if view == 3 { entry.clone() } else { []string{} },
+		cache_key: preview_cache_key(view, entry), requested: true}
 	if view == tui_follow_ups {
 		preview.doc.set_text(follow_up_text(entry), .markdown, true)
 		return preview
@@ -243,8 +259,23 @@ fn start_preview(api Repository, view int, entry []string) ?TuiPreview {
 		return preview
 	}
 	preview.doc.set_text(if view == 4 && report_offloaded(entry) { 'Downloading report...' } else { 'Loading preview...' }, .plain, false)
-	spawn load_preview(api, view, ref, result)
+	if cached := cache[preview.cache_key] {
+		result <- cached
+	} else {
+		preview.requested = false
+		preview.request_after = time.now().add(if view in [0, 2, 3] { 120 * time.millisecond } else { time.Duration(0) })
+	}
 	return preview
+}
+
+fn (preview TuiPreview) due() bool {
+	return preview.ref != '' && !preview.requested && time.now() >= preview.request_after
+}
+
+fn (mut preview TuiPreview) request(api Repository, view int) {
+	if !preview.due() { return }
+	preview.requested = true
+	spawn load_preview(api, view, preview.ref, preview.result)
 }
 
 fn tui_download_report(api Repository, entry []string) ![]string {
@@ -281,7 +312,7 @@ fn read_preview(api Repository, view int, ref string) !(string, ViewFormat) {
 	}
 }
 
-fn (mut preview TuiPreview) poll() bool {
+fn (mut preview TuiPreview) poll(mut cache map[string]TuiPreviewResult) bool {
 	mut result := TuiPreviewResult{}
 	if preview.result.try_pop(mut result) != .success { return false }
 	if result.err != '' {
@@ -289,6 +320,7 @@ fn (mut preview TuiPreview) poll() bool {
 		return false
 	}
 	preview.doc.set_text(result.text, result.vf, true)
+	cache_preview(mut cache, preview.cache_key, result)
 	return true
 }
 

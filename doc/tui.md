@@ -143,6 +143,9 @@ status in background threads. New issue and PR/MR queries show pages as they arr
 When a complete result is cached for the current query, it stays visible until a
 refresh succeeds. A failed refresh reports the error and keeps the cached rows.
 Repeated `Ctrl+R` presses share the in-progress request for each list.
+Remote previews wait briefly for the selection to settle. Full-screen views reuse
+recent preview data when available, and `Ctrl+R` clears it. Completed actions
+refresh the affected lists and checkout status.
 
 The Issues action menu offers `M`, `S`, `R` and `B` even for issues without a
 linked advisory. `S` runs in a checkout with a remote for the issue's repository.
