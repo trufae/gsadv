@@ -1154,7 +1154,7 @@ fn tui(label_override ?string) {
 		w, h := terminal_size()
 		width := line_width(w)
 		list_h := if split { int_min(int_max(1, h / 3), h - 1) } else { h }
-		layout := if list_h == 0 { TuiLayout{} } else if split { tui_layout(list_h, 2, 0) } else { tui_layout(h, 3, 3) }
+		layout := if list_h == 0 { TuiLayout{} } else if split { tui_layout(list_h, 2, 0) } else { tui_layout(h, 3, 2) }
 		entries_by_view := [advs, cms, items, prs, reports, follow_ups, drafts, agent_rows]
 		for v, entries in entries_by_view {
 			if changed[v] {
@@ -1266,7 +1266,7 @@ fn tui(label_override ?string) {
 		mut mark_name := if report.len > 0 { report[3] } else if follow_up_name != '' { follow_up_name } else { target }
 		mut current := if view == 4 { marks[mark_key(report, 4)] or { Mark{} } } else { marks[invalid_key(mark_target)] or { Mark{} } }
 		mut reason := if current.kind == 'invalid' { current.reason } else { '' }
-		actions := if id != '' {
+		lifecycle := if id != '' {
 			api.actions(advs[ai])
 		} else {
 			[]string{}
@@ -1381,13 +1381,11 @@ fn tui(label_override ?string) {
 				'No entries. Press Ctrl+R to reload or n to enter a commit/URL.'
 			})
 		}
-		mark_note := if current.kind == '' { '' } else { '${mark_symbol(current.kind)} ${current.describe()} (m changes)' }
+		mark_note := if current.kind == '' { '' } else { '${mark_symbol(current.kind)} ${current.describe()}' }
 		hint := if pending_action != '' {
 			'Updating ${pending_action}... You can keep browsing; other changes and quitting wait for completion.'
 		} else if status != '' {
 			status
-		} else if loading != '' && n == 0 {
-			'Tab switches views, q quits'
 		} else if view == 4 && loading != '' && (!loaded[4] || loader.seconds(.reports) > 0) {
 			loading
 		} else if report.len > 0 && linked_run.id == '' {
@@ -1418,31 +1416,32 @@ fn tui(label_override ?string) {
 			if view == 0 { release_hint(advs[ai]) + ' | ' } else { '' } + '${id} | ${advs[ai][1]} | ${visibility}${cve}'
 		} else if !loaded[view] && loading != '' {
 			loading
-		} else if view == 3 && selected >= 0 {
-			'Enter previews PR/MR · v opens diff · D comments'
 		} else {
-			'No advisory selected; N writes a draft manually; n drafts from a commit, issue or PR'
+			''
 		}
-		filter_label := if view == tui_unstaged && draft_source != '' { draft_source } else { queries[view] }
-		mut filter_hint := if filter_label == '' { hint } else { '/${filter_label} | ${hint}' }
+		draft_hint := if view == 3 && input != '' && drafts.any(it[0] == input) {
+			'Unposted draft · u opens it, then p confirms posting'
+		} else { '' }
+		mut status_parts := []string{}
+		if w < tracker_details_width() && view in [2, 3] && selected >= 0 && status == '' && pending_action == '' {
+			date, author := tracker_row_details(active_entries[selected])
+			status_parts << '${date} ${author}'
+		}
+		if draft_hint != '' && status in ['', tui_background_run_hint] && pending_action == '' {
+			status_parts << draft_hint
+		}
 		if view == 3 && selected >= 0 && status == '' && pending_action == '' {
 			entry := active_entries[selected]
 			review := pr_reviews.stamps[entry[0]]
 			if review.status != .unknown {
 				review_hint := if review.revision == pr_row_version(entry) { review.status.hint() } else { 'Last known review status' }
-				filter_hint = '${review.status.symbol()} ${review_hint} | ${filter_hint}'
+				status_parts << '${review.status.symbol()} ${review_hint}'
 			}
 		}
-		draft_hint := if view == 3 && input != '' && drafts.any(it[0] == input) {
-			'Unposted draft · u opens it, then p confirms posting'
-		} else { '' }
-		if draft_hint != '' && status in ['', tui_background_run_hint] && pending_action == '' {
-			filter_hint = '${draft_hint} | ${filter_hint}'
-		}
-		if w < tracker_details_width() && view in [2, 3] && selected >= 0 && status == '' && pending_action == '' {
-			date, author := tracker_row_details(active_entries[selected])
-			filter_hint = '${date} ${author} | ${filter_hint}'
-		}
+		filter_label := if view == tui_unstaged && draft_source != '' { draft_source } else { queries[view] }
+		if filter_label != '' { status_parts << '/${filter_label}' }
+		if status == '' && pending_action == '' && mark_note != '' { status_parts << mark_note }
+		if hint != '' { status_parts << hint }
 		column_line := term.dim(marked_row(columns, '', w))
 		mut headers := if split {
 			[term.bold(tab_line), column_line]
@@ -1451,12 +1450,13 @@ fn tui(label_override ?string) {
 		}
 		// Keep the active view visible when a short terminal only has one header.
 		if !split && layout.head == 1 { headers[0] = headers[1] }
-		entry_actions := tui_actions(api, view, if view == tui_unstaged { draft_source } else { input }, id, actions,
-			if selected >= 0 { active_entries[selected] } else { []string{} }, linked_run.id, linked_run.has_checkout_diff())
-		item_hints := ['a actions', 'Enter preview', ...entry_actions.filter(it.group != 'Project').map(it.hint())]
-		mut frame := list_frame(layout, headers, body, [tui_status_style(filter_hint),
-			if mark_note != '' { mark_note } else { key_hints(item_hints, width) },
-			key_hints(['? help', 'q quit', 'hjkl move', '/ text', ', settings', 'f/F state', 'g/G first/last', 'Ctrl+R reload'], width)])
+		entry_actions := tui_actions(api, view, if view == tui_unstaged { draft_source } else { input }, id, lifecycle,
+			if selected >= 0 { active_entries[selected] } else { []string{} }, linked_run.id, linked_run.has_checkout_diff(), current)
+		mut list_hints := ['a actions', 'Tab tabs', '/ filter']
+		if selected >= 0 { list_hints << 'Enter preview' }
+		if filters.len > 1 { list_hints << 'f/F state' }
+		list_hints << ['? help', 'q quit']
+		mut frame := list_frame(layout, headers, body, [tui_status_style(status_parts.join(' | ')), key_hints(list_hints, width)])
 		if split {
 			if preview.ref == '' {
 				message := if loaded[view] { 'No item to preview' } else { 'Waiting for items...' }
@@ -2069,8 +2069,12 @@ fn tui(label_override ?string) {
 						'\n\n' + [PrReviewStatus.waiting, .feedback, .changes, .rereview, .approved, .draft, .merged, .closed]
 							.map(it.symbol() + ' ' + it.hint()).join('\n')
 					} else { '' }
-					tui_dialog('Keys for ${tabs[view]}\n\n${action_help}\n\n' +
-						'Tab/Shift-Tab change tabs · j/k move · Enter preview · / filter · f/F state\n' +
+					state_help := if filters.len > 1 { ' · f/F cycle states in the list' } else { '' }
+					preview_up := if view == tui_unstaged { '' } else { ' · p scrolls up' }
+					tui_dialog('Keys for ${tabs[view].title}\n\n${action_help}\n\n' +
+						'List navigation · Tab/Shift-Tab or h/l change tabs · j/k or arrows move · J/K jump ten rows · g/G first/last\n' +
+						'Enter opens a preview · / filters the list${state_help}\n' +
+						'In a preview, Enter/n scroll down${preview_up}.\n' +
 						if view == 3 { 'Inside a PR/MR preview, Tab/Shift-Tab cycle Description, Comments, Diff and Agent.\n' } else { '' } +
 						'a actions · q back or quit · Ctrl+R reload\n\nAgent: ${project_setting('ai')}${review_help}')
 					continue
@@ -2158,7 +2162,7 @@ fn tui(label_override ?string) {
 					continue
 				}
 				action_key := k
-				if !actions.any(it.starts_with(action_key + ' ')) {
+				if !lifecycle.any(it.starts_with(action_key + ' ')) {
 					status = if action_key == 'c' && advs[ai][2] == 'requested*' {
 						'CVE request already recorded locally. Ctrl+R reload, s status'
 					} else if action_key == 'c' && advs[ai][2] != '-' {

@@ -870,8 +870,8 @@ if path.name == 'view.md':
         local_reason = ('Not shipped; introduced after the previous release and fixed before '
                         'the next release. ' * 3 + 'END OF SAVED REASON')
         os.write(master, (local_reason + '\r').encode())
-        tagged = until('! invalid')
-        assert '! invalid' in tagged and 'Not shipped' in tagged and '[invalid]' not in tagged
+        tagged = until('Marked GL-42 invalid locally')
+        assert 'Not shipped' in tagged and '[invalid]' not in tagged
         assert re.search(r'! .*GL-42', tagged), tagged
         os.write(master, b'i')
         saved = until('e: edit reason; Enter/Esc: back')
@@ -1066,7 +1066,7 @@ if path.name == 'view.md':
         os.write(master, b'f')
         until('Note (optional):')
         os.write(master, b'Reviewed\r')
-        until('✓ fixed')
+        until('fixed: Reviewed')
         os.write(master, b'f')
         until('[Follow-ups 2 (open)]')
         os.write(master, b'f')

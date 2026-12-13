@@ -17,7 +17,7 @@ fn pr_preview_tab_line(active PrDocumentKind, width int) string {
 	}
 	line := labels.join('  ')
 	if tui_text_width(line) > width { return term.inverse(clip_line(active_label, width)) }
-	hints := key_hints(['D comment', 'Tab/Shift-Tab switch'], width - tui_text_width(line) - 2)
+	hints := key_hints(['Tab/Shift-Tab switch'], width - tui_text_width(line) - 2)
 	return if hints == '' { line } else { line + '  ' + hints }
 }
 

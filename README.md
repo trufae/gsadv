@@ -88,10 +88,13 @@ unchanged or emptying it cancels. `gsadv new` opens the same template from the C
 In the list, `n` opens a menu: `a` generates a new advisory with AI from the selected
 commit, issue or PR/MR (`gsadv new <commit|url>`), `m` writes a manual draft like `N`,
 and `i` imports an `ADVISORY.md` when one is available (see the Reports tab below).
-Press `a` in any tab or split preview for the actions panel. Move with the arrows
-and press Enter, or use the displayed keys. The panel and `?` help show actions
-that apply to the selection, and the panel always offers Settings. Use `V` to open
-an advisory linked to a source and `Y` to review it with AI.
+The list footer shows navigation, filters and how to open Actions. Press `a` in
+any tab or split preview for the actions panel. Move with the arrows and press
+Enter, or use the displayed keys. The panel and `?` help show actions that apply
+to the selection, and the panel always offers Settings. In Commits, a commit
+linked to a draft GitHub advisory offers `p publish` in Actions. Select it to
+open the publish confirmation. Use `V` to open an advisory linked to a source
+and `Y` to review it with AI.
 Panels use colors for action groups and state, and document views support `[` and
 `]` to jump between sections or diff hunks. Set `GSADV_ICONS=text` for text badges.
 In Issues and PRs/MRs, choose `t` to change the title or `E` to edit the

@@ -26,7 +26,7 @@ fn tui_import_path(view int, entry []string) string {
 	return ''
 }
 
-fn tui_actions(api Repository, view int, input string, id string, lifecycle []string, selected []string, run_id string, checkout_diff ...bool) []TuiAction {
+fn tui_actions(api Repository, view int, input string, id string, lifecycle []string, selected []string, run_id string, checkout_diff bool, mark Mark) []TuiAction {
 	mut actions := []TuiAction{}
 	if selected.len > 0 {
 		match view {
@@ -73,6 +73,10 @@ fn tui_actions(api Repository, view int, input string, id string, lifecycle []st
 				if view in [1, 3] { actions << action_rows('View', 'v view diff') }
 				if view == 2 { actions << action_rows('View', 'v view conversation') }
 				if view in [2, 3] { actions << action_rows('View', 'u unstaged reviews') }
+				if id != '' {
+					actions << action_rows('View', if input == '' { 'v view advisory' } else { 'V view linked advisory' }, 's status details')
+					actions << action_rows('Advisory lifecycle', ...lifecycle)
+				}
 				if view in [2, 3] { actions << action_rows('Post', 'D post a discussion comment') }
 				if view == 2 {
 					actions << action_rows('AI', 'S implement the issue locally with AI', 'R investigate requirements and draft a comment', 'B find related issues and draft cross-references')
@@ -84,19 +88,24 @@ fn tui_actions(api Repository, view int, input string, id string, lifecycle []st
 				if view in [2, 3] && api.provider == 'github' { actions << action_rows('AI', 'T classify with AI and apply labels') }
 				if input != '' { actions << action_rows('AI', 'r review source with AI', 'b find similar bugs') }
 				if id != '' {
-					actions << action_rows('View', if input == '' { 'v view advisory' } else { 'V view linked advisory' }, 's status details')
 					actions << action_rows('AI', if input == '' { 'r review advisory with AI' } else { 'Y review linked advisory with AI' })
 					if input == '' { actions << action_rows('AI', 'b find similar bugs') }
 					actions << action_rows('Edit', 'e edit advisory')
 					if api.provider == 'github' { actions << action_rows('Edit', 'C manage credits') }
-					actions << action_rows('Advisory lifecycle', ...lifecycle)
 				}
 			}
 		}
 		if run_id != '' { actions << action_rows('View', 'W open run in Agents') }
-		if checkout_diff[0] or { false } { actions << action_rows('View', 'z review checkout changes') }
+		if checkout_diff { actions << action_rows('View', 'z review checkout changes') }
 		if tui_import_path(view, selected) != '' { actions << action_rows('Advisory drafts', '+ import existing ADVISORY.md') }
-		if api.repo != '' && view !in [tui_unstaged, tui_agents] { actions << action_rows('Edit', 'm mark') }
+		if api.repo != '' && view !in [tui_unstaged, tui_agents] {
+			actions << action_rows('Edit', 'm mark')
+			if mark.kind == 'invalid' {
+				actions << action_rows('Edit', 'i view or edit invalid reason', 'I remove invalid mark')
+			} else {
+				actions << action_rows('Edit', 'i mark invalid')
+			}
+		}
 	}
 	if api.repo != '' && view !in [tui_agents, tui_unstaged, tui_follow_ups] {
 		actions << action_rows('Advisory drafts', 'n draft or import an advisory', 'N write a draft manually')

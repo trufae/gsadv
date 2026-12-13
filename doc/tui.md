@@ -32,7 +32,8 @@ Views, switched forward with `tab` and backward with `shift-tab`:
 The issues and PRs/MRs tabs keep their own state filter, search, selection and scroll
 position. They request open items at startup. Press `f` for closed items or `F` for
 all states from the default view. On GitHub, `closed` includes merged and unmerged PRs.
-GitLab MRs also have a merged filter.
+GitLab MRs also have a merged filter. The list footer shows `f/F` in tabs with
+multiple states.
 
 At 72 columns or more the lists include **UPDATED** (YYYY-MM-DD) and **AUTHOR**.
 In narrower terminals the selected row's date and author appear in the status line.
@@ -44,8 +45,9 @@ both lists to their first row and preserves their state filters and text searche
 
 For GitLab, the disclosure tab lists `security-advisory` issues (configurable with
 `GSADV_ADVISORY_LABEL`). Rows show the native `opened`/`closed` state and a separate
-`[confidential]`/`[public]` indicator. `f`/`F` cycle all/opened/closed, `d` reopens,
-`x` closes, and `c`/`a` opens CVE request instructions without submitting a request.
+`[confidential]`/`[public]` indicator. Use `f`/`F` to cycle all/opened/closed.
+The Actions menu offers `d` to reopen, `x` to close and `c` for CVE request
+instructions.
 Editing, closing and reopening preserve visibility. `p`/publish and draft transitions
 are unavailable; `C` explains how to edit attribution in the disclosure text.
 The action menu and help adapt to the provider. The table below describes GitHub keys
@@ -89,7 +91,7 @@ Keys:
 | `I` | remove the selected item's local invalid tag |
 | `c` | request a CVE when the selected advisory supports it |
 | `d` | accept a triage report or reopen a closed advisory as draft |
-| `p` | publish |
+| `p` | confirm publishing a draft advisory, including from the Actions menu for a linked commit |
 | `x` | close (asks `[y/N]`) |
 | `s` | show lifecycle, CVE, private-report status, timestamps and URL |
 | `f` / `F` | cycle all / triage / draft / published / closed forward / backward, wrapping at either end |
@@ -151,8 +153,9 @@ review draft or squash result. The preview updates when a newer document is save
 The Issues and PRs/MRs lists show message counts and status badges in `MSGS`.
 In other split previews they switch the top tabs and preview the selected item there.
 Down/Up or `j`/`k` select the next or previous item in the filtered
-list. Enter and `n` scroll the preview down one line and `p` scrolls up. Use
-`h`/`l` to scroll by page.
+list. Enter and `n` scroll the preview down one line. `p` scrolls up in source
+previews and opens the submission confirmation in Unstaged. Use `h`/`l` to
+scroll by page.
 Press `q` or Escape to return to the full list.
 
 Startup and `Ctrl+R` load advisories/disclosures, commits, issues, PRs/MRs and Git
@@ -216,10 +219,12 @@ closing the advisory viewer. Enter alone, Escape or Ctrl+C returns to the list. 
 advisory from GitHub each time. A save is reported only after reloading and checking the
 editable fields; verification failures retain the recovery files.
 
-When space permits, the bottom two rows separate colored keys from descriptions. The action row and `m` menu
-offer actions appropriate to the selected advisory's state and CVE assignment. The status
-line above them shows the selection or the result of the last action. All lifecycle and
-CVE actions require confirmation; errors leave the advisory unchanged locally.
+The list footer has one shortcut row for Actions, navigation, filters and help.
+The status line above it shows selection details or the result of the last action.
+Press `a` to find item actions, settings and reload, or `?` for navigation and
+other shortcuts. The Actions menu includes lifecycle and CVE commands appropriate
+to the selected advisory, including a linked advisory in Commits, Issues or PRs.
+Lifecycle changes and GitHub CVE requests ask for confirmation.
 
 Published advisories without a CVE offer `c request CVE`. On success, the list shows
 `requested*`, meaning gsadv recorded GitHub accepting the request. The record is saved

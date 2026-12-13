@@ -24,10 +24,13 @@ root = Path(os.environ['TEST_ROOT'])
 args = sys.argv[1:]
 assert '--method' not in args and '--input' not in args, args
 if Path(sys.argv[0]).name == 'git':
-    if args[0] != 'log':
+    if args[:2] == ['log', '-z']:
+        for i in range(30):
+            print(f'{i:040x}\\t2026-11-09\\t{i:02} Fix 界 é ' + 'long subject ' * 30 + '\\t', end='\\0')
+    elif args[:2] == ['--no-pager', 'show']:
+        print('Fixture commit diff')
+    elif args[0] != 'log':
         sys.exit(1)
-    for i in range(30):
-        print(f'{i:040x}\\t2026-11-09\\t{i:02} Fix 界 é ' + 'long subject ' * 30)
 elif '.credits // []' in args:
     print(json.dumps([dict(login=f'user{i:02}', type='finder') for i in range(30)]))
 elif any('/issues?' in a for a in args):
@@ -35,7 +38,8 @@ elif any('/issues?' in a for a in args):
         print(f'https://github.com/owner/repo/issues/{i+1}\\t{i+1}\\tissue\\topen\\t{i:02} Issue 界 ' + 'title ' * 30)
 else:
     for i in range(30):
-        print(f'GHSA-test-{i:02}\\tdraft\\t-\\thigh\\t{i:02} Vulnerability 界 é ' + 'summary ' * 30 + '\\t\\t')
+        refs = '0' * 40 if i == 0 else ''
+        print(f'GHSA-test-{i:02}\\tdraft\\t-\\thigh\\t{i:02} Vulnerability 界 é ' + 'summary ' * 30 + f'\\t{refs}\\t')
 with (root / 'calls').open('a') as f:
     f.write('done\\n')
 '''
@@ -175,6 +179,7 @@ def checks(binary, root):
         ui.expect('Marked GHSA-test-00 fixed: Patch merged')
         frame(ui, screen)
         assert any(row.startswith('✓ ') and 'GHSA-test-00' in row for row in screen.rows), screen.rows
+        assert screen.rows[-1].startswith('a actions')
         ui.send('m')
         ui.expect('Current: fixed')
         ui.send('u')
@@ -188,6 +193,44 @@ def checks(binary, root):
             frame(ui, screen)
             for size in ((7, 2), (30, 4), (120, 24)):
                 resize(ui, screen, size)
+            assert screen.rows[-1].startswith('a actions Tab tabs / filter'), screen.rows
+            assert all('p publish' not in row and 'n draft or import' not in row for row in screen.rows), screen.rows
+            ui.send('a')
+            ui.expect(', settings')
+            frame(ui, screen)
+            ui.send('\x1b')
+            frame(ui, screen)
+
+        # A linked draft can be published from Actions in both the list and split preview.
+        ui.send('H')
+        ui.expect('[commits 30]')
+        frame(ui, screen)
+        assert 'f/F state' not in screen.rows[-1], screen.rows
+        ui.send('a')
+        ui.expect('p publish')
+        frame(ui, screen)
+        ui.send('p')
+        ui.expect('PUBLISH GHSA-test-00?')
+        frame(ui, screen)
+        ui.send('\x1b')
+        frame(ui, screen)
+        ui.send('\r')
+        ui.expect('Fixture commit diff')
+        frame(ui, screen)
+        assert 'a actions' in screen.rows[-1], screen.rows
+        ui.send('a')
+        ui.expect('p publish')
+        frame(ui, screen)
+        ui.send('p')
+        ui.expect('PUBLISH GHSA-test-00?')
+        frame(ui, screen)
+        ui.send('\x1b')
+        frame(ui, screen)
+        ui.send('q')
+        frame(ui, screen)
+        ui.send('H\t\t\t')
+        ui.expect('[advisories 30 (all)]')
+        frame(ui, screen)
 
         # Dialogs, confirmation cancellation, help and the filter form also resize.
         for key in ('a', 'p', '?', 's', '/'):
