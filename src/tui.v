@@ -232,6 +232,14 @@ fn tui_dialog(text string) string {
 	return ''
 }
 
+fn tui_choice(title string, choices []string) ?string {
+	mut menu := []string{}
+	for i, option in choices { menu << '${i + 1} ${option}' }
+	choice := tui_dialog('${title}\n\n${menu.join('\n')}')
+	if choice.len != 1 || choice[0] < `1` || choice[0] > `0` + choices.len { return none }
+	return choices[choice.int() - 1]
+}
+
 // Suggested actions depend on the advisory lifecycle, independently of CVE assignment.
 fn advisory_actions(a []string) []string {
 	if a.len < 5 {
@@ -274,7 +282,7 @@ fn key_hints(items []string, width int) string {
 // handler resets on exec, so the child and its AI/editor still receive Ctrl+C.
 fn wait_for_workflow(_ os.Signal) {}
 
-fn tui_workflow(api Repository, options []string, args ...string) !string {
+fn tui_workflow(api Repository, agent string, options []string, args ...string) !string {
 	terminal := os.exec(['stty', '-g'])
 	if terminal.exit_code != 0 { return error('workflow requires an interactive terminal') }
 	previous := os.signal_opt(.int, wait_for_workflow)!
@@ -283,12 +291,17 @@ fn tui_workflow(api Repository, options []string, args ...string) !string {
 	defer { os.rmdir_all(dir) or {} }
 	failure := os.join_path(dir, 'error.txt')
 	change_file := os.join_path(dir, 'change')
-	os.setenv('_GSADV_TUI_CHANGE', change_file, true)
-	defer { os.unsetenv('_GSADV_TUI_CHANGE') }
-	os.setenv('GSADV_ERROR_FILE', failure, true)
-	defer { os.unsetenv('GSADV_ERROR_FILE') }
+	mut env := os.environ()
+	env['_GSADV_TUI_CHANGE'] = change_file
+	env['GSADV_ERROR_FILE'] = failure
+	if agent != '' { env['GSADV_AI'] = agent }
 	repo_args := if api.repo == '' { []string{} } else { ['--provider', api.provider, '-r', api.url()] }
-	code := os.system_args([os.executable(), ...repo_args, args[0], ...options, '--', ...args[1..]])
+	mut process := os.new_process(os.executable())
+	process.set_args([...repo_args, args[0], ...options, '--', ...args[1..]])
+	process.set_environment(env)
+	process.wait()
+	code := process.code
+	process.close()
 	// An interrupted editor may leave echo/canonical input disabled.
 	os.system_args(['stty', terminal.output.trim_space()])
 	if code == 130 {
@@ -326,10 +339,10 @@ fn workflow_pause_options(api Repository, pause bool, initial []string, args ...
 	mut cmd := launch.args.clone()
 	mut options := launch.options.clone()
 	for {
-		change := tui_workflow(api, options, ...cmd) or {
+		change := tui_workflow(api, launch.agent, options, ...cmd) or {
 			if err.code() == 130 { return err }
 			resume := resume_dir(err.msg())
-			agent := setting('AI') or { agents[0] }
+			agent := if launch.agent == '' { project_setting('ai') } else { launch.agent }
 			// Continuing replays the saved Claude conversation; other agents start over.
 			saved := if resume == '' { '' } else { claude_session(os.join_path(resume, 'claude.jsonl')) }
 			keep := saved != '' && agent == agents[0] && args[0] != 'pr-merge'

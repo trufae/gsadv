@@ -208,11 +208,7 @@ fn settings_tui(mut live map[string]string, groups ...string) []string {
 					if k == ' ' && choices.len > 0 {
 						value = choices[(choices.index(current) + 1) % choices.len]
 					} else if choices.len > 0 {
-						mut menu := []string{}
-						for i, option in choices { menu << '${i + 1} ${option}' }
-						choice := tui_dialog('Set ${name}\n\n${menu.join('\n')}')
-						if choice.len != 1 || choice[0] < `1` || choice[0] > `0` + choices.len { continue }
-						value = choices[choice.int() - 1]
+						value = tui_choice('Set ${name}', choices) or { continue }
 					}
 					if choices.len == 0 || (value or { '' }) == 'custom…' {
 						value = tui_input('Set ${name} in ${path}. Enter saves; Esc cancels.', '${name}=', current, false) or { continue }

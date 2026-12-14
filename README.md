@@ -159,8 +159,9 @@ runs out.
 
 The AI launch panel shows the target and agent before starting. Change execution,
 checkout and isolation independently, and press `e` to add instructions. Press
-`,` to choose the agent and save defaults for future launches, or Enter to run with
-the displayed choices. Background runs keep the current tab and selection.
+`a` or `A` to choose an agent for this run, or `,` to open Settings and edit defaults
+for future launches. Enter starts the run with the displayed choices. Background
+runs keep the current tab and selection.
 The **Agents** tab lists the local start date (`YYYY-MM-DD`) first.
 Preview progress with Enter or open the live log with `v`. Press `o`
 in the log to switch to stdout. Press `x` to interrupt, `d` to delete a stopped

@@ -20,8 +20,11 @@ def stub():
     args = sys.argv[1:]
     client = Path(sys.argv[0]).name
     root = Path(os.environ['FORGE_FIXTURE'])
-    if client == 'agent':
+    if client in ('agent', 'codex'):
         prompt = sys.stdin.read()
+        if client == 'codex':
+            assert args == ['exec', '--add-dir', str((root / FINDING).resolve()), '-'], args
+            (root / 'codex-ran').touch()
         if (root / 'fail-agent').exists():
             (root / 'fail-agent').unlink()
             sys.exit('fixture agent crashed')
@@ -284,7 +287,7 @@ def main():
             assert result.stderr == '', result.stderr
         bindir = root / 'bin'
         bindir.mkdir()
-        for name in ['glab', 'gh', 'agent']:
+        for name in ['glab', 'gh', 'agent', 'codex']:
             script = bindir / name
             script.write_text(f'#!{sys.executable}\n' + Path(__file__).read_text().split('\n', 1)[1])
             script.chmod(0o755)
@@ -1169,11 +1172,23 @@ if path.name == 'view.md':
         menu = until('Choose a key')
         assert 'f fix with AI and choose commit options' in menu and 'F quickfix with AI' in menu and 'x confirm' not in menu, menu
         os.write(master, b'f')
-        until('Commit, push and open a PR/MR')
+        launch = until('Commit, push and open a PR/MR')
+        default_agent = f'a  Agent        {tui_env["GSADV_AI"]}'
+        assert default_agent in launch, launch
         os.write(master, b'o')
         until('Commit locally only')
         os.write(master, b'o')
         until('Leave changes uncommitted')
+        os.write(master, b'A')
+        until('Choose agent for this run')
+        os.write(master, b'\x1b')
+        launch = until(default_agent)
+        assert 'Leave changes uncommitted' in launch, launch
+        os.write(master, b'a')
+        until('2 codex exec -')
+        os.write(master, b'2')
+        launch = until('a  Agent        codex exec -')
+        assert 'Leave changes uncommitted' in launch, launch
         os.write(master, b'f')
         until('Background')
         os.write(master, b'f')
@@ -1182,6 +1197,8 @@ if path.name == 'view.md':
         until('<path> save')
         os.write(master, b'q')
         until('Press Enter to return')
+        assert (root / 'codex-ran').exists()
+        assert not (root / '.gsadv.ini').exists()
         assert 'Build and run the relevant tests against the fixed code' in (root / 'prompt').read_text()
         assert 'Do not stage, commit, push' in (root / 'prompt').read_text()
         assert 'run git commit' not in (root / 'prompt').read_text()
@@ -1192,7 +1209,8 @@ if path.name == 'view.md':
         until('Choose a key')
         (root / 'fail-agent').touch()
         os.write(master, b'F')
-        until('Commit locally only')
+        launch = until('Commit locally only')
+        assert default_agent in launch, launch
         os.write(master, b'o')
         until('Leave changes uncommitted')
         os.write(master, b'o')
@@ -1315,7 +1333,7 @@ if path.name == 'view.md':
 
 
 if __name__ == '__main__':
-    if Path(sys.argv[0]).name in ['glab', 'gh', 'agent']:
+    if Path(sys.argv[0]).name in ['glab', 'gh', 'agent', 'codex']:
         stub()
     else:
         main()

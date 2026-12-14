@@ -6,6 +6,7 @@ import term
 struct WorkflowLaunch {
 	options []string
 	args []string
+	agent string
 }
 
 enum FixMode {
@@ -80,7 +81,8 @@ fn workflow_launch(args []string, initial []string) ?WorkflowLaunch {
 		os.system_args(['stty', terminal.output.trim_space()])
 	}
 	mut screen := TuiScreen{}
-	mut agent := project_setting('ai')
+	mut default_agent := project_setting('ai')
+	mut agent_override := ''
 	report_fix := command in ['fix', 'quickfix']
 	ant_fix := command == 'fix' && is_ant_report(report_id(args[1]))
 	branch_lookup := os.exec(['git', 'branch', '--show-current'])
@@ -97,6 +99,7 @@ fn workflow_launch(args []string, initial []string) ?WorkflowLaunch {
 	}
 	mut top := 0
 	for {
+		agent := if agent_override == '' { default_agent } else { agent_override }
 		w, h := terminal_size()
 		layout := tui_layout(h, 2, 1)
 		width := line_width(w)
@@ -104,7 +107,7 @@ fn workflow_launch(args []string, initial []string) ?WorkflowLaunch {
 		where := if launch.worktree { 'New worktree from HEAD' } else { 'Current checkout' }
 		isolation := if launch.isolation == 'box' { 'box ${launch.box}' } else { launch.isolation }
 		mut lines := ['f  Execution    ${mode}', 'c  Checkout     ${where}${if branch == '' { '' } else { ' (${branch})' }}',
-			's  Isolation    ${isolation}', ',  Agent        ${agent}',
+			's  Isolation    ${isolation}', 'a  Agent        ${agent}',
 			'e  Context      ${if ctx == '' { 'optional' } else { ctx }}',
 			'w worktree foreground   d current background   b worktree background']
 		background_review := command == 'pr-review' && launch.background
@@ -123,12 +126,12 @@ fn workflow_launch(args []string, initial []string) ?WorkflowLaunch {
 		if box_merge { lines.insert(0, 'Choose local isolation with s for a squash merge.') }
 		top = int_min(int_max(0, top), int_max(0, lines.len - layout.page))
 		screen.draw(list_frame(layout, [term.bold('AI run [${title}]'), args[1] or { '' }],
-			lines[top..int_min(lines.len, top + layout.page)], [key_hints(['Enter start', 'Esc cancel', 'j/k scroll'], width)]), w, h)
+			lines[top..int_min(lines.len, top + layout.page)], [key_hints(['Enter start', 'Esc cancel', ', settings', 'j/k scroll'], width)]), w, h)
 		pressed := key(w, h)
 		match pressed {
 			'\n', '\r' {
 				if box_merge { continue }
-				return WorkflowLaunch{args: [...args[..int_min(ctx_index, args.len)], ctx], options: [...initial, ...launch.options()]}
+				return WorkflowLaunch{args: [...args[..int_min(ctx_index, args.len)], ctx], options: [...initial, ...launch.options()], agent: agent_override}
 			}
 			'\x1b', '\x03', '\x04', 'q' { return none }
 			'j', '\x1b[B' { top++ }
@@ -162,12 +165,20 @@ fn workflow_launch(args []string, initial []string) ?WorkflowLaunch {
 				screen.width = 0
 				if text := tui_input('Optional context for ${title}', 'Extra context: ', ctx, false) { ctx = text }
 			}
+			'a', 'A' {
+				screen.width = 0
+				choice := tui_choice('Choose agent for this run', setting_choices('ai')) or { continue }
+				selected := if choice == 'custom…' {
+					tui_input('Custom agent for this run', 'Command: ', agent, false) or { continue }
+				} else { choice }
+				if selected.trim_space() != '' { agent_override = selected.trim_space() }
+			}
 			',' {
 				screen.width = 0
 				mut live := map[string]string{}
 				if settings_tui(mut live, 'ai').len > 0 {
 					launch = LaunchSettings{...launch_settings(), fix_mode: launch.fix_mode}
-					agent = project_setting('ai')
+					default_agent = project_setting('ai')
 				}
 			}
 			else {}
