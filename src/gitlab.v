@@ -16,6 +16,12 @@ fn (api GitLab) pr_head_ref(number string) string {
 	return 'refs/merge-requests/${number}/head'
 }
 
+fn (api GitLab) create_fix_pr(base string, head string, title string, body string) !string {
+	payload := json2.encode({'target_branch': base, 'source_branch': head, 'title': title, 'description': body})
+	mr := json2.decode[GitLabIssue](api.send('POST', '${api.project()}/merge_requests', payload)!)!
+	return mr.web_url
+}
+
 fn (api GitLab) credits(_ string) ![]Credit {
 	return error('GitLab has no structured advisory credits; use edit to maintain attribution in the report')
 }

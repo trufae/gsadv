@@ -15,6 +15,11 @@ fn (api GitHub) pr_head_ref(number string) string {
 	return 'refs/pull/${number}/head'
 }
 
+fn (api GitHub) create_fix_pr(base string, head string, title string, body string) !string {
+	return api.send('POST', 'repos/${api.repo}/pulls',
+		json2.encode({'base': base, 'head': head, 'title': title, 'body': body}), '.html_url')!.trim_space()
+}
+
 const jq_text = '"# \\(.ghsa_id) \\(.state) \\(.cve_id // "no-cve") \\(.html_url)
 summary: \\(.summary)
 severity: \\(.severity // "")

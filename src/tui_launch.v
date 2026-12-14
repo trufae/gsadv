@@ -8,11 +8,26 @@ struct WorkflowLaunch {
 	args []string
 }
 
+enum FixMode {
+	automatic
+	local
+	edits
+}
+
+fn (mode FixMode) next(can_publish bool) FixMode {
+	return match mode {
+		.automatic { if can_publish { FixMode.local } else { FixMode.edits } }
+		.local { .edits }
+		.edits { .automatic }
+	}
+}
+
 struct LaunchSettings {
 mut:
 	background bool
 	worktree bool
 	post_review bool
+	fix_mode FixMode
 	isolation string
 	box string
 }
@@ -34,6 +49,8 @@ fn (launch LaunchSettings) options() []string {
 		if launch.post_review { options << '--yes' }
 	}
 	if launch.worktree { options << '--worktree' }
+	if launch.fix_mode == .local { options << '--no-pr' }
+	if launch.fix_mode == .edits { options << '--no-commit' }
 	match launch.isolation {
 		'sandbox' { options << '--sandbox' }
 		'box' { options << ['--box', launch.box] }
@@ -64,6 +81,8 @@ fn workflow_launch(args []string, initial []string) ?WorkflowLaunch {
 	}
 	mut screen := TuiScreen{}
 	mut agent := project_setting('ai')
+	report_fix := command in ['fix', 'quickfix']
+	ant_fix := command == 'fix' && is_ant_report(report_id(args[1]))
 	branch_lookup := os.exec(['git', 'branch', '--show-current'])
 	branch := if branch_lookup.exit_code == 0 { branch_lookup.output.trim_space() } else { '' }
 	title := match command {
@@ -92,6 +111,14 @@ fn workflow_launch(args []string, initial []string) ?WorkflowLaunch {
 		if background_review {
 			lines.insert(2, 'o  Posting      ' + if launch.post_review { 'Post final reply automatically' } else { 'Save draft for confirmation' })
 		}
+		boxed := launch.isolation == 'box' || (launch.isolation == 'sandbox' && pmai_sandbox(agent))
+		if report_fix {
+			action := if launch.fix_mode == .edits { 'Leave changes uncommitted' }
+				else if boxed { 'Commit in box only' }
+				else if ant_fix && launch.fix_mode == .automatic { 'Commit, push and open a PR/MR' }
+				else { 'Commit locally only' }
+			lines.insert(2, 'o  Commit       ${action}')
+		}
 		box_merge := command == 'pr-merge' && launch.isolation == 'box'
 		if box_merge { lines.insert(0, 'Choose local isolation with s for a squash merge.') }
 		top = int_min(int_max(0, top), int_max(0, lines.len - layout.page))
@@ -108,7 +135,10 @@ fn workflow_launch(args []string, initial []string) ?WorkflowLaunch {
 			'k', '\x1b[A' { top-- }
 			'f' { launch.background = !launch.background }
 			'c' { launch.worktree = !launch.worktree }
-			'o' { if background_review { launch.post_review = !launch.post_review } }
+			'o' {
+				if background_review { launch.post_review = !launch.post_review }
+				if report_fix { launch.fix_mode = launch.fix_mode.next(ant_fix && !boxed) }
+			}
 			'w', 'd', 'b' {
 				// These keys select the original combined modes in one step.
 				launch.background = pressed != 'w'
@@ -136,7 +166,7 @@ fn workflow_launch(args []string, initial []string) ?WorkflowLaunch {
 				screen.width = 0
 				mut live := map[string]string{}
 				if settings_tui(mut live, 'ai').len > 0 {
-					launch = launch_settings()
+					launch = LaunchSettings{...launch_settings(), fix_mode: launch.fix_mode}
 					agent = project_setting('ai')
 				}
 			}

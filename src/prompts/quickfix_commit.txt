@@ -1,0 +1,22 @@
+Commit only the confirmed patch locally. Use the following commit format:
+
+    Fix <what was wrong, under 72 characters> ##<tag>
+
+    * OSS-SCAN - {{id}}
+    * <short description of the fix>
+    * Verified by source inspection. Build and runtime checks skipped.
+
+Use ##crash for memory safety, crashes, hangs or resource exhaustion, ##sandbox for permission or
+sandbox bypasses, ##security for injection or disclosure, or ##vuln for other security issues.
+
+After committing, write a draft advisory to {{advisory}}. Use only the evidence already in the
+report directory for the root cause, impact, preconditions, severity, CWE, CVSS and affected versions.
+Include the applied fix and its commit hash. Leave fields empty when the report evidence does not
+establish them, including the first patched release if unknown. Record that verification was by
+source inspection. When the report contains previous test results, attribute them to the report.
+Leave credits empty and acknowledge "OSS-SCAN - {{id}}". Preserve the other report files.
+Write the advisory in this format without code fences:
+
+{{format}}
+
+Include the commit hash if committed and whether {{advisory}} was written in the summary.

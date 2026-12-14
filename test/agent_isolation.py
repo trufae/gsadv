@@ -25,7 +25,7 @@ def fixture(name, args):
     if name == 'gh':
         if any('/issues?' in arg for arg in args):
             print(f'{ISSUE}\t42\tissue\topen\tFixture issue\t0')
-        elif any('/issues/42' in arg for arg in args):
+        elif any(arg.endswith('/issues/42') for arg in args):
             print('Fixture issue evidence')
     elif name == 'codex':
         assert args[:4] == ['--ask-for-approval', 'never', 'exec', '--sandbox'], args
@@ -67,7 +67,11 @@ def fixture(name, args):
             print('Guest agent ready', file=sys.stderr, flush=True)
             time.sleep(20)
             sys.exit(10)
-        print('Pmai boxed reply')
+        if 'Report ANT-2026-BOXEDFIX' in args[-1]:
+            assert 'Keep the commit local.' in args[-1] and 'gsadv will push' not in args[-1]
+            print('Verdict: confirmed\nReason: Fixture validation.')
+        else:
+            print('Pmai boxed reply')
     elif name == 'docker':
         if args[:2] == ['container', 'ls']:
             print(CONTAINER)
@@ -162,6 +166,11 @@ def checks(binary, root):
     finish(job, 'Pmai boxed reply')
     finish(launch('review', 'HEAD', '--sandbox', overrides={'GSADV_AI': 'pmai --progress "$(cat)"'}),
            'Pmai boxed reply')
+    report = root / 'REPORT.md'
+    report.write_text('```\nANT-2026-BOXEDFIX  [low]  CWE-476  dos\nFixture report\n```\n')
+    finish(launch('fix', str(report), '--sandbox', overrides={'GSADV_AI': 'pmai --progress "$(cat)"'}),
+           'Verdict: confirmed')
+    assert 'PR/MR' not in (root / 'RESULT.md').read_text()
     job = launch('issue-fix', '42', '--box', str(repo), overrides={'BOX_HOLD': '1'})
     deadline = time.monotonic() + 10
     while not (root / 'guest-pid').exists():

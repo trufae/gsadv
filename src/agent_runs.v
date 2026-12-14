@@ -241,7 +241,7 @@ fn retry_agent_run(id string) !AgentRun {
 	return start_detached_agent(start_session(EditSession{...session, agent: previous.agent}, orig, prompt)!)
 }
 
-fn ask_ai(dir string, advisory bool, edits bool, tee string, add_dir string, resume string) ! {
+fn ask_ai(dir string, advisory bool, edits bool, tee string, add_dir string, resume string) !AgentRun {
 	path, initial := create_agent_run(dir, false, AgentInvocation{advisory, edits, tee, add_dir, resume})!
 	mut log := os.open(os.join_path(path, agent_progress))!
 	defer { log.close() }
@@ -271,6 +271,7 @@ fn ask_ai(dir string, advisory bool, edits bool, tee string, add_dir string, res
 	}
 	if interrupted || run.state == 'interrupted' { interrupt_edit(.int) }
 	if run.state != 'completed' { return error(run.message) }
+	return run
 }
 
 fn note_agent_sigint(sig os.Signal) {

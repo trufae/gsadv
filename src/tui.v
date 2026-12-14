@@ -1107,7 +1107,7 @@ fn tui(label_override ?string) {
 						project := '${api.provider}:${api.host}/${api.repo}'.to_lower()
 						mut refresh_tracker := false
 						for run in runs {
-							if !run.detached || run.kind != 'pr-review' || run.state != 'completed'
+							if !run.detached || run.kind !in ['pr-review', 'fix'] || run.state != 'completed'
 								|| run.project.to_lower() != project
 								|| agent_rows.any(it[0] == run.id && it[1] == 'completed')
 								|| !os.is_file(os.join_path(run.recovery, 'posted.txt')) { continue }
@@ -1841,11 +1841,12 @@ fn tui(label_override ?string) {
 			} else if fix_command != '' {
 				outcome := workflow_pause(api, true, fix_command, path) or { status = err.msg(); WorkflowResult{} }
 				job_started = outcome.state == .detached
-				if outcome.change == 'report' {
+				if outcome.change in ['report', 'source'] {
 					loader.request(api, .reports, true)
 					loader.request(api, .follow_ups, true)
 					loader.request(api, .git_status, true)
 					loader.request(api, .commits, true)
+					if outcome.change == 'source' { sources.request(api, label, state_filters, true) }
 				}
 			} else if k == 'b' {
 				outcome := similar_tui(api, path) or { status = err.msg(); WorkflowResult{} }

@@ -37,7 +37,7 @@ fn tui_actions(api Repository, view int, input string, id string, lifecycle []st
 				if os.is_file(advisory_path(path)) { actions << action_rows('View', 'd view ADVISORY.md') }
 				if os.is_file(wip_path(path)) { actions << action_rows('View', 'w view WIP.txt') }
 				if os.is_file(similar_path(path)) { actions << action_rows('View', 's view SIMILAR.md') }
-				actions << action_rows('AI', 'f fix with AI and commit locally', 'F quickfix with AI using the suggested patch', 'b find similar bugs')
+				actions << action_rows('AI', 'f fix with AI and choose commit options', 'F quickfix with AI using the suggested patch', 'b find similar bugs')
 				actions << action_rows('Edit', 'e edit REPORT.md', 't move to the attic')
 			}
 			tui_follow_ups {

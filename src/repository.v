@@ -35,6 +35,7 @@ interface Repository {
 	pr_diff(ref string) !string
 	pr_head_ref(number string) string
 	pr_chat_details(s Source) !PrChatDetails
+	create_fix_pr(base string, head string, title string, body string) !string
 	comment(s Source, body string) !string
 	create_advisory(a Adv) !string
 	write_advisory(id string, a Adv) !
@@ -59,6 +60,19 @@ fn (api Repository) checkout_remote(checkout string) ?string {
 		if location.host == api.host && location.repo.to_lower() == api.repo.to_lower() { return name }
 	}
 	return none
+}
+
+// A fetch remote can have separate push URLs, including multiple destinations.
+fn (api Repository) fix_push_remote(checkout string) !string {
+	remote := api.checkout_remote(checkout) or { return error('No remote for ${api.url()} in ${checkout}') }
+	result := os.exec(['git', '-C', checkout, 'remote', 'get-url', '--push', '--all', '--', remote])
+	urls := result.output.split_into_lines()
+	if result.exit_code == 0 && urls.len == 1 {
+		if location := repository_location(urls[0], api.provider, api.host) {
+			if location.repo.to_lower() == api.repo.to_lower() { return remote }
+		}
+	}
+	return error('Expected a single push destination matching ${api.url()} for ${remote}')
 }
 
 fn (api Repository) state_path(kind string, id string) string {

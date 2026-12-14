@@ -1,0 +1,4 @@
+Leave the changes in the working tree for review. Do not stage, commit, push, open a PR/MR,
+write an advisory or change any report files. If you made a fix, include a suggested commit
+message in your summary with a tagged subject, a blank line and "* OSS-SCAN - {{id}}" on the
+third line. Describe the checks you actually performed.

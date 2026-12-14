@@ -46,8 +46,10 @@ const help = 'Usage: gsadv [-r namespace/repo|url] [--provider github|gitlab] [-
   issue-review <issue URL|number> [context] [--batch] draft an issue investigation
   issue-related <issue URL|number> [context] find related issues and draft cross-references
   similar <id|commit|url> [context] find similar bugs using the selection as a template
-  fix <REPORT.md> [context] ask the AI to fix the reported bug and commit it locally
+  fix <REPORT.md> [context] fix and commit, opening a PR/MR for verified ANT- fixes
+  --no-pr                  keep the fix commit local
   quickfix <REPORT.md> [context] review and apply the suggested patch without builds or tests
+  --no-commit              leave fix or quickfix edits uncommitted for review
   follow-up <RESULT.md> <item number> [context] ask the AI to fix one follow-up locally
   --worktree               run an AI task in a new Git worktree and branch from HEAD
   --detach                 start an AI task in a separate process and return immediately
@@ -107,7 +109,7 @@ const cli_globals = {
 }
 
 const cli_flags = ['json', 'batch', 'yes', 'diff', 'include-existing', 'new-only', 'worktree', 'detach',
-	'follow', 'stdout', 'running', 'detached', 'sandbox', 'include-attic', 'quick']
+	'follow', 'stdout', 'running', 'detached', 'sandbox', 'include-attic', 'quick', 'no-pr', 'no-commit']
 const cli_values = ['kind', 'state', 'name', 'file', 'mark', 'box', 'keyword']
 
 struct Cli {
@@ -134,7 +136,9 @@ fn cli_options(command string) []string {
 		'pr-review' { ['json', 'batch', 'worktree', 'detach', 'sandbox', 'box', 'quick', 'yes'] }
 		'pr-merge' { ['json', 'batch', 'worktree', 'detach', 'sandbox'] }
 		'resume', 'apply-review' { ['json', 'batch'] }
-		'issue-fix', 'issue-related', 'classify', 'similar', 'fix', 'quickfix', 'follow-up' { ['json', 'batch', 'worktree', 'detach', 'sandbox', 'box'] }
+		'fix' { ['json', 'batch', 'worktree', 'detach', 'sandbox', 'box', 'no-pr', 'no-commit'] }
+		'quickfix' { ['json', 'batch', 'worktree', 'detach', 'sandbox', 'box', 'no-commit'] }
+		'issue-fix', 'issue-related', 'classify', 'similar', 'follow-up' { ['json', 'batch', 'worktree', 'detach', 'sandbox', 'box'] }
 		'post-review' { ['json', 'batch', 'yes'] }
 		'comment' { ['file', 'batch', 'yes', 'json'] }
 		'new' { ['file', 'batch', 'json', 'worktree', 'detach', 'sandbox', 'box'] }

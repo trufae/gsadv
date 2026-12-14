@@ -352,7 +352,7 @@ fn advisory_path(report string) string {
 }
 
 fn checkout_advisory_fallback(session EditSession) string {
-	if session.kind !in ['fix', 'quickfix'] || session.isolation.kind == 'pmai-box' { return '' }
+	if session.kind !in ['fix', 'quickfix'] || session.no_commit || session.isolation.kind == 'pmai-box' { return '' }
 	path := os.join_path(os.getwd(), 'ADVISORY.md')
 	return if os.exists(path) || os.is_link(path) { '' } else { path }
 }

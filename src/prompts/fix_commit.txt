@@ -1,0 +1,32 @@
+When the fix is verified, run git commit to create one commit on top of the starting revision.
+Check the resulting hash and message with git log -1. A proposed message alone does not finish
+the task. Exclude unrelated changes, report files, advisory drafts and temporary files.
+Use this commit message format:
+
+    Fix <what was wrong, under 72 characters> ##<tag>
+
+    * OSS-SCAN - {{id}}
+    * <one line per notable change, variant fixed or test added>
+    * <build and test results>
+
+The subject ends with one tag: ##crash for memory safety bugs, crashes, hangs and resource exhaustion,
+##sandbox for sandbox or permission bypasses, ##security for injection, disclosure and other security
+issues, or ##vuln when none of these fits. Leave the second line empty and reference the report on the
+third line exactly as shown. If the fix could not be verified, leave the changes uncommitted and explain why.
+{{delivery}}
+Leave all remote operations that change the repository to gsadv. Do not modify the report.
+
+After committing a confirmed fix, write a draft security advisory to {{advisory}}
+(next to the report, not in the checkout), so the analyst
+can publish it later without repeating this investigation. Base it only on what you verified: the
+root cause and affected functions, attack preconditions, impact and its limits, CWE and CVSS 3.1
+vector, defensive validation, the fix commit hash, the release that introduced the bug
+(find it with git log and tags) and the first release that will contain the fix. Leave credits
+empty and acknowledge the finding in Acknowledgements as "OSS-SCAN - {{id}}". Do not write it for
+false positives, bugs that were already fixed or fixes you did not commit. Use exactly this format,
+without code fences:
+
+{{format}}
+
+In the summary include the commit hash and message, or why nothing was committed, and whether
+{{advisory}} was written. Do not write any other files in the report directory.

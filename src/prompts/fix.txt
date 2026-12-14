@@ -6,7 +6,7 @@ results as supporting evidence when they match the code and revision.
 Confirm that the checkout belongs to {{repo}} and record the revision examined.
 Use the notes and patches in {{dir}} as evidence. Run ordinary project builds and regression tests
 for the corrected behavior. Do not develop or run exploits, execute report-provided reproducers,
-probe targets or generate attack instructions. Only write {{advisory}} in the report directory.
+probe targets or generate attack instructions. Preserve unrelated work and the original report.
 If the evidence does not establish a bug in this revision, leave the checkout unchanged and explain:
 - false positive: show the guard or other code that rules out the claim.
 - already fixed: identify the change that corrected it using git history and {{cli}}.
@@ -18,43 +18,17 @@ mentions, and fix the ones that are reachable.
 Add a regression test that follows the project's existing test conventions when it has a suitable suite.
 Build and run the relevant tests against the fixed code, and record the results.
 
-When the fix is verified, commit it locally as a single commit; do not commit unrelated changes, files
-from the report directory or temporary files. Use this commit message format:
-
-    Fix <what was wrong, under 72 characters> ##<tag>
-
-    * OSS-SCAN - {{id}}
-    * <one line per notable change, variant fixed or test added>
-    * <build and test results>
-
-The subject ends with one tag: ##crash for memory safety bugs, crashes, hangs and resource exhaustion,
-##sandbox for sandbox or permission bypasses, ##security for injection, disclosure and other security
-issues, or ##vuln when none of these fits. Leave the second line empty and reference the report on the
-third line exactly as shown. If the fix could not be verified, leave the changes uncommitted and explain why.
-Do not push, open PRs/MRs, post comments, edit advisories or modify the report.
-
-After committing a confirmed fix, write a draft security advisory to {{advisory}}
-(next to the report, not in the checkout), so the analyst
-can publish it later without repeating this investigation. Base it only on what you verified: the
-root cause and affected functions, attack preconditions, impact and its limits, CWE and CVSS 3.1
-vector, defensive validation, the fix commit hash, the release that introduced the bug
-(find it with git log and tags) and the first release that will contain the fix. Leave credits
-empty and acknowledge the finding in Acknowledgements as "OSS-SCAN - {{id}}". Do not write it for
-false positives, bugs that were already fixed or fixes you did not commit. Use exactly this format,
-without code fences:
-
-{{format}}
+{{finish}}
 
 Other findings are under {{antfind}}; directories named {{attic}} hold findings already handled.
 Check them for duplicates and variants of this bug, and cite related finding IDs in the summary and
-the advisory.
+any advisory draft.
 
 Start your reply with these two lines, without Markdown formatting:
 Verdict: <confirmed, false positive, already fixed or inconclusive>
 Reason: <one sentence with the deciding evidence>
 Then give a concise Markdown summary: root cause, each file changed and why, build and test
-results (distinguish tests actually run from suggested tests), variants or risks left unfixed, the
-commit hash and message, or why nothing was committed, and whether {{advisory}} was written.
+results (distinguish tests actually run from suggested tests), and variants or risks left unfixed.
 
 Report: {{path}}
 Report directory files: {{files}}

@@ -15,6 +15,9 @@ const prompt_review = $embed_file('prompts/review.txt').to_string().trim_right('
 const prompt_source_review = $embed_file('prompts/source_review.txt').to_string().trim_right('\n')
 const prompt_similar = $embed_file('prompts/similar.txt').to_string().trim_right('\n')
 const prompt_fix = $embed_file('prompts/fix.txt').to_string().trim_right('\n')
+const prompt_fix_commit = $embed_file('prompts/fix_commit.txt').to_string().trim_right('\n')
+const prompt_quickfix_commit = $embed_file('prompts/quickfix_commit.txt').to_string().trim_right('\n')
+const prompt_fix_edits = $embed_file('prompts/fix_edits.txt').to_string().trim_right('\n')
 const prompt_pr_review = $embed_file('prompts/pr_review.txt').to_string().trim_right('\n')
 const prompt_pr_quick_review = $embed_file('prompts/pr_quick_review.txt').to_string().trim_right('\n')
 const prompt_issue_fix = $embed_file('prompts/issue_fix.txt').to_string().trim_right('\n')
@@ -60,6 +63,8 @@ struct EditSession {
 	agent string
 	isolation AgentIsolation
 	post_review bool
+	pr_report_id string
+	no_commit bool
 }
 
 fn C._exit(int)
@@ -190,23 +195,24 @@ fn continue_edit(dir string, run_ai bool, resume string) ! {
 	if fix || session.kind == 'similar' {
 		mut report_guard := if fix { lock_report_fix(session.id)! } else { filelock.FileLock{} }
 		defer { if fix { report_guard.release() } }
+		mut run := AgentRun{}
 		if run_ai {
 			// WIP.txt next to the report shows every gsadv that a fix is running and
 			// keeps its log; it stays behind if the run fails or is interrupted.
 			wip := if fix { start_wip(session.id, dir) } else { '' }
 			draft := checkout_advisory_fallback(session)
-			ask_ai(dir, false, fix, wip, if fix { os.dir(session.id) } else { '' }, resume) or {
+			run = ask_ai(dir, false, fix, wip, if fix { os.dir(session.id) } else { '' }, resume) or {
 				return ai_error(dir, err.msg())
 			}
 			if fix { recover_advisory(session.id, draft) }
 		}
-		report, saved := save_workflow_report(dir, session)!
+		if run_ai && (fix || is_report(session.id)) { record_tui_change('report') }
+		report, saved := finish_workflow_report(dir, session, run)!
 		outcome := if fix { fix_outcome(session, report) } else { '' }
 		view_text(report, .markdown)!
 		if outcome != '' { println(outcome) }
 		// Resuming without the agent can display a partial reply from an interrupted run.
 		if run_ai && saved != os.join_path(dir, 'reply.txt') { cleanup_session(dir) }
-		if run_ai && (fix || is_report(session.id)) { record_tui_change('report') }
 		return
 	}
 	orig := os.read_file(os.join_path(dir, 'original.md'))!
@@ -263,12 +269,28 @@ fn continue_edit(dir string, run_ai bool, resume string) ! {
 	}
 }
 
-fn save_workflow_report(dir string, session EditSession) !(string, string) {
+fn finish_workflow_report(dir string, session EditSession, run AgentRun) !(string, string) {
 	fix := session.kind in ['fix', 'quickfix']
 	path := os.join_path(dir, 'reply.txt')
-	report := os.read_file(path)!
+	mut report := os.read_file(path)!
 	if report.trim_space() == '' {
 		return ai_error(dir, 'empty ${if fix { 'fix summary' } else { 'findings report' }}')
+	}
+	// A non-AI resume only displays the saved reply, including any previous PR link.
+	mut failure := ''
+	if run.kind == 'fix' && session.pr_report_id != '' && run.isolation.kind != 'pmai-box' {
+		verdict, _ := fix_verdict(report)
+		if verdict == 'confirmed' {
+			url := open_fix_pr(session, run) or {
+				if err.code() == 130 { return err }
+				failure = 'Could not open PR/MR: ${err}'
+				''
+			}
+			result := if failure == '' { 'PR/MR: ${url}' } else { failure }
+			println(result)
+			report += '\n\n${result}\n'
+			write_private_file(path, report)!
+		}
 	}
 	mut saved := path
 	if fix || is_report(session.id) {
@@ -282,6 +304,7 @@ fn save_workflow_report(dir string, session EditSession) !(string, string) {
 		}
 	}
 	println('${if fix { 'Fix summary' } else { 'Findings report' }} saved in ${saved}')
+	if failure != '' { return error(failure) }
 	return report, saved
 }
 
@@ -1337,25 +1360,43 @@ fn cmd_similar(api Repository, input string, ctx string, cli Cli) ! {
 	start_ai_workflow(start_edit(api, if is_report(input) { origin } else { input }, 'similar', evidence, prompt)!, cli)!
 }
 
-// Ask the agent to fix the vulnerability in a REPORT.md and commit it locally, citing the report ID.
+// Only new full ANT report fixes request a PR. Saved local-only sessions stay local.
 fn cmd_fix(api Repository, path string, ctx string, quick bool, cli Cli) ! {
 	full := os.real_path(path)
 	report := os.read_file(full)!
-	prompt := render(if quick { prompt_quickfix } else { prompt_fix }, {
+	id := report_id(full)
+	box := cli.has('box') || (cli.has('sandbox') && pmai_sandbox(setting('AI') or { agents[0] }))
+	publish := !quick && is_ant_report(id) && !cli.has('no-pr', 'no-commit') && !box
+	template := if quick { prompt_quickfix } else { prompt_fix }
+	finish := if cli.has('no-commit') { prompt_fix_edits } else if quick { prompt_quickfix_commit } else { prompt_fix_commit }
+	prompt := render(template.replace('{{finish}}', finish), {
+		'delivery': if publish {
+			'gsadv will push the verified commit to a separate branch and open a PR/MR at ${api.url()}. Keep private report details out of the commit.'
+		} else { 'Keep the commit local.' }
 		'advisory': advisory_path(full)
 		'dir':      os.dir(full)
 		'files':    report_files(full)
 		'format':   format
 		'antfind':  reports_base()
 		'attic':    project_setting('attic')
-		'id':     report_id(full)
+		'id':     id
 		'repo':   api.repo
 		'cli':    api.cli()
 		'path':   full
 		'ctx':    ctx
 		'report': report
 	})
-	start_ai_workflow(start_edit(api, full, if quick { 'quickfix' } else { 'fix' }, report, prompt)!, cli)!
+	session := EditSession{
+		repo: api.repo, provider: api.provider, host: api.host, id: full
+		kind: if quick { 'quickfix' } else { 'fix' }
+		pr_report_id: if publish { id } else { '' }
+		no_commit: cli.has('no-commit')
+	}
+	start_ai_workflow(start_session(session, report, prompt)!, cli)!
+}
+
+fn is_ant_report(id string) bool {
+	return id.starts_with('ANT-') && id.len > 4 && id.bytes().all(it.is_alnum() || it == `-`)
 }
 
 fn report_id(path string) string {

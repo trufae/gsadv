@@ -1,0 +1,178 @@
+#!/usr/bin/env python3
+"""Check ANT report publishing with a local bare remote, fake SSH and stub gh/glab."""
+
+import json
+import os
+from pathlib import Path
+import shlex
+import subprocess
+import sys
+import tempfile
+
+
+ID = 'ANT-2026-ABCDEFGH'
+BRANCH = 'gsadv/fix-' + ID.lower()
+TITLE = 'Fix the fixture ##crash'
+BODY = f'* OSS-SCAN - {ID}\n* Fixture tests passed'
+PR = 'https://github.com/owner/repo/pull/42'
+MR = 'https://gitlab.com/group/sub/repo/-/merge_requests/43'
+
+
+def agent():
+    prompt = sys.stdin.read()
+    mode = os.environ['FIX_MODE']
+    finding = Path(os.environ['FIX_ROOT']) / 'finding'
+    (finding / 'prompt').write_text(prompt)
+    if mode == 'inconclusive':
+        print('Verdict: inconclusive\nReason: Missing evidence.')
+        return
+    print('Verdict: confirmed\nReason: Fixture validation.')
+    Path('tracked.txt').write_text('fixed\n')
+    if mode in ('proposal', 'edits'):
+        if mode == 'edits':
+            assert 'Do not stage, commit, push' in prompt
+            assert 'run git commit' not in prompt and 'write a draft' not in prompt
+            assert 'gsadv will push' not in prompt and '{{' not in prompt
+        print(f'Suggested commit:\n{TITLE}\n\n{BODY}')
+        return
+    (finding / 'ADVISORY.md').write_text('Private advisory')
+    subprocess.run(['git', 'add', '--', 'tracked.txt'], check=True)
+    if mode == 'artifact':
+        Path('ADVISORY.md').write_text('Private draft')
+        subprocess.run(['git', 'add', '--', 'ADVISORY.md'], check=True)
+    body = BODY.replace(ID, 'ANT-2026-OTHERONE') if mode == 'wrong-id' else BODY
+    subprocess.run(['git', 'commit', '-q', '-m', TITLE, '-m', body], check=True)
+    print('Private report summary')
+
+
+def forge():
+    args = sys.argv[2:]
+    root = Path(os.environ['FIX_ROOT'])
+    with (root / 'calls').open('a') as log:
+        print(json.dumps(args), file=log)
+    assert args[0] == 'api' and args[args.index('--method') + 1] == 'POST', args
+    payload = json.loads(Path(args[args.index('--input') + 1]).read_text())
+    if 'github.com' in args:
+        assert 'repos/owner/repo/pulls' in args and '.html_url' in args
+        assert payload == dict(base='trunk', head=BRANCH, title=TITLE, body=BODY), payload
+        if os.environ['FIX_MODE'] == 'denied':
+            sys.exit('fixture denied PR creation')
+        print(PR)
+    else:
+        assert 'gitlab.com' in args and 'projects/group%2Fsub%2Frepo/merge_requests' in args
+        assert payload == dict(target_branch='trunk', source_branch=BRANCH, title=TITLE, description=BODY), payload
+        print(json.dumps(dict(web_url=MR, iid=43)))
+
+
+def check(binary, root):
+    repo, remote, finding = root / 'repo', root / 'upstream', root / 'finding'
+    repo.mkdir()
+    finding.mkdir()
+    report = finding / 'REPORT.md'
+    result = finding / 'RESULT.md'
+    report.write_text(f'```\n{ID}  [high]  CWE-476  dos\nPrivate report\n```\n')
+    command = shlex.join([sys.executable, str(Path(__file__).resolve())])
+    env = {k: v for k, v in os.environ.items() if not k.startswith(('GSADV_', 'GHADV_', 'GIT_'))
+           and k not in ('GH_HOST', 'GITLAB_HOST')}
+    env.update(TMPDIR=str(root), XDG_STATE_HOME=str(root / 'state'), FIX_ROOT=str(root),
+               GSADV_AI=command + ' agent', GSADV_WORKTREE_DIR=str(root / 'trees'),
+               PATH=str(root) + os.pathsep + env['PATH'], GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM='1',
+               GIT_SSH_VARIANT='ssh', GIT_SSH_COMMAND=shlex.quote(str(root / 'fixture-ssh')))
+    for name in ['gh', 'glab', 'fixture-ssh']:
+        script = f'exec {command} forge "$@"' if name != 'fixture-ssh' else '''
+case "$*" in
+    *git-receive-pack*) exec git-receive-pack "$FIX_ROOT/upstream" ;;
+    *git-upload-pack*) exec git-upload-pack "$FIX_ROOT/upstream" ;;
+    *) exit 1 ;;
+esac'''
+        (root / name).write_text('#!/bin/sh\n' + script + '\n')
+        (root / name).chmod(0o700)
+
+    def git(*args, cwd=repo):
+        return subprocess.check_output(['git', *args], cwd=cwd, env=env, text=True).strip()
+
+    def run(*args, mode='ok', expected=0):
+        proc = subprocess.run([binary, *args], cwd=repo, env=env | {'FIX_MODE': mode},
+                              input='', text=True, capture_output=True, timeout=20)
+        assert proc.returncode == expected, (args, mode, proc.stdout, proc.stderr)
+        return proc.stdout + proc.stderr if expected else proc.stdout
+
+    git('init', '-q', '-b', 'trunk')
+    git('init', '-q', '--bare', '-b', 'trunk', str(remote))
+    git('config', 'user.name', 'Fixture')
+    git('config', 'user.email', 'fixture@example.invalid')
+    git('remote', 'add', 'origin', 'git@github.com:owner/repo.git')
+    (repo / 'tracked.txt').write_text('original\n')
+    git('add', 'tracked.txt')
+    git('commit', '-qm', 'Initial')
+    git('push', '-q', str(remote), 'trunk')
+    base = git('rev-parse', 'HEAD')
+
+    for action in ['fix', 'quickfix']:
+        job = json.loads(run(action, str(report), '--no-commit', '--worktree', '--detach', '--json', mode='edits'))
+        run('agent-log', job['id'], '--follow')
+        assert json.loads(run('agent-show', job['id'], '--json'))['state'] == 'completed'
+        tree = Path(job['worktree'])
+        assert git('rev-parse', 'HEAD', cwd=tree) == base
+        assert (tree / 'tracked.txt').read_text() == 'fixed\n'
+        assert 'Suggested commit' in result.read_text() and not (finding / 'ADVISORY.md').exists()
+
+    for mode, reason in [('proposal', 'no new fix commit'), ('wrong-id', 'third line'),
+                         ('artifact', 'includes a report file')]:
+        run('fix', str(report), '--worktree', mode=mode, expected=1)
+        assert reason in result.read_text(), result.read_text()
+    run('fix', str(report), mode='inconclusive')
+    assert result.read_text().startswith('Verdict: inconclusive')
+    run('fix', str(report), '--no-pr', '--worktree')
+    assert 'Keep the commit local' in (finding / 'prompt').read_text()
+    run('quickfix', str(report), '--worktree')
+    git('remote', 'set-url', '--push', 'origin', 'git@github.com:other/repo.git')
+    run('fix', str(report), '--worktree', expected=1)
+    assert 'push destination' in result.read_text()
+    git('config', '--unset', 'remote.origin.pushurl')
+    git('switch', '-qc', 'local')
+    git('commit', '--allow-empty', '-qm', 'Unpublished work')
+    run('fix', str(report), '--worktree', expected=1)
+    assert 'commits outside' in result.read_text()
+    git('switch', '-q', 'trunk')
+    assert git('branch', '--list', cwd=remote) == '* trunk'
+    assert not (root / 'calls').exists()
+
+    job = json.loads(run('fix', str(report), '--worktree', '--detach', '--json', mode='denied'))
+    run('agent-log', job['id'], '--follow')
+    assert json.loads(run('agent-show', job['id'], '--json'))['state'] == 'failed'
+    assert 'fixture denied PR creation' in result.read_text() and BRANCH in result.read_text()
+    assert 'Private report summary' in result.read_text()
+    run('fix', str(report), '--worktree', expected=1)
+    assert 'already exists' in result.read_text()
+    git('branch', '-D', BRANCH, cwd=remote)
+
+    git('remote', 'set-url', 'origin', 'git@gitlab.com:group/sub/repo.git')
+    job = json.loads(run('fix', str(report), '--detach', '--worktree', '--json'))
+    log = run('agent-log', job['id'], '--follow')
+    assert MR in log and MR in result.read_text(), log
+    assert git('rev-parse', BRANCH, cwd=remote) == git('rev-parse', 'HEAD', cwd=job['worktree'])
+    assert git('rev-parse', 'HEAD') == base
+    run('resume', job['recovery'])
+    assert result.read_text().count(MR) == 1
+    git('branch', '-D', BRANCH, cwd=remote)
+
+    git('remote', 'set-url', 'origin', 'git@github.com:owner/repo.git')
+    output = run('fix', str(report))
+    assert PR in output and PR in result.read_text(), output
+    assert 'gsadv will push the verified commit' in (finding / 'prompt').read_text()
+    assert (finding / 'ADVISORY.md').read_text() == 'Private advisory'
+    assert git('rev-parse', BRANCH, cwd=remote) == git('rev-parse', 'HEAD')
+    assert git('rev-parse', 'trunk', cwd=remote) == base
+    assert len((root / 'calls').read_text().splitlines()) == 3
+    print('Passed offline ANT fix PR/MR checks.')
+
+
+if __name__ == '__main__':
+    if sys.argv[1] == 'agent':
+        agent()
+    elif sys.argv[1] == 'forge':
+        forge()
+    else:
+        with tempfile.TemporaryDirectory() as tmp:
+            check(str(Path(sys.argv[1]).resolve()), Path(tmp).resolve())

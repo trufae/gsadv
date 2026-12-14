@@ -273,13 +273,36 @@ Opening one downloads it and makes its title, severity and other fields availabl
 
 Press `a` to open the Actions menu. `f` in that menu, or
 `gsadv fix <REPORT.md> [context]`, asks the AI agent to confirm the bug from
-source and existing evidence. A confirmed bug is fixed, checked with ordinary
-builds and regression tests, and committed locally (never
-pushed) with a subject tagged `##crash`, `##sandbox`, `##security` or `##vuln` and
-the report referenced on the third line as `* OSS-SCAN - <report id>`. The reply
-starts with a verdict (confirmed, false positive, already fixed or inconclusive)
-and its reason, which gsadv prints after the summary; a false positive is marked
-invalid with that reason, so every running gsadv shows it.
+source and existing evidence. The agent checks a confirmed fix with ordinary
+builds and regression tests and creates one commit. Its subject ends in
+`##crash`, `##sandbox`, `##security` or `##vuln` and the third line reads
+`* OSS-SCAN - <report id>`. The reply starts with a verdict (confirmed, false
+positive, already fixed or inconclusive) and its reason. gsadv marks false
+positives invalid with that reason.
+
+Press **`o` in the AI launch panel** to cycle through the commit options before
+starting a foreground or background run.
+
+| Commit option | CLI equivalent | Result |
+|---|---|---|
+| Commit, push and open a PR/MR | `gsadv fix <REPORT.md>` for ANT- reports | The fix commit and report ID become visible to repository readers. |
+| Commit locally only | `gsadv fix <REPORT.md> --no-pr` | Keep the commit and advisory draft local. |
+| Leave changes uncommitted | `gsadv fix <REPORT.md> --no-commit` | Leave edits for review and suggest a commit message in `RESULT.md`. Skip the advisory draft. |
+
+Full ANT- fixes default to opening a GitHub PR or GitLab MR. Quickfix,
+non-ANT reports and pmai box runs default to local commits and also offer
+`--no-commit`. Use a local option when the fix must stay private.
+
+With automatic PR/MR creation selected, gsadv checks for a confirmed verdict
+and a single new tagged commit referencing the report. It pushes that commit
+to `gsadv/fix-<lowercase report id>` and uses the
+commit subject and body to open a request against the remote's default branch.
+The checkout keeps the local commit. Use `--worktree` to leave your current
+branch unchanged. gsadv skips publication if the starting revision includes
+commits outside the default branch, the remote branch already exists, or the
+push destination differs from the selected project. The link or failure reason
+appears in `RESULT.md`, including for background runs. Opening a saved result
+with `gsadv resume` does not post again.
 
 `F` in the Actions menu, or `gsadv quickfix <REPORT.md> [context]`, checks the
 reported issue and suggested patch by reading the source. If inspection confirms
@@ -325,7 +348,8 @@ to reopen `SIMILAR.md`. The default Claude preset runs fixes with
 `--permission-mode acceptEdits`, and the `claude`, `codex` and `pmai` presets get
 `--add-dir <report directory>` so the agent can read it and write `ADVISORY.md`
 there; a custom `GSADV_AI` command uses its own permissions. The prompts are
-`src/prompts/fix.txt` and `src/prompts/quickfix.txt`.
+`src/prompts/fix.txt` and `src/prompts/quickfix.txt`. The chosen commit mode
+adds instructions from `fix_commit.txt`, `quickfix_commit.txt` or `fix_edits.txt`.
 
 The **Follow-ups** tab lists items under “Left unfixed” in `RESULT.md` files. It
 uses the same `antfind` and `attic` settings as Reports. Press `L` to jump to it,

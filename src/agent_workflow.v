@@ -84,7 +84,7 @@ fn run_detached_workflow(path string, run AgentRun, session EditSession) ! {
 		}
 		'fix', 'quickfix', 'similar' {
 			if fix { recover_advisory(session.id, draft) }
-			reply, _ := save_workflow_report(dir, session)!
+			reply, _ := finish_workflow_report(dir, session, run)!
 			if fix { println(fix_outcome(session, reply)) }
 		}
 		'issue-fix', 'follow-up' { implementation_summary(dir)! }
