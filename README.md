@@ -178,8 +178,9 @@ line, and `Ctrl+U` clears the line. Enter accepts and Esc or `Ctrl+C` cancels.
 Press `v` to open the full-screen viewer. In PRs/MRs, `v` opens the colored diff
 from the list or preview.
 Use Enter to scroll down one line. Use `j`/`k`, the arrows, the mouse wheel or Page Down/Page Up to scroll, and
-`g`/`G` to jump to the beginning/end. Lines wrap to the terminal width and the
-viewer keeps your place when the window resizes. Type `:e` and press Enter to
+`g`/`G` to jump to the beginning/end. The viewer and split preview wrap Markdown
+and advisories between words. They split a word only if it's wider than a full
+line. The viewer keeps your place when the window resizes. Type `:e` and press Enter to
 open a copy in `$EDITOR` (default `vim`). Save and exit the editor to see your
 edits in the viewer. Type `:w <path>` to save the source text to a new file.
 Paths can contain spaces and start with `~/`. Press `q`, type `:q` or press Esc

@@ -1,5 +1,6 @@
 module main
 
+import encoding.utf8
 import os
 import rand
 import term
@@ -101,13 +102,29 @@ struct DocumentRow {
 	text   string
 }
 
+// Byte range of the last gap in the styled row and the position after it.
+struct WordBreak {
+	before int
+	after  int
+	offset int
+	cells  int
+	style  string
+}
+
+fn wrap_space(character string) bool {
+	if character.len == 1 { return character[0].is_space() }
+	return character !in ['\u00a0', '\u202f'] && character.runes().all(utf8.is_space(it))
+}
+
 // Wrap by terminal cells and track where each row starts in the unwrapped line.
 // Rendered styles use SGR spans with a full reset after each span.
-fn wrap_document(lines []string, width int) []DocumentRow {
+fn wrap_document(lines []string, width int, word_wrap bool) []DocumentRow {
 	mut rows := []DocumentRow{cap: lines.len}
 	for number, line in lines {
 		mut part := ''
 		mut style := ''
+		mut gap := WordBreak{}
+		mut word_end := 0
 		mut start := 0
 		mut offset := 0
 		mut cells := 0
@@ -124,11 +141,30 @@ fn wrap_document(lines []string, width int) []DocumentRow {
 			end := line.index_after('\x1b', i) or { line.len }
 			for character in line[i..end].graphemes() {
 				char_width := cell_width(character)
+				if word_wrap && wrap_space(character) {
+					// Wait for the next word so spaces alone never start a new row.
+					if cells + char_width <= width { part += character }
+					cells += char_width
+					offset++
+					gap = WordBreak{word_end, part.len, offset, cells, style}
+					continue
+				}
+				if cells + char_width > width && gap.cells > 0 {
+					if gap.before > 0 {
+						rows << DocumentRow{number, start, part[..gap.before]}
+					}
+					part = gap.style + part[gap.after..]
+					start = gap.offset
+					cells -= gap.cells
+					gap = WordBreak{}
+				}
+				// A word wider than the whole row breaks only between graphemes.
 				if cells + char_width > width && cells > 0 {
 					rows << DocumentRow{number, start, part}
 					part, start, cells = style, offset, 0
 				}
 				part += if char_width > width { '?' } else { character }
+				word_end = part.len
 				cells += int_min(char_width, width)
 				offset++
 			}
@@ -168,7 +204,7 @@ fn (mut doc DocumentView) set_text(text string, vf ViewFormat, can_save bool) {
 fn (mut doc DocumentView) frame(w int, h int, split bool) []string {
 	width := int_max(1, line_width(w))
 	if width != doc.width {
-		doc.rows = wrap_document(doc.lines, width)
+		doc.rows = wrap_document(doc.lines, width, doc.format in [.markdown, .advisory])
 		doc.width = width
 		for i, row in doc.rows {
 			if row.line > doc.anchor.line || (row.line == doc.anchor.line && row.offset > doc.anchor.offset) {

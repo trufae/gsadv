@@ -31,6 +31,46 @@ fn test_markdown_hides_html_comments() {
 	assert term.strip_ansi(color_markdown(literal)) == literal
 }
 
+fn test_markdown_wraps_words_and_splits_only_overlong_words() {
+	mut doc := DocumentView{}
+	for vf in [ViewFormat.markdown, .advisory] {
+		doc.set_text('one two   three four\n\nhi abcdefghij k', vf, false)
+		doc.frame(8, 8, false) // Seven usable cells.
+		assert doc.rows.map(term.strip_ansi(it.text)) == ['one two', 'three', 'four', '',
+			'hi', 'abcdefg', 'hij k']
+		assert doc.rows.map(it.offset) == [0, 10, 16, 0, 0, 3, 10]
+	}
+	for vf in [ViewFormat.plain, .diff] {
+		doc.set_text('three four', vf, false)
+		doc.frame(8, 4, false)
+		assert doc.rows.map(it.text) == ['three f', 'our']
+	}
+}
+
+fn test_markdown_wrap_keeps_styled_graphemes_and_scroll_position() {
+	mut doc := DocumentView{
+		format: .markdown
+		lines: [color_markdown('see **two 界e\u0301👩🏽‍💻abc** end')]
+	}
+	doc.frame(7, 2, true)
+	assert doc.rows.map(term.strip_ansi(it.text)) == ['see', 'two', '界e\u0301👩🏽‍💻a', 'bc end']
+	assert doc.rows[2].text.starts_with('\x1b[0;1m')
+	assert doc.rows[3].text == '\x1b[0;1mbc\x1b[0m end'
+	assert doc.rows.map(it.offset) == [0, 4, 8, 12]
+	doc.handle('j')
+	doc.handle('j')
+	doc.frame(10, 2, true)
+	assert term.strip_ansi(doc.rows[doc.top].text) == '界e\u0301👩🏽‍💻abc'
+	doc.frame(7, 2, true)
+	assert doc.top == 2
+}
+
+fn test_markdown_wrap_handles_whitespace_at_narrow_widths() {
+	assert wrap_document(['a\t  b\u2003c 界x'], 1, true).map(it.text) == ['a', 'b', 'c', '?', 'x']
+	assert wrap_document(['a b\u00a0c'], 4, true).map(it.text) == ['a', 'b\u00a0c']
+	assert wrap_document(['  a  b'], 6, true).map(it.text) == ['  a  b']
+}
+
 fn test_clip_terminal_cells_and_styles() {
 	assert clip_line('ab界cd', 4) == 'ab界'
 	assert clip_line('ab界cd', 3) == 'ab'
