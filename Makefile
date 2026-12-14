@@ -6,6 +6,7 @@ PROMPTS = $(wildcard src/prompts/*.txt)
 BIN = gsadv
 # Embed the version and prompts so they travel with each successful build.
 VFLAGS ?= -prod
+CFABRIC ?= cfabric
 
 all: $(BIN)
 
@@ -15,6 +16,14 @@ $(BIN): $(SRC) $(HEADERS) $(PROMPTS) VERSION Makefile
 	trap 'rm -rf "$$build_dir"' 0; \
 	trap 'exit 1' HUP INT TERM; \
 	v $(VFLAGS) -o "$$build_dir/$(notdir $(BIN))" src; \
+	mv -f "$$build_dir/$(notdir $(BIN))" "$(BIN)"
+
+cfabric: $(SRC) $(HEADERS) $(PROMPTS) VERSION Makefile
+	@set -e; \
+	build_dir=$$(mktemp -d "$(BIN).build.XXXXXX"); \
+	trap 'rm -rf "$$build_dir"' 0; \
+	trap 'exit 1' HUP INT TERM; \
+	$(CFABRIC) $(CFABRIC_FLAGS) --exe -o "$$build_dir/$(notdir $(BIN))" src; \
 	mv -f "$$build_dir/$(notdir $(BIN))" "$(BIN)"
 
 install: $(BIN)
@@ -33,4 +42,4 @@ uninstall:
 clean:
 	rm -f "$(BIN)"
 
-.PHONY: all install uninstall clean
+.PHONY: all cfabric install uninstall clean
