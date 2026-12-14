@@ -36,7 +36,7 @@ fn test_gitlab_payload_confidentiality_and_supported_actions() ! {
 	assert api.reply_instructions().contains('Use glab')
 	assert !api.reply_instructions().contains('GitHub')
 	advisory := ['GL-1', 'opened', '-', '', 'Title']
-	choices := tui_actions(api, 0, '', advisory[0], api.actions(advisory), advisory, '', false, Mark{})
+	choices := tui_actions(api, TuiActionContext{id: advisory[0], lifecycle: api.actions(advisory), selected: advisory})
 	assert !choices.any(it.key in ['p', 'C'])
 	assert choices.any(it.key == 'c' && it.label == 'CVE request instructions')
 	assert choices.any(it.key == ',' && it.label == 'settings')

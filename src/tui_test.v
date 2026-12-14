@@ -4,6 +4,24 @@ import encoding.utf8
 import os
 import term
 
+fn test_report_fix_checkout_diff_actions_match_agents_and_source() {
+	api := Repository(GitHub{})
+	for kind in ['fix', 'quickfix'] {
+		for isolation in ['', 'pmai-box'] {
+			run := AgentRun{id: 'run', kind: kind, isolation: AgentIsolation{kind: isolation}}
+			row := ['run', 'running', kind, '/report/REPORT.md', 'project', '', '', '/checkout', '', '', '', '', isolation, '']
+			for context in [TuiActionContext{view: tui_agents, selected: row},
+				TuiActionContext{view: 4, selected: ['/report/REPORT.md'], linked_run: run, state_count: 2}] {
+				actions := tui_actions(api, context)
+				assert actions.any(it.key == 'z') == (isolation == '')
+				assert actions.any(it.key == '/')
+				assert actions.any(it.key == '=') == (context.state_count > 1)
+				assert actions.any(it.key == '\x12' && it.hint() == 'Ctrl+R reload')
+			}
+		}
+	}
+}
+
 fn test_markdown_table_cells_align_and_sections_can_be_visited() {
 	text := '# First\n\n| Name | State |\n|---|---|\n| 界 | ready |\n| x | done |\n\n# Next\n\n```diff\n@@ -1 +1 @@\n-old\n+new\n```'
 	styled := term.strip_ansi(color_markdown(text))

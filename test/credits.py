@@ -140,7 +140,7 @@ def checks(binary, root):
     with Terminal(binary, root) as ui:
         ui.expect('1 entries | saved')
         ui.send('?')
-        screen = ui.expect('Enter/1-9/0')
+        screen = ui.expect('Choose a key or Enter')
         assert all(role in screen for role in ROLES), screen
         ui.send('\x1b')
         ui.expect('1 entries | saved')

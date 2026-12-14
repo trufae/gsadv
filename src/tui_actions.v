@@ -7,14 +7,31 @@ struct TuiAction {
 	key string
 	label string
 	group string
+	detail string
 }
 
 fn action_rows(group string, items ...string) []TuiAction {
-	return items.map(TuiAction{it.all_before(' '), it.all_after_first(' '), group})
+	return items.map(TuiAction{
+		key: if it.starts_with('Ctrl+R ') { '\x12' } else { it.all_before(' ') }
+		label: it.all_after_first(' ')
+		group: group
+	})
 }
 
 fn (action TuiAction) hint() string {
-	return '${action.key} ${action.label}'
+	return '${if action.key == '\x12' { 'Ctrl+R' } else { action.key }} ${action.label}'
+}
+
+struct TuiActionContext {
+	view int
+	input string
+	id string
+	lifecycle []string
+	selected []string
+	linked_run AgentRun
+	mark Mark
+	draft_source string
+	state_count int
 }
 
 fn tui_import_path(view int, entry []string) string {
@@ -26,7 +43,10 @@ fn tui_import_path(view int, entry []string) string {
 	return ''
 }
 
-fn tui_actions(api Repository, view int, input string, id string, lifecycle []string, selected []string, run_id string, checkout_diff bool, mark Mark) []TuiAction {
+fn tui_actions(api Repository, ctx TuiActionContext) []TuiAction {
+	view, selected := ctx.view, ctx.selected
+	input, id := ctx.input, ctx.id
+	connected := api.repo != ''
 	mut actions := []TuiAction{}
 	if selected.len > 0 {
 		match view {
@@ -37,7 +57,7 @@ fn tui_actions(api Repository, view int, input string, id string, lifecycle []st
 				if os.is_file(advisory_path(path)) { actions << action_rows('View', 'd view ADVISORY.md') }
 				if os.is_file(wip_path(path)) { actions << action_rows('View', 'w view WIP.txt') }
 				if os.is_file(similar_path(path)) { actions << action_rows('View', 's view SIMILAR.md') }
-				actions << action_rows('AI', 'f fix with AI and choose commit options', 'F quickfix with AI using the suggested patch', 'b find similar bugs')
+				if connected { actions << action_rows('AI', 'f fix with AI and choose commit options', 'F quickfix with AI using the suggested patch', 'b find similar bugs') }
 				actions << action_rows('Edit', 'e edit REPORT.md', 't move to the attic')
 			}
 			tui_follow_ups {
@@ -51,8 +71,8 @@ fn tui_actions(api Repository, view int, input string, id string, lifecycle []st
 			}
 			tui_agents {
 				actions << action_rows('View', 'v live log', 'O open source')
-				if selected[12] != 'pmai-box' && selected[2] in ['issue-fix', 'follow-up', 'pr-merge'] {
-					actions << action_rows('View', 'D review checkout changes')
+				if has_local_checkout_diff(selected[2], selected[12]) {
+					actions << action_rows('View', 'z review checkout changes')
 				}
 				if selected[1] in ['starting', 'running', 'interrupting'] {
 					actions << action_rows('Run', 'x interrupt')
@@ -72,10 +92,11 @@ fn tui_actions(api Repository, view int, input string, id string, lifecycle []st
 			else {
 				if view in [1, 3] { actions << action_rows('View', 'v view diff') }
 				if view == 2 { actions << action_rows('View', 'v view conversation') }
-				if view in [2, 3] { actions << action_rows('View', 'u unstaged reviews') }
+				if view == 3 { actions << action_rows('View', 'o open preview full screen') }
+				if connected && (input != '' || id != '') { actions << action_rows('View', 'u open drafts for this item') }
 				if id != '' {
 					actions << action_rows('View', if input == '' { 'v view advisory' } else { 'V view linked advisory' }, 's status details')
-					actions << action_rows('Advisory lifecycle', ...lifecycle)
+					actions << action_rows('Advisory lifecycle', ...ctx.lifecycle)
 				}
 				if view in [2, 3] { actions << action_rows('Post', 'D post a discussion comment') }
 				if view == 2 {
@@ -86,7 +107,8 @@ fn tui_actions(api Repository, view int, input string, id string, lifecycle []st
 				}
 				if view in [2, 3] { actions << action_rows('Edit', 't change title', 'E edit description in \$EDITOR') }
 				if view in [2, 3] && api.provider == 'github' { actions << action_rows('AI', 'T classify with AI and apply labels') }
-				if input != '' { actions << action_rows('AI', 'r review source with AI', 'b find similar bugs') }
+				if input != '' { actions << action_rows('AI', 'r review source with AI') }
+				if connected && input != '' { actions << action_rows('AI', 'b find similar bugs') }
 				if id != '' {
 					actions << action_rows('AI', if input == '' { 'r review advisory with AI' } else { 'Y review linked advisory with AI' })
 					if input == '' { actions << action_rows('AI', 'b find similar bugs') }
@@ -95,28 +117,31 @@ fn tui_actions(api Repository, view int, input string, id string, lifecycle []st
 				}
 			}
 		}
-		if run_id != '' { actions << action_rows('View', 'W open run in Agents') }
-		if checkout_diff { actions << action_rows('View', 'z review checkout changes') }
-		if tui_import_path(view, selected) != '' { actions << action_rows('Advisory drafts', '+ import existing ADVISORY.md') }
-		if api.repo != '' && view !in [tui_unstaged, tui_agents] {
+		if ctx.linked_run.id != '' { actions << action_rows('View', 'W open run in Agents') }
+		if ctx.linked_run.has_checkout_diff() { actions << action_rows('View', 'z review checkout changes') }
+		if connected && tui_import_path(view, selected) != '' { actions << action_rows('Advisory drafts', '+ import existing ADVISORY.md') }
+		if connected && view !in [tui_unstaged, tui_agents] {
 			actions << action_rows('Edit', 'm mark')
-			if mark.kind == 'invalid' {
+			if ctx.mark.kind == 'invalid' {
 				actions << action_rows('Edit', 'i view or edit invalid reason', 'I remove invalid mark')
 			} else {
 				actions << action_rows('Edit', 'i mark invalid')
 			}
 		}
 	}
-	if api.repo != '' && view !in [tui_agents, tui_unstaged, tui_follow_ups] {
+	if connected && view !in [tui_agents, tui_unstaged, tui_follow_ups] {
 		actions << action_rows('Advisory drafts', 'n draft or import an advisory', 'N write a draft manually')
 	}
-	if view == tui_unstaged && input != '' && selected.len == 0 { actions << action_rows('View', 'O return to source') }
+	if view == tui_unstaged && ctx.draft_source != '' && selected.len == 0 { actions << action_rows('View', 'O return to source') }
+	actions << action_rows('Filter', '/ filter text')
+	if ctx.state_count > 1 { actions << action_rows('Filter', '= choose state') }
 	if view == tui_agents { actions << action_rows('Filter', 'P toggle current project') }
 	actions << action_rows('Project', ', settings', 'Ctrl+R reload', '? help')
 	return actions
 }
 
-fn action_panel(title string, detail string, actions []TuiAction) string {
+fn action_panel(title string, detail string, actions []TuiAction, initial ...int) string {
+	if actions.len == 0 { return '' }
 	mut screen := TuiScreen{}
 	mut ordered := []TuiAction{}
 	mut groups := []string{}
@@ -124,11 +149,12 @@ fn action_panel(title string, detail string, actions []TuiAction) string {
 		if action.group !in groups { groups << action.group }
 	}
 	for group in groups { ordered << actions.filter(it.group == group) }
-	mut selection := 0
+	has_details := actions.any(it.detail != '')
+	mut selection := initial[0] or { 0 }
 	mut top := 0
 	for {
 		w, h := terminal_size()
-		layout := tui_layout(h, 2, 1)
+		layout := tui_layout(h, 2, if has_details { 2 } else { 1 })
 		selection = int_min(int_max(0, selection), ordered.len - 1)
 		top = list_top(top, selection, ordered.len, layout.page)
 		mut body := []string{}
@@ -140,10 +166,12 @@ fn action_panel(title string, detail string, actions []TuiAction) string {
 				'Advisory lifecycle', 'Submit', 'Post' { '33' }
 				else { '36' }
 			}
-			line := if w >= 80 { '${tui_accent('${category:-20}', accent)}  ${action.hint()}' } else { action.hint() }
+			line := if w >= 80 && action.group != '' { '${tui_accent('${category:-20}', accent)}  ${action.hint()}' } else { action.hint() }
 			body << if i == selection { tui_selection(line) } else { line }
 		}
-		screen.draw(list_frame(layout, [term.bold(title), detail], body, ['Choose a key or Enter · ↑/↓ move · Esc back']), w, h)
+		mut footer := if has_details { [ordered[selection].detail] } else { []string{} }
+		footer << 'Choose a key or Enter · ↑/↓ move · Esc back'
+		screen.draw(list_frame(layout, [term.bold(title), detail], body, footer), w, h)
 		pressed := key(w, h)
 		match pressed {
 			'\n', '\r' { return ordered[selection].key }
@@ -152,7 +180,6 @@ fn action_panel(title string, detail string, actions []TuiAction) string {
 			'J', '\x1b[6~' { selection += layout.page }
 			'K', '\x1b[5~' { selection -= layout.page }
 			'q', '\x1b', '\x03', '\x04' { return '' }
-			'\x12' { return 'Ctrl+R' }
 			else { if ordered.any(it.key == pressed) { return pressed } }
 		}
 	}

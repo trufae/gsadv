@@ -141,6 +141,10 @@ fn delete_agent_run(id string) ! {
 	os.rmdir_all(path)!
 }
 
+fn has_local_checkout_diff(kind string, isolation string) bool {
+	return kind in ['issue-fix', 'follow-up', 'pr-merge', 'fix', 'quickfix'] && isolation != 'pmai-box'
+}
+
 fn create_agent_run(dir string, detached bool, invocation AgentInvocation) !(string, AgentRun) {
 	session := read_edit_session(dir)!
 	base := agent_runs_dir()
@@ -158,7 +162,7 @@ fn create_agent_run(dir string, detached bool, invocation AgentInvocation) !(str
 		os.mkdir(saved, mode: 0o700)!
 		os.cp_all(dir, saved, false)!
 	}
-	base_revision := if session.kind in ['issue-fix', 'follow-up', 'pr-merge', 'fix', 'quickfix'] && session.isolation.kind != 'pmai-box' {
+	base_revision := if has_local_checkout_diff(session.kind, session.isolation.kind) {
 		local_commit_sha_at(session.agent_cwd())
 	} else { '' }
 	run := AgentRun{

@@ -11,7 +11,8 @@ The agent is any command that reads the prompt on stdin. Set it with `GSADV_AI`.
 
 In the AI launch panel, press `a` or `A` to choose a preset or enter a custom
 command for the current run. To change the project default, press `,` for Settings
-and select `ai`.
+and select `ai`. When using a pmai box, the launch panel shows the box and `p`
+changes its project path or ID.
 
 ## Progress and recovery
 

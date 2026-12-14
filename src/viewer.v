@@ -232,7 +232,7 @@ fn (mut doc DocumentView) frame(w int, h int, split bool) []string {
 			if split { hints << 'Enter scroll' }
 			if doc.can_save { hints << ':e edit' }
 			if doc.format != .plain { hints << '[/] sections' }
-			if split { hints << 'Tab/Shift-Tab switch tabs' }
+			if split { hints << ['/ filter', 'Tab/Shift-Tab switch tabs'] }
 			term.dim(pos) + '  ' + key_hints(hints, width - pos.len - 2)
 		}
 	}

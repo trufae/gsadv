@@ -143,7 +143,9 @@ fn save_global_ai_execution(value ?string) ! {
 fn settings_tui(mut live map[string]string, groups ...string) []string {
 	path := settings_path()
 	ai_only := (groups[0] or { '' }) == 'ai'
-	mut sel := 0
+	mut base_keys := project_settings.map(it.key).filter(!ai_only || it.starts_with('ai') || it in ['worktree_dir', 'pmai_box'])
+	base_keys.insert(base_keys.index('ai_execution') + 1, global_ai_execution)
+	mut sel := if ai_only { base_keys.index('ai') } else { 0 }
 	mut top := 0
 	mut status := ''
 	mut saved := []string{}
@@ -152,8 +154,7 @@ fn settings_tui(mut live map[string]string, groups ...string) []string {
 	mut effective := map[string]string{}
 	mut global_mode := default_ai_execution
 	for {
-		mut keys := project_settings.map(it.key).filter(!ai_only || it.starts_with('ai') || it in ['worktree_dir', 'pmai_box'])
-		keys.insert(keys.index('ai_execution') + 1, global_ai_execution)
+		mut keys := base_keys.clone()
 		for k, _ in values {
 			if !ai_only && k !in keys && k != 'ai_background_view' { keys << k }
 		}
@@ -208,7 +209,7 @@ fn settings_tui(mut live map[string]string, groups ...string) []string {
 					if k == ' ' && choices.len > 0 {
 						value = choices[(choices.index(current) + 1) % choices.len]
 					} else if choices.len > 0 {
-						value = tui_choice('Set ${name}', choices) or { continue }
+						value = tui_choice('Set ${name}', choices, current) or { continue }
 					}
 					if choices.len == 0 || (value or { '' }) == 'custom…' {
 						value = tui_input('Set ${name} in ${path}. Enter saves; Esc cancels.', '${name}=', current, false) or { continue }

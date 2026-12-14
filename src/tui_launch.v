@@ -33,12 +33,16 @@ mut:
 	box string
 }
 
-fn launch_settings() LaunchSettings {
+fn launch_isolation() string {
 	isolation := project_setting('ai_isolation')
+	return if isolation in ['sandbox', 'box'] { isolation } else { 'default' }
+}
+
+fn launch_settings() LaunchSettings {
 	return LaunchSettings{
 		background: project_setting('ai_execution') == 'background'
 		worktree: project_setting('ai_checkout') == 'worktree'
-		isolation: if isolation in ['sandbox', 'box'] { isolation } else { 'default' }
+		isolation: launch_isolation()
 		box: default_pmai_box()
 	}
 }
@@ -95,26 +99,33 @@ fn workflow_launch(args []string, initial []string) ?WorkflowLaunch {
 		'issue-related' { 'Find related issues and draft cross-references' }
 		'classify' { 'Classify with AI using GitHub labels' }
 		'review' { 'Review with AI' }
+		'new' { 'Draft an advisory with AI' }
+		'similar' { 'Find similar bugs' }
+		'fix' { 'Fix report with AI' }
+		'quickfix' { 'Quickfix report with AI' }
+		'follow-up' { 'Fix follow-up locally' }
 		else { command }
 	}
 	mut top := 0
 	for {
-		agent := if agent_override == '' { default_agent } else { agent_override }
+		agent := if launch.isolation == 'box' { agents[2] } else if agent_override == '' { default_agent } else { agent_override }
 		w, h := terminal_size()
 		layout := tui_layout(h, 2, 1)
 		width := line_width(w)
 		mode := if launch.background { 'Background' } else { 'Foreground' }
 		where := if launch.worktree { 'New worktree from HEAD' } else { 'Current checkout' }
-		isolation := if launch.isolation == 'box' { 'box ${launch.box}' } else { launch.isolation }
+		agent_line := if launch.isolation == 'box' { '   Agent        Pmai (box)' } else { 'a  Agent        ${agent}' }
 		mut lines := ['f  Execution    ${mode}', 'c  Checkout     ${where}${if branch == '' { '' } else { ' (${branch})' }}',
-			's  Isolation    ${isolation}', 'a  Agent        ${agent}',
-			'e  Context      ${if ctx == '' { 'optional' } else { ctx }}',
-			'w worktree foreground   d current background   b worktree background']
+			's  Isolation    ${launch.isolation}', agent_line,
+			'e  Context      ${if ctx == '' { 'optional' } else { ctx }}']
 		background_review := command == 'pr-review' && launch.background
 		if background_review {
 			lines.insert(2, 'o  Posting      ' + if launch.post_review { 'Post final reply automatically' } else { 'Save draft for confirmation' })
 		}
 		boxed := launch.isolation == 'box' || (launch.isolation == 'sandbox' && pmai_sandbox(agent))
+		box_merge := command == 'pr-merge' && boxed
+		if boxed && !box_merge { lines << 'p  Pmai box     ${launch.box}' }
+		lines << 'w worktree foreground   d current background   b worktree background'
 		if report_fix {
 			action := if launch.fix_mode == .edits { 'Leave changes uncommitted' }
 				else if boxed { 'Commit in box only' }
@@ -122,8 +133,7 @@ fn workflow_launch(args []string, initial []string) ?WorkflowLaunch {
 				else { 'Commit locally only' }
 			lines.insert(2, 'o  Commit       ${action}')
 		}
-		box_merge := command == 'pr-merge' && launch.isolation == 'box'
-		if box_merge { lines.insert(0, 'Choose local isolation with s for a squash merge.') }
+		if box_merge { lines.insert(0, 'Choose local isolation with s to merge.') }
 		top = int_min(int_max(0, top), int_max(0, lines.len - layout.page))
 		screen.draw(list_frame(layout, [term.bold('AI run [${title}]'), args[1] or { '' }],
 			lines[top..int_min(lines.len, top + layout.page)], [key_hints(['Enter start', 'Esc cancel', ', settings', 'j/k scroll'], width)]), w, h)
@@ -158,7 +168,8 @@ fn workflow_launch(args []string, initial []string) ?WorkflowLaunch {
 				if command == 'pr-merge' { continue }
 				screen.width = 0
 				if box := tui_input('Pmai project path or box ID', 'Box: ', launch.box, false) {
-					launch.box, launch.isolation = box, 'box'
+					launch.box = if box.trim_space() == '' { default_pmai_box() } else { box.trim_space() }
+					launch.isolation = 'box'
 				}
 			}
 			'e' {
@@ -166,20 +177,24 @@ fn workflow_launch(args []string, initial []string) ?WorkflowLaunch {
 				if text := tui_input('Optional context for ${title}', 'Extra context: ', ctx, false) { ctx = text }
 			}
 			'a', 'A' {
+				if launch.isolation == 'box' { continue }
 				screen.width = 0
-				choice := tui_choice('Choose agent for this run', setting_choices('ai')) or { continue }
+				choice := tui_choice('Choose agent for this run', setting_choices('ai'), agent) or { continue }
 				selected := if choice == 'custom…' {
 					tui_input('Custom agent for this run', 'Command: ', agent, false) or { continue }
 				} else { choice }
-				if selected.trim_space() != '' { agent_override = selected.trim_space() }
+				if selected.trim_space() == '' { continue }
+				agent_override = selected.trim_space()
 			}
 			',' {
 				screen.width = 0
 				mut live := map[string]string{}
-				if settings_tui(mut live, 'ai').len > 0 {
-					launch = LaunchSettings{...launch_settings(), fix_mode: launch.fix_mode}
-					default_agent = project_setting('ai')
-				}
+				updated := settings_tui(mut live, 'ai')
+				if 'ai' in updated { default_agent = project_setting('ai') }
+				if 'ai_execution' in updated { launch.background = project_setting('ai_execution') == 'background' }
+				if 'ai_checkout' in updated { launch.worktree = project_setting('ai_checkout') == 'worktree' }
+				if 'ai_isolation' in updated { launch.isolation = launch_isolation() }
+				if 'pmai_box' in updated { launch.box = default_pmai_box() }
 			}
 			else {}
 		}

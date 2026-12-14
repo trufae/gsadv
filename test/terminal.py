@@ -205,7 +205,7 @@ def checks(binary, root):
         ui.send('H')
         ui.expect('[commits 30]')
         frame(ui, screen)
-        assert 'f/F state' not in screen.rows[-1], screen.rows
+        assert '= state' not in screen.rows[-1], screen.rows
         ui.send('a')
         ui.expect('p publish')
         frame(ui, screen)

@@ -91,7 +91,8 @@ and `i` imports an `ADVISORY.md` when one is available (see the Reports tab belo
 The list footer shows navigation, filters and how to open Actions. Press `a` in
 any tab or split preview for the actions panel. Move with the arrows and press
 Enter, or use the displayed keys. The panel and `?` help show actions that apply
-to the selection, and the panel always offers Settings. In Commits, a commit
+to the selection. Use `/` to filter by text or `=` to choose a state wherever the
+tab supports state filters. Both work from the list and split preview. A commit
 linked to a draft GitHub advisory offers `p publish` in Actions. Select it to
 open the publish confirmation. Use `V` to open an advisory linked to a source
 and `Y` to review it with AI.
@@ -142,8 +143,8 @@ PR/MR row and in the status line. Press `W` to see its run in **Agents**. Use
 from the CLI. [Merge and recovery details](doc/usage.md#merge-a-pr-or-mr-locally).
 
 Unposted comments and advisory proposals appear under **Unstaged**. Press `u`
-on an issue or PR/MR to focus its drafts. Enter previews the selected draft,
-`v` opens its full text or diff, `e` saves edits, and `p` confirms posting or
+on a commit, issue, PR/MR or advisory to focus its drafts. Enter previews the
+selected draft, `v` opens its full text or diff, `e` saves edits, and `p` confirms posting or
 applying it. Use `d` to discard, or `O` to return to its source. Drafts are stored
 per repository and remain available after deleting an agent log.
 Use `J`/`K` or AvPág/RePág (Page Down/Page Up) to move down/up ten rows.
@@ -166,9 +167,9 @@ The **Agents** tab lists the local start date (`YYYY-MM-DD`) first.
 Preview progress with Enter or open the live log with `v`. Press `o`
 in the log to switch to stdout. Press `x` to interrupt, `d` to delete a stopped
 run, or `r` to open saved output. `W` opens the linked run from any source tab.
-From Agents, use `O` to return to the source, `u` for its pending draft, and `D`
-for checkout changes when available. `P` filters to this project.
-From a source with a local implementation run, `z` opens its checkout diff.
+From Agents, use `O` to return to the source or `u` for its pending draft.
+Use `z` to open a local implementation run's checkout diff from Agents or
+its source. `P` filters Agents to this project.
 Use `+` on a report or commit that has an `ADVISORY.md` to import it directly.
 
 In extra-context prompts, forms, and viewer commands, use Left/Right to move and
@@ -177,7 +178,8 @@ character, `Ctrl+W` deletes the previous word, `Ctrl+K` deletes to the end of th
 line, and `Ctrl+U` clears the line. Enter accepts and Esc or `Ctrl+C` cancels.
 
 Press `v` to open the full-screen viewer. In PRs/MRs, `v` opens the colored diff
-from the list or preview.
+from the list or preview. Use `o` to open the description from the list or the
+current document from a split preview.
 Use Enter to scroll down one line. Use `j`/`k`, the arrows, the mouse wheel or Page Down/Page Up to scroll, and
 `g`/`G` to jump to the beginning/end. The viewer and split preview wrap Markdown
 and advisories between words. They split a word only if it's wider than a full
@@ -197,8 +199,9 @@ shows the newest saved agent document for that request. The GitHub PR Comments
 tab shows conversation and inline review comments in chronological order, with file
 locations for inline comments. In other split previews, Tab and Shift-Tab switch
 the top tabs and preview the selected item there. Use Down/Up or `j`/`k`
-to select the next or previous item. Enter or `n` scrolls the preview down one line
-and `p` scrolls up.
+to select the next or previous item. Enter or `n` scrolls the preview down one line.
+Use the mouse wheel to scroll in either direction. In Unstaged, `p` opens the
+submission confirmation. In other previews, `p` scrolls up.
 Use `h`/`l`, Left/Right or Page Up/Page Down to scroll by page. Use `:e` to edit a copy,
 `:w <path>` to save it, or `q` to close the preview and return to the full list.
 
@@ -353,8 +356,8 @@ there; a custom `GSADV_AI` command uses its own permissions. The prompts are
 adds instructions from `fix_commit.txt`, `quickfix_commit.txt` or `fix_edits.txt`.
 
 The **Follow-ups** tab lists items under “Left unfixed” in `RESULT.md` files. It
-uses the same `antfind` and `attic` settings as Reports. Press `L` to jump to it,
-or Tab from Reports. Each bullet gets its own row, and inline entries such as
+uses the same `antfind` and `attic` settings as Reports. Press Tab from Reports
+to open it. Each bullet gets its own row, and inline entries such as
 `**Left unfixed:** Check the empty input case` appear as rows too. Checked Markdown
 tasks are skipped.
 

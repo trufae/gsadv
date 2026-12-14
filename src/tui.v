@@ -232,12 +232,12 @@ fn tui_dialog(text string) string {
 	return ''
 }
 
-fn tui_choice(title string, choices []string) ?string {
-	mut menu := []string{}
-	for i, option in choices { menu << '${i + 1} ${option}' }
-	choice := tui_dialog('${title}\n\n${menu.join('\n')}')
-	if choice.len != 1 || choice[0] < `1` || choice[0] > `0` + choices.len { return none }
-	return choices[choice.int() - 1]
+fn tui_choice(title string, choices []string, current string) ?string {
+	mut actions := []TuiAction{cap: choices.len}
+	for i, option in choices { actions << TuiAction{key: '${i + 1}', label: option} }
+	pressed := action_panel(title, '', actions, choices.index(current))
+	if pressed == '' { return none }
+	return choices[pressed.int() - 1]
 }
 
 // Suggested actions depend on the advisory lifecycle, independently of CVE assignment.
@@ -512,7 +512,7 @@ fn run_tui_action(k string, api Repository, id string, input string, cached TuiP
 			ctx := if trimmed.contains(' ') { trimmed.all_after_first(' ') } else { '' }
 			return workflow_pause(api, true, 'new', trimmed.all_before(' '), ctx)
 		}
-		else {
+		'v' {
 			if input == '' {
 				return advisory_tui(api, id, 'v', cached.text)
 			}
@@ -532,6 +532,7 @@ fn run_tui_action(k string, api Repository, id string, input string, cached TuiP
 				view_text(api.source_text(s, false)!, .markdown)!
 			}
 		}
+		else { return error('Unknown action ${k}') }
 	}
 	return WorkflowResult{state: .finished}
 }
@@ -584,6 +585,9 @@ fn key(w int, h int) string {
 	return ''
 }
 
+const preview_scroll_up = 'wheel up'
+const preview_scroll_down = 'wheel down'
+
 // A terminal read timeout also wakes the list to collect background results.
 fn poll_key(split bool) string {
 	for {
@@ -626,8 +630,8 @@ fn poll_key(split bool) string {
 			}
 			// Ignore clicks, releases and horizontal scrolling; strip Shift/Alt/Ctrl.
 			match button & ~28 {
-				64 { return if split { 'p' } else { 'k' } }
-				65 { return if split { 'n' } else { 'j' } }
+				64 { return if split { preview_scroll_up } else { 'k' } }
+				65 { return if split { preview_scroll_down } else { 'j' } }
 				else { continue }
 			}
 		}
@@ -707,38 +711,15 @@ fn credit_login(current string) ?string {
 }
 
 fn credit_role_picker(current string) ?string {
-	mut sel := int_max(0, credit_roles.map(it.typ).index(current))
-	mut top := 0
-	mut screen := TuiScreen{}
-	for {
-		w, h := terminal_size()
-		layout := tui_layout(h, 2, 2)
-		page := layout.page
-		top = list_top(top, sel, credit_roles.len, page)
-		mut body := []string{}
-		for i in top .. int_min(credit_roles.len, top + page) {
-			role := credit_roles[i]
-			number := if i == 9 { 0 } else { i + 1 }
-			line := '${number} ${role.typ:-23} ${role.description}'
-			body << if i == sel { term.inverse(line) } else { line }
-		}
-		screen.draw(list_frame(layout, [term.bold('Available credit roles'), ''], body,
-			[credit_roles[sel].description, 'j/k or arrows: move; Enter/1-9/0: select; Esc/Ctrl+C: cancel']), w, h)
-		k := key(w, h)
-		match k {
-			'\x1b', '\x03', 'q' { return none }
-			'\n', '\r' { return credit_roles[sel].typ }
-			'j', '\x1b[B' { sel = int_min(sel + 1, credit_roles.len - 1) }
-			'k', '\x1b[A' { sel = int_max(sel - 1, 0) }
-			else {
-				if k.len == 1 && k[0].is_digit() {
-					i := if k == '0' { 9 } else { k.int() - 1 }
-					return credit_roles[i].typ
-				}
-			}
-		}
+	mut options := []TuiAction{cap: credit_roles.len}
+	for i, role in credit_roles {
+		digit := if i == 9 { '0' } else { '${i + 1}' }
+		options << TuiAction{key: digit, label: '${role.typ:-23} ${role.description}', detail: role.description}
 	}
-	return none
+	selected := action_panel('Available credit roles', '', options, credit_roles.map(it.typ).index(current))
+	i := options.map(it.key).index(selected)
+	if i < 0 { return none }
+	return credit_roles[i].typ
 }
 
 fn credits_tui(api Repository, id string) ! {
@@ -1381,9 +1362,9 @@ fn tui(label_override ?string) {
 			} else if view == tui_agents {
 				'No agent runs in this view. Start an AI task or change the state filter with f/F.'
 			} else if view == tui_unstaged && draft_source != '' {
-				'No review drafts for this source. Press / to change or clear the filter.'
+				'No drafts for this source. Press O to return to it or / to browse other drafts.'
 			} else if view == tui_unstaged {
-				'No unposted issue or PR/MR reviews. Press R on an issue or PR/MR to draft one.'
+				'No unsubmitted drafts. Background reviews and advisory proposals appear here.'
 			} else if view == 0 {
 				'No entries. Press f/F to change the filter or Ctrl+R to reload.'
 			} else if view == 1 && grep != '' {
@@ -1432,8 +1413,8 @@ fn tui(label_override ?string) {
 		} else {
 			''
 		}
-		draft_hint := if view == 3 && input != '' && drafts.any(it[0] == input) {
-			'Unposted draft · u opens it, then p confirms posting'
+		draft_hint := if target != '' && drafts.any(it[0] == target) {
+			'Pending draft · u opens drafts'
 		} else { '' }
 		mut status_parts := []string{}
 		if w < tracker_details_width() && view in [2, 3] && selected >= 0 && status == '' && pending_action == '' {
@@ -1463,11 +1444,14 @@ fn tui(label_override ?string) {
 		}
 		// Keep the active view visible when a short terminal only has one header.
 		if !split && layout.head == 1 { headers[0] = headers[1] }
-		entry_actions := tui_actions(api, view, if view == tui_unstaged { draft_source } else { input }, id, lifecycle,
-			if selected >= 0 { active_entries[selected] } else { []string{} }, linked_run.id, linked_run.has_checkout_diff(), current)
+		entry_actions := tui_actions(api, TuiActionContext{
+			view: view, input: input, id: id, lifecycle: lifecycle, linked_run: linked_run,
+			selected: if selected >= 0 { active_entries[selected] } else { []string{} },
+			mark: current, draft_source: draft_source, state_count: filters.len,
+		})
 		mut list_hints := ['a actions', 'Tab tabs', '/ filter']
 		if selected >= 0 { list_hints << 'Enter preview' }
-		if filters.len > 1 { list_hints << 'f/F state' }
+		if filters.len > 1 { list_hints << '= state' }
 		list_hints << ['? help', 'q quit']
 		mut frame := list_frame(layout, headers, body, [tui_status_style(status_parts.join(' | ')), key_hints(list_hints, width)])
 		if split {
@@ -1514,7 +1498,8 @@ fn tui(label_override ?string) {
 			continue
 		}
 		if view == 2 && k == 'M' && !preview.doc.entering { k = 'D' }
-		list_action := k in ['a', ',', '?', '\x12', '\t', '\x1b[Z'] ||
+		if view == tui_agents && k == 'D' && !preview.doc.entering { k = 'z' }
+		list_action := k in ['a', '\t', '\x1b[Z'] ||
 			((k !in ['n', 'p'] || (view == tui_unstaged && k == 'p')) && entry_actions.any(it.key == k && it.key !in ['f', 'F']))
 		if split && (preview.doc.entering || !list_action) {
 			if !preview.doc.entering && k in ['j', 'k', '\x1b[A', '\x1b[B'] {
@@ -1525,8 +1510,8 @@ fn tui(label_override ?string) {
 					sel[view] = next
 				}
 			} else {
-				if !preview.doc.entering && k in ['n', 'p'] {
-					k = if k == 'n' { 'j' } else { 'k' }
+				if !preview.doc.entering && k in ['n', 'p', preview_scroll_down, preview_scroll_up] {
+					k = if k in ['n', preview_scroll_down] { 'j' } else { 'k' }
 				}
 				match preview.doc.handle(k) {
 					.close {
@@ -1552,7 +1537,6 @@ fn tui(label_override ?string) {
 			k = action_panel(if name == '' { 'Actions' } else { 'Actions for ${name}' },
 				if mark_note != '' { mark_note } else { hint }, entry_actions)
 			if k == '' { continue }
-			if k == 'Ctrl+R' { k = '\x12' }
 			follow_up_fix = view == tui_follow_ups && k == 'f'
 			if view == 4 && k in ['f', 'F'] { fix_command = if k == 'f' { 'fix' } else { 'quickfix' } }
 		}
@@ -1575,7 +1559,7 @@ fn tui(label_override ?string) {
 			preview = TuiPreview{}
 			continue
 		}
-		if view == tui_agents && k in ['v', 'x', 'd', 'r', 'C', 'D', 'u', 'O', 'T'] {
+		if view == tui_agents && k in ['v', 'x', 'd', 'r', 'C', 'z', 'u', 'O', 'T'] {
 			if selected < 0 { status = 'Select an agent run'; continue }
 			entry := active_entries[selected]
 			id_run := entry[0]
@@ -1606,7 +1590,7 @@ fn tui(label_override ?string) {
 					sel[view], top[view] = 0, 0
 					preview = TuiPreview{}
 				}
-				'D' {
+				'z' {
 					run := agent_status(agent_run_dir(id_run) or { status = err.msg(); continue }) or { status = err.msg(); continue }
 					diff := agent_checkout_diff(run) or { status = err.msg(); continue }
 					cooked()
@@ -1648,19 +1632,20 @@ fn tui(label_override ?string) {
 		if view == tui_agents && k in ['a', 'm', 'i', 'I', 'c', 'p', 'e', 'b', 'n', 'N', 's', 'C', 'M', 'R', 'S', 'B'] {
 			continue
 		}
-		if k == 'u' && view in [2, 3] && input != '' {
+		if k == 'u' && api.repo != '' && view in [0, 1, 2, 3] && target != '' {
 			drafts = api.review_rows() or { status = err.msg(); continue }
 			loaded[tui_unstaged], changed[tui_unstaged] = true, true
 			drafts_checked = time.now()
 			view = tui_unstaged
-			draft_source = input
+			draft_source = target
 			sel[view], top[view] = 0, 0
 			preview = TuiPreview{}
 			continue
 		}
-		if view == tui_unstaged && selected < 0 && k == 'O' && draft_source != '' {
-			next_view, next_sel := tui_locate_source(draft_source, entries_by_view, visible) or {
-				status = 'Source is outside the current lists or filters: ${draft_source}'
+		if view == tui_unstaged && k == 'O' && (selected >= 0 || draft_source != '') {
+			source_ref := if selected >= 0 { active_entries[selected][0] } else { draft_source }
+			next_view, next_sel := tui_locate_source(source_ref, entries_by_view, visible) or {
+				status = 'Source is outside the current lists or filters: ${source_ref}'
 				continue
 			}
 			view, sel[next_view] = next_view, next_sel
@@ -1668,7 +1653,7 @@ fn tui(label_override ?string) {
 			preview = TuiPreview{}
 			continue
 		}
-		if view == tui_unstaged && selected >= 0 && k in ['v', 'e', 'p', 'd', 'O'] {
+		if view == tui_unstaged && selected >= 0 && k in ['v', 'e', 'p', 'd'] {
 			entry := active_entries[selected]
 			screen.width = 0
 			path := api.draft_file(entry[3]) or { status = err.msg(); continue }
@@ -1706,14 +1691,6 @@ fn tui(label_override ?string) {
 					if tui_dialog('Discard draft for ${draft.url}? [y/N]') != 'y' { continue }
 					discard_review_draft(path, draft.updated) or { status = err.msg(); continue }
 					status = 'Discarded draft for ${draft.url}'
-				}
-				'O' {
-					next_view, next_sel := tui_locate_source(draft.url, entries_by_view, visible) or {
-						status = 'Source is outside the current lists or filters: ${draft.url}'
-						continue
-					}
-					view, sel[next_view] = next_view, next_sel
-					draft_source = ''
 				}
 				else {}
 			}
@@ -1759,13 +1736,15 @@ fn tui(label_override ?string) {
 				'x': 'ignore'
 				'!': 'invalid'
 			}
-			if view in [0, tui_follow_ups] { kinds['f'] = 'fixed' }
-			choice := tui_dialog('Mark ${mark_name} for everyone using gsadv on ${api.repo}' +
-				if current.kind == '' { '' } else { '\nCurrent: ${current.describe()}' } +
-				'\n\ni * important\nw @ work in progress (note who and what)\np 📌 pin to the top of the list\n' +
-				'x - ignore (dim, sort last)\n! ! invalid (requires a reason)\n' +
-				if 'f' in kinds { 'f ✓ fixed\n' } else { '' } +
-				'u   remove the mark\n\nChoose a key; Enter/Esc cancels.')
+			mut options := action_rows('', 'i * important', 'w @ work in progress', 'p 📌 pin to the top of the list',
+				'x - ignore (dim, sort last)', '! ! invalid (requires a reason)')
+			if view in [0, tui_follow_ups] {
+				kinds['f'] = 'fixed'
+				options << action_rows('', 'f ✓ fixed')
+			}
+			if current.kind != '' { options << action_rows('', 'u remove the mark') }
+			choice := action_panel('Mark ${mark_name} for everyone using gsadv on ${api.repo}',
+				if current.kind == '' { '' } else { 'Current: ${current.describe()}' }, options)
 			if choice == 'u' {
 				api.clear_mark(mark_target) or { status = 'error: ${err}'; continue }
 				status = 'Removed the mark from ${mark_name}'
@@ -1883,6 +1862,19 @@ fn tui(label_override ?string) {
 			raw()
 			continue
 		}
+		if view == 3 && k == 'o' && selected >= 0 {
+			kind := if split { preview.pr_kind } else { PrDocumentKind.description }
+			text := if split && (preview.doc.can_save || kind == .agent) {
+				preview.doc.text
+			} else {
+				api.pr_document(active_entries[selected], kind) or { status = err.msg(); continue }
+			}
+			screen.width = 0
+			cooked()
+			view_text(text, pr_document_format(kind)) or { status = err.msg() }
+			raw()
+			continue
+		}
 		match k {
 			'q', '\x03' {
 				break
@@ -1943,11 +1935,19 @@ fn tui(label_override ?string) {
 					agents_checked = time.now().add(-time.second)
 				}
 			}
-			'f', 'F' {
+			'f', 'F', '=' {
+				if filters.len <= 1 { continue }
+				if k == '=' {
+					screen.width = 0
+					state := tui_choice('State for ${tabs[view].title}', filters, filters[state_filters[view]]) or { continue }
+					state_filters[view] = filters.index(state)
+				} else {
+					step := if k == 'f' { 1 } else { filters.len - 1 }
+					state_filters[view] = (state_filters[view] + step) % filters.len
+				}
 				if view == tui_agents { agent_reveal = '' }
-				step := if k == 'f' { 1 } else { filters.len - 1 }
-				state_filters[view] = (state_filters[view] + step) % filters.len
 				sel[view], top[view] = 0, 0
+				preview = TuiPreview{pr_kind: preview.pr_kind}
 				if view in [2, 3] && api.repo != '' && label_known { sources.request(api, label, state_filters, false) }
 			}
 			'/' {
@@ -1958,6 +1958,7 @@ fn tui(label_override ?string) {
 					if view == tui_agents { agent_reveal = '' }
 					queries[view] = query.trim_space()
 					sel[view], top[view] = 0, 0
+					preview = TuiPreview{pr_kind: preview.pr_kind}
 				}
 			}
 			',' {
@@ -2090,7 +2091,7 @@ fn tui(label_override ?string) {
 						'Enter opens a preview · / filters the list${state_help}\n' +
 						'In a preview, Enter/n scroll down${preview_up}.\n' +
 						if view == 3 { 'Inside a PR/MR preview, Tab/Shift-Tab cycle Description, Comments, Diff and Agent.\n' } else { '' } +
-						'a actions · q back or quit · Ctrl+R reload\n\nAgent: ${project_setting('ai')}${review_help}')
+						'a actions · q back or quit\n\nAgent: ${project_setting('ai')}${review_help}')
 					continue
 				}
 				if k in ['n', '+'] {
@@ -2100,8 +2101,9 @@ fn tui(label_override ?string) {
 						k, show_input = 'import', draft
 					} else {
 						from := if input == '' { 'a commit, issue or PR/MR' } else { input }
-						choice := tui_dialog('New advisory\n\na generate a new AI advisory from ${from}\nm manual draft from the template\n' +
-							if draft == '' { '' } else { 'i import ${draft}\n' } + '\nChoose a key; Enter/Esc cancels.')
+						mut choices := action_rows('', 'a generate with AI', 'm write manually from the template')
+						if draft != '' { choices << action_rows('', 'i import ${draft}') }
+						choice := action_panel('New advisory', 'Source: ${from}', choices)
 						if choice == 'm' {
 							k = 'N'
 						} else if choice == 'i' && draft != '' {

@@ -1004,11 +1004,21 @@ if path.name == 'view.md':
         os.write(master, b'\r')
         preview = until('Merge request report')
         assert '[Description]' in preview and '+fixed' not in preview and 'Follow-up evidence' not in preview, preview
+        assert '\x1b[2mfilter' in preview and 'quit' not in preview, preview
         assert '\x1b[0;1mMerge request report\x1b[0m' in preview, preview
         os.write(master, b'\t')
         comments = until('Follow-up evidence')
         assert '[Comments]' in comments and '\x1b[0;3mFollow-up evidence\x1b[0m' in comments, comments
         assert '2026-12-01 09:00:00 @alice' in comments and '2026-12-01 10:05:07 @bob' in comments, comments
+        os.write(master, b'o')
+        fullscreen = until('Follow-up evidence')
+        assert 'Preview https://' not in fullscreen and '<path> save' in fullscreen, fullscreen
+        os.write(master, b'q')
+        until('[Comments]')
+        os.write(master, b'/')
+        until('Filter text:')
+        os.write(master, b'\x1b')
+        until('[Comments]')
         os.write(master, b'\t')
         diff = until('+fixed')
         assert '[Diff]' in diff, diff
@@ -1021,6 +1031,12 @@ if path.name == 'view.md':
         os.write(master, b'q')
         until('Follow-up evidence')
         os.write(master, b'q')
+        until('[MRs 1 (all)]')
+        os.write(master, b'=')
+        until('State for MRs')
+        os.write(master, b'k\r')
+        until('[MRs 1 (merged)]')
+        os.write(master, b'f')
         until('[MRs 1 (all)]')
         os.write(master, b'r')
         until('AI run [Review with AI]')
@@ -1184,9 +1200,18 @@ if path.name == 'view.md':
         os.write(master, b'\x1b')
         launch = until(default_agent)
         assert 'Leave changes uncommitted' in launch, launch
+        os.write(master, b'ss')
+        launch = until('p  Pmai box')
+        assert 'Agent        Pmai (box)' in launch, launch
+        os.write(master, b'p')
+        until('Pmai project path or box ID')
+        os.write(master, b'\x1b')
+        until('p  Pmai box')
+        os.write(master, b's')
+        until(default_agent)
         os.write(master, b'a')
         until('2 codex exec -')
-        os.write(master, b'2')
+        os.write(master, b'j\r')
         launch = until('a  Agent        codex exec -')
         assert 'Leave changes uncommitted' in launch, launch
         os.write(master, b'f')

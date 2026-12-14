@@ -53,7 +53,7 @@ fn agent_source_runs(runs []AgentRun, api Repository, local_project string) map[
 }
 
 fn (run AgentRun) has_checkout_diff() bool {
-	return run.id != '' && run.kind in ['issue-fix', 'follow-up', 'pr-merge', 'fix', 'quickfix'] && run.isolation.kind != 'pmai-box'
+	return run.id != '' && has_local_checkout_diff(run.kind, run.isolation.kind)
 }
 
 fn agent_checkout_diff(run AgentRun) !string {
