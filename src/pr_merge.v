@@ -79,7 +79,7 @@ fn fetch_pr_merge_head(path string, run AgentRun, remote string, source string, 
 	if process.code != 0 { return error('Could not fetch ${source} from ${remote} (git exit ${process.code})') }
 }
 
-fn run_pr_merge(path string, run AgentRun, session EditSession) ! {
+fn run_pr_merge(path string, mut run AgentRun, session EditSession) ! {
 	api := repository_location(session.repo, session.provider, session.host)!
 	target := api.discussion_source(session.id, .pulls)!
 	checkout := git_checkout_root() or { return error('pr-merge requires a Git checkout with a commit') }
@@ -127,7 +127,7 @@ fn run_pr_merge(path string, run AgentRun, session EditSession) ! {
 		'conflicts': if conflicts == '' { 'None' } else { conflicts }
 		'ctx': ctx
 	}))!
-	run_agent(path, run, AgentInvocation{edits: true})!
+	run_agent(path, mut run, AgentInvocation{edits: true})!
 	if run.stop_requested(path) { return error_with_code('Merge interrupted', 130) }
 	if pr_merge_git('symbolic-ref', 'HEAD')! != branch || pr_merge_git('rev-parse', 'HEAD')! != base {
 		return error('The agent changed the branch or HEAD. Inspect ${checkout} before continuing.')

@@ -233,12 +233,13 @@ fn test_fix_agent_reaches_report_directory() ! {
 		os.write_file(os.join_path(finding, name), name)!
 	}
 	assert report_files(report) == 'patches/, poc.c'
-	assert agent_command(agents[0], true, finding, '') == 'claude -p --permission-mode acceptEdits --add-dir "\$3" --output-format stream-json --verbose'
-	assert agent_command(agents[1], true, finding, '') == 'codex exec --add-dir "\$3" -'
-	assert agent_command(agents[2], true, finding, '') == 'pmai --add-dir "\$3" --progress "\$(cat)"'
-	assert agent_command(agents[3], true, finding, '') == agents[3]
-	assert agent_command(agents[1], false, '', '') == agents[1]
-	assert agent_command(agents[2], false, '', '') == agents[2]
+	fix := AgentInvocation{edits: true, add_dir: finding}
+	assert AgentRun{agent: agents[0], kind: 'fix'}.agent_command(fix) == 'claude -p --permission-mode auto --add-dir "\$3" --output-format stream-json --verbose'
+	assert AgentRun{agent: agents[1]}.agent_command(fix) == 'codex exec --add-dir "\$3" -'
+	assert AgentRun{agent: agents[2]}.agent_command(fix) == 'pmai --add-dir "\$3" --progress "\$(cat)"'
+	assert AgentRun{agent: agents[3]}.agent_command(fix) == agents[3]
+	assert AgentRun{agent: agents[1]}.agent_command(AgentInvocation{}) == agents[1]
+	assert AgentRun{agent: agents[2]}.agent_command(AgentInvocation{}) == agents[2]
 	os.chdir(checkout)!
 	stray := os.join_path(checkout, 'ADVISORY.md')
 	session := EditSession{kind: 'fix'}

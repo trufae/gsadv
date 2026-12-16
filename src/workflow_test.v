@@ -112,6 +112,30 @@ fn test_claude_completed_reply_survives_background_results() ! {
 	assert parse(text)!.summary == 'Final'
 }
 
+fn test_claude_permission_denials_belong_to_the_completed_turn() ! {
+	dir := start_edit(GitHub{repo: 'owner/repo'}, 'report', 'fix', '', '')!
+	defer { os.rmdir_all(dir) or {} }
+	path := os.join_path(dir, 'reply.txt')
+	mut stream := ClaudeStream{}
+	denied := '{"type":"system","subtype":"permission_denied","message":"Requires approval"}'
+	stream.event(denied, path)!
+	assert stream.permission_denials == 1
+	stream.event('{"type":"result","result":"Done","permission_denials":[{"tool_name":"Bash"},{"tool_name":"Edit"}]}', path)!
+	stream.event(denied, path)!
+	assert stream.permission_denials == 2
+	assert os.read_file(path)! == 'Done'
+}
+
+fn test_fix_message_fallback_preserves_complete_message_and_omits_private_details() {
+	id := 'ANT-2026-TEST'
+	ack := '* OSS-SCAN - ${id}'
+	subject := 'Fix the fixture ##crash'
+	assert fix_message_fallback('Suggested commit message\n```\n${subject}\n\n${ack}\n* Tested\n```', id) == ''
+	draft := fix_message_fallback('Reason: private information\nCommit as `${subject}` after testing.', id)
+	assert draft.contains('${subject}\n\n${ack}') && !draft.contains('private information')
+	assert fix_message_fallback('No message provided.', id).contains('##vuln\n\n${ack}')
+}
+
 fn test_claude_waiting_result_does_not_hide_completed_advisory() ! {
 	dir := start_edit(GitHub{repo: 'owner/repo'}, '', 'new', '', '')!
 	defer { os.rmdir_all(dir) or {} }
@@ -215,11 +239,16 @@ fn test_claude_session_takes_the_newest_run() ! {
 }
 
 fn test_agent_command_resumes_a_saved_conversation() {
-	resumed := agent_command(agents[0], true, '/tmp/report', 'abc123')
+	invocation := AgentInvocation{edits: true, add_dir: '/tmp/report', resume: 'abc123'}
+	resumed := AgentRun{agent: agents[0], kind: 'fix'}.agent_command(invocation)
 	assert resumed.contains('--resume "\$4"')
-	assert resumed.contains('--permission-mode acceptEdits')
-	assert agent_command(agents[0], true, '/tmp/report', '').contains('claude -p --permission-mode')
-	assert !agent_command('codex exec -', false, '', 'abc123').contains('--resume')
+	assert resumed.contains('--permission-mode auto')
+	sandbox := AgentRun{agent: agents[0], kind: 'fix', isolation: AgentIsolation{kind: 'claude-bash'}}
+	assert sandbox.agent_command(invocation).contains('--permission-mode acceptEdits')
+	assert !sandbox.agent_command(invocation).contains('--add-dir')
+	assert AgentRun{agent: agents[0], kind: 'quickfix'}.agent_command(invocation).contains('--permission-mode acceptEdits')
+	assert !AgentRun{agent: agents[1]}.agent_command(invocation).contains('--resume')
+	assert AgentRun{agent: 'claude -p --model custom', kind: 'fix'}.agent_command(invocation) == 'claude -p --model custom'
 }
 
 fn test_continue_needs_a_saved_conversation() ! {

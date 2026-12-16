@@ -44,6 +44,7 @@ mut:
 	finished i64
 	exit_code int
 	message string
+	permission_denials int
 }
 
 struct AgentInvocation {
@@ -309,7 +310,7 @@ fn agent_worker(path string) ! {
 	run.pid = os.getpid()
 	run.state = 'running'
 	run.save(path)!
-	execute_agent_worker(path, run) or {
+	execute_agent_worker(path, mut run) or {
 		run.state = if err.code() == 130 { 'interrupted' } else { 'failed' }
 		run.exit_code = if err.code() > 0 { err.code() } else { 1 }
 		run.message = err.msg()
@@ -321,13 +322,13 @@ fn agent_worker(path string) ! {
 	run.save(path)!
 }
 
-fn execute_agent_worker(path string, run AgentRun) ! {
+fn execute_agent_worker(path string, mut run AgentRun) ! {
 	session := read_edit_session(run.recovery)!
 	enter_agent_checkout(session)!
-	if run.detached { return run_detached_workflow(path, run, session) }
-	if session.kind == 'pr-merge' { return run_pr_merge(path, run, session) }
+	if run.detached { return run_detached_workflow(path, mut run, session) }
+	if session.kind == 'pr-merge' { return run_pr_merge(path, mut run, session) }
 	invocation := json2.decode[AgentInvocation](os.read_file(os.join_path(path, 'invocation.json'))!)!
-	return run_agent(path, run, invocation)
+	return run_agent(path, mut run, invocation)
 }
 
 fn (run AgentRun) stop_requested(path string) bool {

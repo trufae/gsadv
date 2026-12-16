@@ -278,17 +278,10 @@ fn finish_workflow_report(dir string, session EditSession, run AgentRun) !(strin
 	}
 	// A non-AI resume only displays the saved reply, including any previous PR link.
 	mut failure := ''
-	if run.kind == 'fix' && session.pr_report_id != '' && run.isolation.kind != 'pmai-box' {
+	if run.kind == 'fix' && session.pr_report_id != '' && !session.no_commit && run.isolation.kind != 'pmai-box' {
 		verdict, _ := fix_verdict(report)
 		if verdict == 'confirmed' {
-			url := open_fix_pr(session, run) or {
-				if err.code() == 130 { return err }
-				failure = 'Could not open PR/MR: ${err}'
-				''
-			}
-			result := if failure == '' { 'PR/MR: ${url}' } else { failure }
-			println(result)
-			report += '\n\n${result}\n'
+			report, failure = finish_fix_pr(session, run, report)!
 			write_private_file(path, report)!
 		}
 	}
@@ -303,8 +296,8 @@ fn finish_workflow_report(dir string, session EditSession, run AgentRun) !(strin
 			eprintln('Could not save ${target}: ${err}')
 		}
 	}
+	if failure != '' { return error('${failure}\nFix summary saved in ${saved}') }
 	println('${if fix { 'Fix summary' } else { 'Findings report' }} saved in ${saved}')
-	if failure != '' { return error(failure) }
 	return report, saved
 }
 
@@ -445,14 +438,19 @@ fn format_elapsed(seconds int) string {
 	return '${remaining_seconds}s'
 }
 
-// The preset command with extra access to add_dir ("\$3" in the shell script);
-// custom agent commands are used as given.
-// The saved Claude conversation ID is passed to the shell as "$4".
-fn agent_command(ai string, edits bool, add_dir string, resume string) string {
-	extra := if add_dir == '' { '' } else { ' --add-dir "\$3"' }
+// Only an ordinary host run gets access to the report directory ($3).
+// The saved Claude conversation ID is passed to the shell as $4.
+fn (run AgentRun) agent_command(invocation AgentInvocation) string {
+	ai := run.agent
+	host := run.isolation.kind == ''
+	extra := if host && invocation.add_dir != '' { ' --add-dir "\$3"' } else { '' }
 	if ai == agents[0] {
-		permission := if edits { ' --permission-mode acceptEdits' } else { '' }
-		fork := if resume == '' { '' } else { ' --resume "\$4"' }
+		// In print mode acceptEdits can write files but cannot approve project
+		// builds, tests or git commit. Let Claude review those actions for full fixes.
+		permission := if !invocation.edits { '' } else if host && run.kind == 'fix' {
+			' --permission-mode auto'
+		} else { ' --permission-mode acceptEdits' }
+		fork := if invocation.resume == '' { '' } else { ' --resume "\$4"' }
 		return '${ai}${fork}${permission}${extra} --output-format stream-json --verbose'
 	}
 	if ai == agents[1] { return 'codex exec${extra} -' }
@@ -462,7 +460,7 @@ fn agent_command(ai string, edits bool, add_dir string, resume string) string {
 
 // The worker owns the process group. Only the worker signals it, so an interrupt
 // requested from another session can never target a recycled PID from metadata.
-fn run_agent(path string, run AgentRun, invocation AgentInvocation) ! {
+fn run_agent(path string, mut run AgentRun, invocation AgentInvocation) ! {
 	dir, resume := run.recovery, invocation.resume
 	pf := os.join_path(dir, if resume == '' { 'prompt.txt' } else { 'prompt.continue.txt' })
 	of := os.join_path(dir, 'reply.txt')
@@ -537,7 +535,10 @@ fn run_agent(path string, run AgentRun, invocation AgentInvocation) ! {
 		time.sleep(agent_poll)
 	}
 	process.wait()
-	if claude { stream.feed('', of, true) }
+	if claude {
+		stream.feed('', of, true)
+		run.permission_denials = stream.permission_denials
+	}
 	if stop_problem != '' { return error(stop_problem) }
 	if stopping >= 0 { return error_with_code('Agent interrupted', 130) }
 	if process.code != 0 {
@@ -591,6 +592,7 @@ struct ClaudeEvent {
 	result string
 	is_error bool
 	errors []string
+	permission_denials []json2.Any
 }
 
 // Conversation turns carry a message object, but system notices such as
@@ -625,6 +627,7 @@ mut:
 	pending string
 	finished bool
 	failure string
+	permission_denials int
 }
 
 // Show the operation without dumping file contents or replacement text. JSON
@@ -676,6 +679,9 @@ fn (mut stream ClaudeStream) event(line string, output string) ! {
 	match event.type {
 		'system' {
 			if event.subtype == 'init' { stream.say('[claude] session started') }
+			if event.subtype == 'permission_denied' && !stream.finished {
+				stream.permission_denials++
+			}
 		}
 		'assistant' {
 			for block in event.content(line) {
@@ -694,6 +700,8 @@ fn (mut stream ClaudeStream) event(line string, output string) ! {
 		'result' {
 			// Background tasks can produce another turn after the main reply is complete.
 			if event.parent_tool_use_id != none || stream.finished { return }
+			// A denial can appear both as a system event and in the result.
+			stream.permission_denials = int_max(stream.permission_denials, event.permission_denials.len)
 			if event.is_error {
 				return error('Claude failed: ${event.result} ${event.errors.join('; ')}'.trim_space())
 			}

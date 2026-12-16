@@ -33,6 +33,8 @@ def agent():
             assert 'Do not stage, commit, push' in prompt
             assert 'run git commit' not in prompt and 'write a draft' not in prompt
             assert 'gsadv will push' not in prompt and '{{' not in prompt
+        else:
+            print('Commit blocked: Git hook failed.')
         print(f'Suggested commit:\n{TITLE}\n\n{BODY}')
         return
     (finding / 'ADVISORY.md').write_text('Private advisory')
@@ -43,6 +45,30 @@ def agent():
     body = BODY.replace(ID, 'ANT-2026-OTHERONE') if mode == 'wrong-id' else BODY
     subprocess.run(['git', 'commit', '-q', '-m', TITLE, '-m', body], check=True)
     print('Private report summary')
+
+
+def claude():
+    root = Path(os.environ['FIX_ROOT'])
+    args = sys.argv[2:]
+    (root / 'claude-args').write_text(json.dumps(args))
+    prompt = sys.stdin.read()
+    print(json.dumps(dict(type='system', subtype='init', session_id='fixture-session')))
+    if '--resume' not in args:
+        (root / 'claude-prompt').write_text(prompt)
+        Path('tracked.txt').write_text('pending\n')
+        # A successful Claude result can still contain rejected shell commands.
+        print(json.dumps(dict(type='system', subtype='permission_denied', message='Requires approval')))
+        reply = ('Verdict: confirmed\nReason: Fixture validation.\n\n'
+                 f'Could not verify the edit. Commit as `{TITLE}` after testing.')
+        print(json.dumps(dict(type='result', subtype='success', is_error=False, result=reply,
+                              permission_denials=[dict(tool_name='Bash', tool_input=dict(command='make -j4'))])))
+        return
+    assert args[args.index('--resume') + 1] == 'fixture-session'
+    assert 'Continue where it stopped' in prompt
+    assert Path('tracked.txt').read_text() == 'pending\n'
+    subprocess.run(['git', 'add', '--', 'tracked.txt'], check=True)
+    subprocess.run(['git', 'commit', '-q', '-m', TITLE, '-m', BODY], check=True)
+    print(json.dumps(dict(type='result', result='Verdict: confirmed\nReason: Verified the pending edit.')))
 
 
 def forge():
@@ -78,8 +104,9 @@ def check(binary, root):
                GSADV_AI=command + ' agent', GSADV_WORKTREE_DIR=str(root / 'trees'),
                PATH=str(root) + os.pathsep + env['PATH'], GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM='1',
                GIT_SSH_VARIANT='ssh', GIT_SSH_COMMAND=shlex.quote(str(root / 'fixture-ssh')))
-    for name in ['gh', 'glab', 'fixture-ssh']:
-        script = f'exec {command} forge "$@"' if name != 'fixture-ssh' else '''
+    for name in ['gh', 'glab', 'claude', 'fixture-ssh']:
+        handler = 'claude' if name == 'claude' else 'forge'
+        script = f'exec {command} {handler} "$@"' if name != 'fixture-ssh' else '''
 case "$*" in
     *git-receive-pack*) exec git-receive-pack "$FIX_ROOT/upstream" ;;
     *git-upload-pack*) exec git-upload-pack "$FIX_ROOT/upstream" ;;
@@ -92,7 +119,8 @@ esac'''
         return subprocess.check_output(['git', *args], cwd=cwd, env=env, text=True).strip()
 
     def run(*args, mode='ok', expected=0):
-        proc = subprocess.run([binary, *args], cwd=repo, env=env | {'FIX_MODE': mode},
+        overrides = {'GSADV_AI': 'claude -p'} if mode == 'claude' else {}
+        proc = subprocess.run([binary, *args], cwd=repo, env=env | {'FIX_MODE': mode} | overrides,
                               input='', text=True, capture_output=True, timeout=20)
         assert proc.returncode == expected, (args, mode, proc.stdout, proc.stderr)
         return proc.stdout + proc.stderr if expected else proc.stdout
@@ -119,8 +147,12 @@ esac'''
 
     for mode, reason in [('proposal', 'no new fix commit'), ('wrong-id', 'third line'),
                          ('artifact', 'includes a report file')]:
-        run('fix', str(report), '--worktree', mode=mode, expected=1)
+        output = run('fix', str(report), '--worktree', mode=mode, expected=1)
         assert reason in result.read_text(), result.read_text()
+        if mode == 'proposal':
+            assert 'Commit blocked: Git hook failed.' in output
+            assert result.read_text().count(TITLE) == 1
+            assert result.read_text().count('Commit blocked:') == 1
     run('fix', str(report), mode='inconclusive')
     assert result.read_text().startswith('Verdict: inconclusive')
     run('fix', str(report), '--no-pr', '--worktree')
@@ -137,6 +169,32 @@ esac'''
     git('switch', '-q', 'trunk')
     assert git('branch', '--list', cwd=remote) == '* trunk'
     assert not (root / 'calls').exists()
+
+    blocked = run('fix', str(report), '--worktree', mode='claude', expected=1)
+    assert 'Claude denied 1 tool call.' in blocked and 'no new fix commit' in blocked, blocked
+    assert 'Could not open PR/MR' not in blocked and not (root / 'calls').exists()
+    saved = result.read_text()
+    assert f'{TITLE}\n\n* OSS-SCAN - {ID}' in saved and 'Claude denied' in saved, saved
+    assert 'Suggested commit message' in (root / 'claude-prompt').read_text()
+    args = json.loads((root / 'claude-args').read_text())
+    assert args[args.index('--permission-mode') + 1] == 'auto', args
+    recovery = Path(blocked.split('Recovery files: ')[1].splitlines()[0])
+    checkout = Path(json.loads((recovery / 'session.json').read_text())['worktree'])
+    assert git('rev-parse', 'HEAD', cwd=checkout) == base
+    assert git('status', '--porcelain', cwd=checkout) == 'M tracked.txt'
+    assert git('diff', '--cached', cwd=checkout) == ''
+    run('resume', str(recovery))
+    assert result.read_text() == saved and not (root / 'calls').exists()
+    job = json.loads(run('fix', str(report), '--worktree', '--detach', '--json', mode='claude'))
+    run('agent-log', job['id'], '--follow')
+    failed = json.loads(run('agent-show', job['id'], '--json'))
+    assert failed['state'] == 'failed' and 'Claude denied 1 tool call.' in failed['message']
+    assert not (root / 'calls').exists()
+    assert PR in run('continue', str(recovery), mode='claude')
+    args = json.loads((root / 'claude-args').read_text())
+    assert args[args.index('--permission-mode') + 1] == 'auto', args
+    assert 'Claude denied' not in result.read_text() and result.read_text().count(PR) == 1
+    git('branch', '-D', BRANCH, cwd=remote)
 
     job = json.loads(run('fix', str(report), '--worktree', '--detach', '--json', mode='denied'))
     run('agent-log', job['id'], '--follow')
@@ -164,13 +222,15 @@ esac'''
     assert (finding / 'ADVISORY.md').read_text() == 'Private advisory'
     assert git('rev-parse', BRANCH, cwd=remote) == git('rev-parse', 'HEAD')
     assert git('rev-parse', 'trunk', cwd=remote) == base
-    assert len((root / 'calls').read_text().splitlines()) == 3
+    assert len((root / 'calls').read_text().splitlines()) == 4
     print('Passed offline ANT fix PR/MR checks.')
 
 
 if __name__ == '__main__':
     if sys.argv[1] == 'agent':
         agent()
+    elif sys.argv[1] == 'claude':
+        claude()
     elif sys.argv[1] == 'forge':
         forge()
     else:

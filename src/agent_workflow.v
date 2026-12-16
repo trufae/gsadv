@@ -14,12 +14,12 @@ fn lock_report_fix(report string) !filelock.FileLock {
 	return guard
 }
 
-fn run_detached_workflow(path string, run AgentRun, session EditSession) ! {
+fn run_detached_workflow(path string, mut run AgentRun, session EditSession) ! {
 	dir := run.recovery
 	mut guard := filelock.new_file(os.join_path(dir, 'session.json'))
 	if !guard.try_acquire() { return error('recovery session is unavailable or in use: ${dir}') }
 	defer { guard.release() }
-	if session.kind == 'pr-merge' { return run_pr_merge(path, run, session) }
+	if session.kind == 'pr-merge' { return run_pr_merge(path, mut run, session) }
 	fix := session.kind in ['fix', 'quickfix']
 	implementation := session.kind in ['issue-fix', 'follow-up']
 	if implementation { verify_implementation_checkout(session)! }
@@ -27,7 +27,7 @@ fn run_detached_workflow(path string, run AgentRun, session EditSession) ! {
 	defer { if fix { report_guard.release() } }
 	wip := if fix { start_wip(session.id, dir) } else { '' }
 	draft := checkout_advisory_fallback(session)
-	run_agent(path, run, AgentInvocation{
+	run_agent(path, mut run, AgentInvocation{
 		advisory: session.kind in ['new', 'review']
 		edits: fix || implementation
 		tee: wip

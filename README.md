@@ -308,6 +308,14 @@ push destination differs from the selected project. The link or failure reason
 appears in `RESULT.md`, including for background runs. Opening a saved result
 with `gsadv resume` does not post again.
 
+A confirmed verdict means the agent found the bug. If it cannot verify the
+change or create the commit, gsadv leaves the checkout as it is. With automatic
+publication selected, the run stops before pushing and saves a suggested commit
+message in `RESULT.md`. Review the changes and verification results before using
+it. Press `u` at the failure prompt to read the summary. To finish the checks
+and commit in the same Claude conversation, press `c` or run
+`gsadv continue <recovery-directory>`. The original publication choice still applies.
+
 `F` in the Actions menu, or `gsadv quickfix <REPORT.md> [context]`, checks the
 reported issue and suggested patch by reading the source. If inspection confirms
 the issue and the patch addresses it, the agent applies and commits the patch
@@ -348,10 +356,14 @@ from the commit hash or a matching `OSS-SCAN - ANT-...` acknowledgement.
 report as a template (the agent first confirms the report's bug pattern, since it
 may be a false positive) and saves the findings as `SIMILAR.md` next to the report.
 After viewing the saved result, gsadv cleans up the recovery session. Press `s`
-to reopen `SIMILAR.md`. The default Claude preset runs fixes with
-`--permission-mode acceptEdits`, and the `claude`, `codex` and `pmai` presets get
+to reopen `SIMILAR.md`. For full fixes outside a sandbox, the default Claude
+preset uses [`--permission-mode auto`](https://code.claude.com/docs/en/permission-modes)
+so Claude can review build, test and Git commands in noninteractive runs.
+Claude can still deny commands, and auto mode requires a supported model and
+account policy. Quickfix and sandboxed Claude runs keep `acceptEdits`.
+Outside a sandbox, the `claude`, `codex` and `pmai` presets get
 `--add-dir <report directory>` so the agent can read it and write `ADVISORY.md`
-there; a custom `GSADV_AI` command uses its own permissions. The prompts are
+there. A custom `GSADV_AI` command uses its own permissions. The prompts are
 `src/prompts/fix.txt` and `src/prompts/quickfix.txt`. The chosen commit mode
 adds instructions from `fix_commit.txt`, `quickfix_commit.txt` or `fix_edits.txt`.
 

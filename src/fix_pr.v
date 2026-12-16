@@ -2,11 +2,63 @@ module main
 
 import os
 
+fn has_fix_tag(subject string) bool {
+	return ['##crash', '##sandbox', '##security', '##vuln'].any(subject.ends_with(' ' + it))
+}
+
+// Older conversations can suggest just a subject in inline Markdown. Keep a
+// usable draft in the summary without inventing test results or staging files.
+fn fix_message_fallback(reply string, id string) string {
+	ack := '* OSS-SCAN - ${id}'
+	lines := reply.split_into_lines()
+	mut subject := 'Fix issue reported in ${id} ##vuln'
+	for i, line in lines {
+		for part in line.split('`') {
+			candidate := part.trim_space()
+			if !has_fix_tag(candidate) { continue }
+			if i + 2 < lines.len && lines[i + 1].trim_space() == '' && lines[i + 2].trim_space() == ack {
+				return ''
+			}
+			if candidate.starts_with('Fix ') { subject = candidate }
+		}
+	}
+	return '\n\nSuggested commit message (review and add verification results before use)\n\n```\n${subject}\n\n${ack}\n```'
+}
+
+// A confirmed finding can still have unverified edits. Keep the report and a
+// retryable failure in that case, without starting publication.
+fn finish_fix_pr(session EditSession, run AgentRun, reply string) !(string, string) {
+	head := local_commit_sha('HEAD') or { '' }
+	if head != '' && head == run.base_commit {
+		mut status := 'The agent left no new fix commit in ${run.cwd}. gsadv skipped publication.'
+		if run.permission_denials > 0 {
+			calls := if run.permission_denials == 1 { '1 tool call' } else { '${run.permission_denials} tool calls' }
+			status += '\nClaude denied ${calls}. Check permissions before continuing the saved conversation.'
+		}
+		mut failure := status
+		for line in reply.split_into_lines() {
+			detail := line.trim('*_` ')
+			if detail.starts_with('Commit blocked:') {
+				failure += '\n' + clip_line(detail, 240)
+				break
+			}
+		}
+		draft := fix_message_fallback(reply, session.pr_report_id)
+		return '${reply}${draft}\n\n${status}\n', failure + '\nReview the suggested commit message in the fix summary.'
+	}
+	url := open_fix_pr(session, run, head) or {
+		if err.code() == 130 { return err }
+		failure := 'Could not open PR/MR: ${err}'
+		return '${reply}\n\n${failure}\n', failure
+	}
+	println('PR/MR: ${url}')
+	return '${reply}\n\nPR/MR: ${url}\n', ''
+}
+
 // Inspect the commit itself. The summary can contain a proposed commit message
 // even when the agent could not verify or commit the change.
-fn fix_commit(session EditSession, run AgentRun) !(string, string, string) {
-	head := local_commit_sha('HEAD') or { return error('No fix commit in ${run.cwd}') }
-	if head == run.base_commit { return error('The agent left no new fix commit in ${run.cwd}') }
+fn fix_commit(session EditSession, run AgentRun, head string) !(string, string) {
+	if head == '' { return error('No fix commit in ${run.cwd}') }
 	if !is_full_commit_sha(run.base_commit)
 		|| pr_merge_git('rev-list', '--parents', '-1', head)! != '${head} ${run.base_commit}' {
 		return error('Expected one fix commit on top of the starting revision in ${run.cwd}')
@@ -16,7 +68,7 @@ fn fix_commit(session EditSession, run AgentRun) !(string, string, string) {
 	if lines.len < 3 || lines[1] != '' || lines[2] != '* OSS-SCAN - ${session.pr_report_id}' {
 		return error('Commit ${head} does not reference ${session.pr_report_id} on the third line')
 	}
-	if !['##crash', '##sandbox', '##security', '##vuln'].any(lines[0].ends_with(' ' + it)) {
+	if !has_fix_tag(lines[0]) {
 		return error('Missing fix tag in the subject of commit ${head}')
 	}
 	root := os.dir(settings_path()) + os.path_separator
@@ -29,7 +81,7 @@ fn fix_commit(session EditSession, run AgentRun) !(string, string, string) {
 			return error('Commit ${head} includes a report file: ${file}')
 		}
 	}
-	return head, lines[0], lines[2..].join('\n')
+	return lines[0], lines[2..].join('\n')
 }
 
 // Only publish a single change relative to the forge's default branch. The
@@ -60,9 +112,9 @@ fn fix_pr_base(remote string, branch string, start string) !string {
 	return base
 }
 
-fn open_fix_pr(session EditSession, run AgentRun) !string {
+fn open_fix_pr(session EditSession, run AgentRun, head string) !string {
 	api := repository_location(session.repo, session.provider, session.host)!
-	head, title, body := fix_commit(session, run)!
+	title, body := fix_commit(session, run, head)!
 	remote := api.fix_push_remote(run.cwd)!
 	branch := 'gsadv/fix-${session.pr_report_id.to_lower()}'
 	base := fix_pr_base(remote, branch, run.base_commit)!

@@ -12,7 +12,10 @@ Use this commit message format:
 The subject ends with one tag: ##crash for memory safety bugs, crashes, hangs and resource exhaustion,
 ##sandbox for sandbox or permission bypasses, ##security for injection, disclosure and other security
 issues, or ##vuln when none of these fits. Leave the second line empty and reference the report on the
-third line exactly as shown. If the fix could not be verified, leave the changes uncommitted and explain why.
+third line exactly as shown. If the fix could not be verified, leave the changes uncommitted.
+If you made changes but could not verify or commit them, include a line beginning "Commit blocked:"
+with the specific reason, including any denied commands. Include "Suggested commit message" followed
+by the full message in the format above in a fenced block. State which checks did not run.
 {{delivery}}
 Leave all remote operations that change the repository to gsadv. Do not modify the report.
 

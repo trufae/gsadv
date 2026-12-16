@@ -100,15 +100,14 @@ fn agent_process_args(run AgentRun, invocation AgentInvocation, prompt string, l
 		}
 		'claude-bash' {
 			values << claude_sandbox_settings
-			command := agent_command(run.agent, invocation.edits, '', invocation.resume)
-			'exec ${command} --setting-sources "" --strict-mcp-config --settings "\$5"'
+			'exec ${run.agent_command(invocation)} --setting-sources "" --strict-mcp-config --settings "\$5"'
 		}
 		'external' {
-			values << [isolation.runner, agent_command(run.agent, invocation.edits, '', invocation.resume)]
+			values << [isolation.runner, run.agent_command(invocation)]
 			'exec "\$5" sh -c "\$6" sh "" "" "" "\$4"'
 		}
 		'' {
-			agent_command(run.agent, invocation.edits, invocation.add_dir, invocation.resume)
+			run.agent_command(invocation)
 		}
 		else { return error('unknown agent isolation: ${isolation.kind}') }
 	}
