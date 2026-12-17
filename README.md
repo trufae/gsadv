@@ -272,6 +272,18 @@ to filter by severity, Enter to preview a report and `e` to edit it. `t` moves t
 finding's directory into the attic next to it (`wave1/X` becomes `wave1/Attic/X`;
 an `attic` value containing `/` is a path below `antfind`).
 
+Press **`P`** in Reports to see progress by type. Each row shows the total,
+solved and remaining counts with an ASCII progress bar. Types with the most
+reports left come first. The summary follows the current severity and text
+filters and updates as fixes finish. Use `j`/`k` to select a type and Enter to
+jump to its first open report (or its first report if all are solved).
+Press `P`, Esc or `q` to return without moving.
+
+The solved count includes confirmed, already fixed and false positive verdicts
+and reports marked fixed or invalid. It tracks report decisions and does not
+verify that a fix was merged. Inconclusive results and runs without a verdict
+stay open unless marked fixed or invalid.
+
 On macOS, offloaded reports appear by directory name as soon as they are found.
 Opening one downloads it and makes its title, severity and other fields available.
 

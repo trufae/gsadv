@@ -134,6 +134,61 @@ fn test_report_state_icons_fit_the_column() {
 	assert report_state_cell('', false) == ' '.repeat(report_state_width)
 }
 
+fn test_report_type_stats_follow_visible_order_and_count_each_report_once() {
+	mut reports := [
+		['a', 'high', 'UAF', 'a', '', '', '', '', '', 'confirmed advisory'],
+		['b', 'high', 'UAF', 'b', '', '', '', '', '', 'working'],
+		['c', 'low', 'UAF', 'c', '', '', '', '', '', ''],
+		['d', 'high', 'HANG', 'd', '', '', '', '', '', 'false-pos'],
+		['e', 'high', 'HANG', 'e', '', '', '', '', '', 'fixed-old'],
+		['f', 'high', 'UAF', 'f', '', '', '', '', '', 'stopped unclear'],
+		['g', 'high', 'OOM', 'g', '', '', '', '', '', 'done'],
+		['h', 'high', '-', 'h', '', '', '', '', '', 'advisory'],
+		['i', 'high', 'OOM', 'i', '', '', '', '', '', ''],
+		['j', 'high', 'OOM', 'j', '', '', '', '', '', ''],
+	]
+	mut list := TuiList{}
+	list.rebuild(reports, [], AdvisoryLinks{}, 4)
+	list.mark(reports, {
+		'report:d': Mark{kind: 'invalid'}
+		'report:f': Mark{kind: 'pin'}
+		'report:i': Mark{kind: 'fixed'}
+		'report:j': Mark{kind: 'invalid'}
+	}, 4)
+	list.filter(reports, '', 'high')
+	assert report_type_stats(reports, list.visible, list.marks) == [
+		ReportTypeStats{'UAF', 3, 1, 0},
+		ReportTypeStats{'-', 1, 0, 6},
+		ReportTypeStats{'OOM', 3, 2, 5},
+		ReportTypeStats{'HANG', 2, 2, 3},
+	]
+	// Solving the pinned report reorders the types. Enter still jumps to
+	// the first open UAF, skipping both the pin and the confirmed report.
+	mut types := TuiReportTypes{active: true}
+	types.update(reports, list)
+	reports[5][9] = 'fixed-old'
+	types.update(reports, list)
+	assert types.sel == 2 && types.rows[types.sel].typ == 'UAF'
+	assert types.handle('\r')? == 2
+	assert !types.active
+	list.filter(reports, 'uaf', 'all')
+	assert report_type_stats(reports, list.visible, list.marks) == [ReportTypeStats{'UAF', 4, 2, 2}]
+	assert report_type_stats(reports, [], list.marks).len == 0
+}
+
+fn test_report_type_progress_bar_and_width() {
+	half := ReportTypeStats{typ: 'OOB-READ', total: 4, solved: 2}
+	assert half.line(80).fields() == ['OOB-READ', '4', '2', '2', '[###############---------------]', '50%']
+	assert half.line(40).contains('2/4')
+	assert ReportTypeStats{typ: 'UAF', total: 2}.line(80).ends_with('[' + '-'.repeat(30) + ']   0%')
+	assert ReportTypeStats{typ: 'UAF', total: 2, solved: 2}.line(80).ends_with('[' + '#'.repeat(30) + '] 100%')
+	long := ReportTypeStats{typ: '界'.repeat(16), total: 12345, solved: 12344}
+	for w in 1 .. 121 {
+		assert tui_text_width(long.line(w)) <= line_width(w)
+		assert tui_text_width(ReportTypeStats{typ: 'TYPE'}.line(w)) <= line_width(w)
+	}
+}
+
 fn test_offloaded_report_uses_header_identity_after_download() {
 	placeholder := ['/findings/folder/REPORT.md', '-', '-', 'folder', '', '', '', '.',
 		'2026-11-27', 'confirmed', 'similar', 'offloaded']

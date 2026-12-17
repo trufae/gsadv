@@ -129,6 +129,7 @@ fn tui_actions(api Repository, ctx TuiActionContext) []TuiAction {
 			}
 		}
 	}
+	if view == 4 { actions << action_rows('View', 'P progress by report type') }
 	if connected && view !in [tui_agents, tui_unstaged, tui_follow_ups] {
 		actions << action_rows('Advisory drafts', 'n draft or import an advisory', 'N write a draft manually')
 	}

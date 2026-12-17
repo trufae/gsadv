@@ -855,6 +855,7 @@ fn tui(label_override ?string) {
 	mut items := [][]string{}
 	mut prs := [][]string{}
 	mut reports := [][]string{}
+	mut report_types := TuiReportTypes{}
 	mut follow_ups := [][]string{}
 	mut drafts := [][]string{}
 	mut drafts_checked := time.now()
@@ -1150,6 +1151,7 @@ fn tui(label_override ?string) {
 		list_h := if split { int_min(int_max(1, h / 3), h - 1) } else { h }
 		layout := if list_h == 0 { TuiLayout{} } else if split { tui_layout(list_h, 2, 0) } else { tui_layout(h, 3, 2) }
 		entries_by_view := [advs, cms, items, prs, reports, follow_ups, drafts, agent_rows]
+		refresh_types := report_types.active && (changed[4] || report_types.rows.len == 0)
 		for v, entries in entries_by_view {
 			if changed[v] {
 				lists[v].rebuild(entries, advs, links, v)
@@ -1450,6 +1452,7 @@ fn tui(label_override ?string) {
 			mark: current, draft_source: draft_source, state_count: filters.len,
 		})
 		mut list_hints := ['a actions', 'Tab tabs', '/ filter']
+		if view == 4 { list_hints << 'P progress' }
 		if selected >= 0 { list_hints << 'Enter preview' }
 		if filters.len > 1 { list_hints << '= state' }
 		list_hints << ['? help', 'q quit']
@@ -1478,8 +1481,12 @@ fn tui(label_override ?string) {
 			}
 			frame << preview.doc.frame(w, h - frame.len, true)
 		}
+		if report_types.active {
+			if refresh_types { report_types.update(reports, lists[4]) }
+			frame = report_types.frame(w, h, lists[4], loading)
+		}
 		screen.draw(frame, w, h)
-		if split { preview.doc.cursor(w, h) }
+		if split && !report_types.active { preview.doc.cursor(w, h) }
 		mut k := ''
 		for {
 			if loader.results.len > 0 || sources.results.len > 0 || pr_reviews.results.len > 0 || action_results.len > 0 || (preview.ref != '' && (preview.result.len > 0 || preview.due())) { break }
@@ -1489,6 +1496,13 @@ fn tui(label_override ?string) {
 		}
 		if k == '' || (!split && k in ['\x1b[C', '\x1b[D', '\x1bOC', '\x1bOD']) { continue }
 		view_chosen = true
+		if report_types.active {
+			if pos := report_types.handle(k) {
+				sel[4] = pos
+				preview = TuiPreview{}
+			}
+			continue
+		}
 		if split && view == 3 && !preview.doc.entering && k in ['\t', '\x1b[Z'] {
 			if selected >= 0 {
 				step := if k == '\t' { 1 } else { pr_preview_tabs.len - 1 }
@@ -1539,6 +1553,10 @@ fn tui(label_override ?string) {
 			if k == '' { continue }
 			follow_up_fix = view == tui_follow_ups && k == 'f'
 			if view == 4 && k in ['f', 'F'] { fix_command = if k == 'f' { 'fix' } else { 'quickfix' } }
+		}
+		if view == 4 && k == 'P' {
+			report_types = TuiReportTypes{active: true}
+			continue
 		}
 		if view == tui_agents && k == 'P' {
 			agent_project_only = !agent_project_only
