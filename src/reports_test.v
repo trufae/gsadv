@@ -313,3 +313,23 @@ fn test_fix_agent_reaches_report_directory() ! {
 	recover_advisory(report, second_draft)
 	assert os.exists(stray) && os.read_file(advisory_path(report))! == 'summary: Overflow\n'
 }
+
+fn test_report_work_sort_and_saved_results_filter() {
+	rows := [
+		['a', 'low', 'A', 'a', '', '', '', '', '2026-02-01', '', 'similar'],
+		['b', 'high', 'B', 'b', '', '', '', '', '2026-01-01', '', ''],
+		['c', 'critical', 'C', 'c', '', '', '', '', '2026-03-01', 'confirmed', ''],
+	]
+	mut list := TuiList{}
+	list.rebuild(rows, [], AdvisoryLinks{}, 4)
+	for mode, expected in {'recent': [2, 0, 1], 'priority': [1, 0, 2], '': [0, 1, 2]} {
+		list.sort_mode = mode
+		list.prepare_work(rows, [], AdvisoryLinks{})
+		list.filter(rows, '', 'all')
+		assert list.visible == expected
+	}
+	list.filter(rows, 'is:open', 'all')
+	assert list.visible == [0, 1]
+	list.filter(rows, 'has:similar', 'all')
+	assert list.visible == [0]
+}

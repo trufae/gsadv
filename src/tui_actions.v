@@ -136,6 +136,7 @@ fn tui_actions(api Repository, ctx TuiActionContext) []TuiAction {
 	}
 	if view == tui_unstaged && ctx.draft_source != '' && selected.len == 0 { actions << action_rows('View', 'O return to source') }
 	actions << action_rows('Filter', '/ filter text')
+	if view in [0, 4] { actions << action_rows('Filter', 'S sort by last worked on or priority') }
 	if ctx.state_count > 1 { actions << action_rows('Filter', '= choose state') }
 	if view == tui_agents { actions << action_rows('Filter', 'P toggle current project') }
 	actions << action_rows('Project', ', settings', 'Ctrl+R reload', '? help')

@@ -3,7 +3,7 @@ module main
 import os
 import time
 
-// Rows are [path, severity, type, id, title, location, cwe, group, date, state, similar].
+// Rows are [path, severity, type, id, title, location, cwe, group, last activity (UTC), state, similar].
 // state contains the activity, verdict, and advisory labels that apply;
 // similar is set when a similar-bugs search saved SIMILAR.md there.
 // Offloaded reports have an extra field until their contents are available.
@@ -205,9 +205,9 @@ fn (mut scan ReportScan) walk(dir string) {
 			// The group is the directory above the finding's own, e.g. wave1.
 			rel := os.dir(path).trim_string_left(scan.base).trim_left('/')
 			group := if rel.contains('/') { os.dir(rel) } else { '.' }
+			activity, similar := report_activity(path, info.mtime)
 			mut entry := [path, '-', '-', os.file_name(os.dir(path)), '', '', '', group,
-				time.unix(info.mtime).local().ymmdd(), report_state(path),
-				if os.exists(similar_path(path)) { 'similar' } else { '' }]
+				activity, report_state(path), similar]
 			if report_file_offloaded(path) {
 				entry << 'offloaded'
 			} else {
@@ -299,6 +299,20 @@ fn is_report(path string) bool {
 
 fn similar_path(report string) string {
 	return os.join_path(os.dir(report), 'SIMILAR.md')
+}
+
+// Read metadata only, including for files offloaded to cloud storage.
+fn report_activity(report string, modified i64) (string, string) {
+	mut latest := modified
+	similar := similar_path(report)
+	mut saved := ''
+	for path in [wip_path(report), result_path(report), advisory_path(report), similar] {
+		info := os.stat(path) or { continue }
+		if info.get_filetype() != .regular { continue }
+		if path == similar { saved = 'similar' }
+		if info.mtime > latest { latest = info.mtime }
+	}
+	return time.unix(latest).format_ss(), saved
 }
 
 fn C.kill(pid int, sig int) int
@@ -529,18 +543,19 @@ fn (row ReportTypeStats) left() int {
 	return row.total - row.solved
 }
 
+fn report_solved(state string, mark string) bool {
+	// A verdict can coexist with activity and draft labels. A finished
+	// run without a verdict ("done") still needs review.
+	return mark in ['fixed', 'invalid'] || state.fields().any(it in ['confirmed', 'fixed-old', 'false-pos'])
+}
+
 fn report_type_stats(reports [][]string, visible []int, marks []Mark) []ReportTypeStats {
 	mut groups := map[string]ReportTypeStats{}
 	for index in visible {
 		report := reports[index]
 		typ := report[2]
 		mut group := groups[typ] or { ReportTypeStats{typ: typ} }
-		// A verdict can coexist with activity and draft labels. A finished
-		// run without a verdict ("done") still needs review.
-		if marks[index].kind in ['fixed', 'invalid']
-			|| report[9].fields().any(it in ['confirmed', 'fixed-old', 'false-pos']) {
-			group.solved++
-		}
+		if report_solved(report[9], marks[index].kind) { group.solved++ }
 		group.total++
 		groups[typ] = group
 	}

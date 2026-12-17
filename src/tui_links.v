@@ -5,11 +5,13 @@ module main
 fn (mut links AdvisoryLinks) index_commits(rows [][]string) {
 	links.advisories.clear()
 	links.commits.clear()
+	links.crash.clear()
 	for i, commit in rows {
 		if commit.len < 3 { continue }
 		for a in links.matches(commit[0], commit[4] or { '' }) {
 			links.commits[a] << i
 			links.advisories[i] << a
+			if crash_commit(commit) { links.crash[a] = true }
 		}
 	}
 }

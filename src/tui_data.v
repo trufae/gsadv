@@ -68,19 +68,17 @@ fn tui_load_report_states(rows [][]string, revision int, results chan TuiLoad) {
 	mut updates := map[int][]string{}
 	for i, entry in rows {
 		state := report_state(entry[0])
-		if report_offloaded(entry) && !report_file_offloaded(entry[0]) {
+		activity, similar := report_activity(entry[0], os.file_last_mod_unix(entry[0]))
+		downloaded := report_offloaded(entry) && !report_file_offloaded(entry[0])
+		if !downloaded && state == entry[9] && similar == entry[10] && activity == entry[8] { continue }
+		mut updated := entry.clone()
+		if downloaded {
 			if text := os.read_file(entry[0]) {
-				mut updated := report_with_contents(entry, text)
-				updated[9] = state
-				updates[i] = updated
-				continue
+				updated = report_with_contents(entry, text)
 			}
 		}
-		if state != entry[9] {
-			mut updated := entry.clone()
-			updated[9] = state
-			updates[i] = updated
-		}
+		updated[8], updated[9], updated[10] = activity, state, similar
+		if updated != entry { updates[i] = updated }
 	}
 	results <- TuiLoad{kind: .report_states, report_updates: updates, report_revision: revision}
 }
@@ -417,6 +415,10 @@ struct TuiListEntry {
 // the current width, including the selected variant, so movement only paints it.
 struct TuiList {
 mut:
+	view int
+	work []WorkItem
+	sort_mode string
+	order []int
 	links []int
 	search []string
 	marks []Mark
@@ -438,6 +440,7 @@ mut:
 }
 
 fn (mut list TuiList) rebuild(entries [][]string, advs [][]string, links AdvisoryLinks, view int) {
+	list.view = view
 	list.state_column = match view {
 		2, 3 { 3 }
 		tui_follow_ups, tui_unstaged { -1 }
@@ -491,7 +494,9 @@ fn (mut list TuiList) filter(entries [][]string, query string, state string, sou
 	list.matches = []int{}
 	mut pinned, mut rest, mut ignored := []int{}, []int{}, []int{}
 	needle := query.to_lower()
-	for i, text in list.search {
+	keys := work_filter(needle, list.view)
+	for pos in 0 .. list.search.len {
+		i := list.order[pos] or { pos }
 		if reveal != '' && (entries[i][0] or { '' }) == reveal {
 			list.matches << i
 			rest << i
@@ -499,20 +504,23 @@ fn (mut list TuiList) filter(entries [][]string, query string, state string, sou
 		}
 		if filter_url != '' && (entries[i][0] or { '' }) != filter_url { continue }
 		if project != '' && (entries[i][4] or { '' }) !in project.split('\n') { continue }
-		if needle == '' || text.contains(needle) {
-			list.matches << i
-			item_state := if list.state_column == -1 {
-				if list.marks[i].kind == 'fixed' { 'fixed' } else { 'open' }
-			} else {
-				entries[i][list.state_column] or { '' }
-			}
-			if state == 'all' || item_state == state || (state == 'active' && item_state in ['starting', 'running', 'interrupting']) {
-				// Pinned items lead the list and ignored items trail it.
-				match list.marks[i].kind {
-					'pin' { pinned << i }
-					'ignore' { ignored << i }
-					else { rest << i }
-				}
+		if keys.len > 0 && list.work.len > 0 {
+			if !keys.all(it in list.work[i].filters) { continue }
+		} else if needle != '' && !list.search[i].contains(needle) {
+			continue
+		}
+		list.matches << i
+		item_state := if list.state_column == -1 {
+			if list.marks[i].kind == 'fixed' { 'fixed' } else { 'open' }
+		} else {
+			entries[i][list.state_column] or { '' }
+		}
+		if state == 'all' || item_state == state || (state == 'active' && item_state in ['starting', 'running', 'interrupting']) {
+			// Pinned items lead the list and ignored items trail it.
+			match list.marks[i].kind {
+				'pin' { pinned << i }
+				'ignore' { ignored << i }
+				else { rest << i }
 			}
 		}
 	}
@@ -556,7 +564,10 @@ fn (mut list TuiList) line(index int, entries [][]string, advs [][]string, view 
 				tui_agents { agent_tui_row(entries[index]) }
 			else { issue_row(entries[index], a, width, list.unread[index] or { 0 }, false, ...badges) }
 		}
-		normal := marked_row(if kind == 'ignore' { term.dim(term.strip_ansi(line)) } else { line }, mark_symbol(kind), width)
+		dated := if list.sort_mode == 'recent' && width >= 60 {
+			'${tui_accent(table_cell(list.work[index].recent, 16), '36')} ${line}'
+		} else { line }
+		normal := marked_row(if kind == 'ignore' { term.dim(term.strip_ansi(dated)) } else { dated }, mark_symbol(kind), width)
 		list.formatted[index] = TuiRow{normal, tui_selection(normal)}
 	}
 	line := list.formatted[index]

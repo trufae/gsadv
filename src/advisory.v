@@ -210,6 +210,7 @@ mut:
 	references map[string][]int
 	commits map[int][]int
 	advisories map[int][]int
+	crash map[int]bool
 }
 
 fn advisory_links(advs [][]string) AdvisoryLinks {

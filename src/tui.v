@@ -1155,10 +1155,12 @@ fn tui(label_override ?string) {
 		layout := if list_h == 0 { TuiLayout{} } else if split { tui_layout(list_h, 2, 0) } else { tui_layout(h, 3, 2) }
 		entries_by_view := [advs, cms, items, prs, reports, follow_ups, drafts, agent_rows]
 		refresh_types := report_types.active && (changed[4] || report_types.rows.len == 0)
+		if changed[4] && lists[4].sort_mode != '' { reports_reordered = true }
 		for v, entries in entries_by_view {
 			if changed[v] {
 				lists[v].rebuild(entries, advs, links, v)
 				lists[v].mark(entries, marks, v)
+				if v in [0, 1, 4] { lists[v].prepare_work(entries, advs, links) }
 				if v in [2, 3] && api.repo != '' { lists[v].mark_unread(entries, api.seen()) }
 				changed[v] = false
 			}
@@ -1441,7 +1443,10 @@ fn tui(label_override ?string) {
 		if filter_label != '' { status_parts << '/${filter_label}' }
 		if status == '' && pending_action == '' && mark_note != '' { status_parts << mark_note }
 		if hint != '' { status_parts << hint }
-		column_line := term.dim(marked_row(columns, '', w))
+		mode := lists[view].sort_mode
+		if mode != '' { status_parts.prepend('Sort ${mode}') }
+		date_header := if mode == 'recent' && w >= 60 { '${"UPDATED (UTC)":-16} ' } else { '' }
+		column_line := term.dim(marked_row(date_header + columns, '', w))
 		mut headers := if split {
 			[term.bold(tab_line), column_line]
 		} else {
@@ -1457,6 +1462,7 @@ fn tui(label_override ?string) {
 		mut list_hints := ['a actions', 'Tab tabs', '/ filter']
 		if view == 4 { list_hints << 'P progress' }
 		if view in [0, 1, 4] && selected >= 0 { list_hints << 'O links' }
+		if view in [0, 4] { list_hints << 'S sort' }
 		if selected >= 0 { list_hints << 'Enter preview' }
 		if filters.len > 1 { list_hints << '= state' }
 		list_hints << ['? help', 'q quit']
@@ -1558,6 +1564,14 @@ fn tui(label_override ?string) {
 			if k == '' { continue }
 			follow_up_fix = view == tui_follow_ups && k == 'f'
 			if view == 4 && k in ['f', 'F'] { fix_command = if k == 'f' { 'fix' } else { 'quickfix' } }
+		}
+		if view in [0, 4] && k == 'S' {
+			screen.width = 0
+			lists[view].sort_mode = work_sort(view, mode) or { continue }
+			lists[view].prepare_work(active_entries, advs, links)
+			sel[view], top[view] = 0, 0
+			preview = TuiPreview{}
+			continue
 		}
 		if view in [0, 1, 4] && k == 'O' && selected >= 0 {
 			related := links.targets(view, selected, entries_by_view)

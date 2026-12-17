@@ -289,6 +289,15 @@ apply its name as the Reports `/` text filter, keeping the current severity.
 Press `/` then Enter to clear the filter. To leave the summary without changing
 the filter, press `P`, Esc or `q`.
 
+Use `S` in Reports or Advisories to sort by last work (`r`), priority (`p`)
+or the default order (`d`). Recent work includes local marks, report and
+companion file changes, advisory updates and CVE request receipts. Dates
+are UTC. Priority puts important marks first, then open reports by severity.
+On GitHub it favors requests due for follow-up, then drafts and published
+advisories with no ID or local receipt. Pins and ignores keep their positions.
+Filter Reports with `/is:open`, `/is:solved` or `/has:similar`. On a saved
+result, press `s` to read `SIMILAR.md`.
+
 The solved count includes confirmed, already fixed and false positive verdicts
 and reports marked fixed or invalid. It tracks report decisions and does not
 verify that a fix was merged. Inconclusive results and runs without a verdict
