@@ -96,7 +96,6 @@ def selected(ui, index):
 def navigation(binary, root):
     with Terminal(binary, root, 'tui', size=(160, 30)) as ui:
         ui.expect('advisories 500 (all)')
-        ui.expect('commits 2000')
         ui.send('H')
         ui.expect('[commits 2000]')
         before = (root / 'calls').read_text()
@@ -141,9 +140,13 @@ def background(binary, root):
         selected(ui, 0)
         assert calls(root, 'advisories') == 1 and calls(root, 'issues') == 1
         (root / 'hold-advisories').unlink()
+        ui.send('H\t\t\t')
         ui.expect('advisories 500 (all)')
         (root / 'hold-issues').unlink()
+        ui.send('H\t')
         ui.expect('issues 1 (open)')
+        ui.send('H')
+        ui.expect('[commits 2000]')
         (root / 'hold-git-status').unlink()
         ui.expect('test head')
         # A failed background reload preserves the working list and its selection.
@@ -210,6 +213,7 @@ def repository_failure(binary, root):
         selected(ui, 1)
         (root / 'fail-repository').unlink()
         ui.send('\x12')
+        ui.send('H\t\t\t')
         ui.expect('advisories 500 (all)')
         ui.send('q')
         ui.finish()
@@ -229,6 +233,7 @@ def reports_progress(binary, root):
         with Terminal(binary, root, 'tui', size=(160, 30)) as ui:
             ui.expect('Reading report settings (0s)')
             ui.expect('Reading report settings (1s)')
+            ui.send('H\t\t\t')
             ui.expect('advisories 500 (all)')
             ui.send('H')
             ui.expect('[commits 2000]')

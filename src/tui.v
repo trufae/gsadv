@@ -911,9 +911,6 @@ fn tui(label_override ?string) {
 	loader.request(api, .repository, false)
 	if !label_known { loader.request(api, .issue_label, false) }
 	for {
-		mut reports_reordered := false
-		mut follow_ups_changed := false
-		mut agents_changed := false
 		mut agents_refreshed := false
 		if pr_reviews.poll() { lists[3].formatted.clear() }
 		if job_started {
@@ -922,25 +919,21 @@ fn tui(label_override ?string) {
 			job_started = false
 		}
 		focus_agent := agent_focus != ''
-		previous_agent := if focus_agent {
-			agent_reveal = agent_focus
-			agent_focus
-		} else if index := lists[tui_agents].visible[sel[tui_agents]] {
-			if entry := agent_rows[index] { entry[0] } else { '' }
-		} else { '' }
+		// Track identity across refreshes that can change the display order.
+		keep := {
+			0: lists[0].selected_id(advs, sel[0])
+			4: if view_chosen { lists[4].selected_id(reports, sel[4]) } else { '' }
+			tui_follow_ups: lists[tui_follow_ups].selected_id(follow_ups, sel[tui_follow_ups])
+			tui_agents: if focus_agent { agent_focus } else { lists[tui_agents].selected_id(agent_rows, sel[tui_agents]) }
+			tui_unstaged: draft_focus
+		}
 		if focus_agent {
+			agent_reveal, agent_focus = agent_focus, ''
 			view = tui_agents
 			split = false
 			preview = TuiPreview{}
 			agents_checked = time.now().add(-time.second)
-			agent_focus = ''
 		}
-		previous_report := if index := lists[4].visible[sel[4]] {
-			if entry := reports[index] { entry[0] } else { '' }
-		} else { '' }
-		previous_follow_up := if index := lists[tui_follow_ups].visible[sel[tui_follow_ups]] {
-			if entry := follow_ups[index] { entry[0] } else { '' }
-		} else { '' }
 		mut completed := TuiActionResult{}
 		if action_results.try_pop(mut completed) == .success {
 			pending_action = ''
@@ -1015,12 +1008,12 @@ fn tui(label_override ?string) {
 						if !loaded[4] && result.rows.len > 0 {
 							reports << result.rows
 							sort_reports(mut reports)
-							changed[4], reports_reordered = true, true
+							changed[4] = true
 						}
 						continue
 					}
 					if result.rows != reports {
-						reports, changed[4], reports_reordered = result.rows, true, true
+						reports, changed[4] = result.rows, true
 					}
 					if !loaded[4] && !view_chosen && reports.len == 0 { view = 0 }
 					loaded[4] = true
@@ -1030,7 +1023,7 @@ fn tui(label_override ?string) {
 				}
 				.follow_ups {
 					if result.rows != follow_ups {
-						follow_ups, changed[tui_follow_ups], follow_ups_changed = result.rows, true, true
+						follow_ups, changed[tui_follow_ups] = result.rows, true
 					}
 					loaded[tui_follow_ups] = true
 				}
@@ -1042,10 +1035,7 @@ fn tui(label_override ?string) {
 							reports[index] = entry
 							changed[4] = true
 						}
-						if resort {
-							sort_reports(mut reports)
-							reports_reordered = true
-						}
+						if resort { sort_reports(mut reports) }
 					}
 				}
 				.issue_label {
@@ -1137,7 +1127,7 @@ fn tui(label_override ?string) {
 						if entry[10] != '' { pending_drafts_by_run[entry[0]] = true }
 					}
 					for v in [0, 1, 2, 3, 4, tui_follow_ups] { lists[v].formatted.clear() }
-					agent_rows, changed[tui_agents], agents_changed = fresh.clone(), true, true
+					agent_rows, changed[tui_agents] = fresh.clone(), true
 				}
 			} else {
 				status = 'Agent runs: ${err}'
@@ -1155,51 +1145,28 @@ fn tui(label_override ?string) {
 		layout := if list_h == 0 { TuiLayout{} } else if split { tui_layout(list_h, 2, 0) } else { tui_layout(h, 3, 2) }
 		entries_by_view := [advs, cms, items, prs, reports, follow_ups, drafts, agent_rows]
 		refresh_progress := progress.active && (changed[view] || progress.rows.len == 0)
-		if changed[4] && lists[4].sort_mode != '' { reports_reordered = true }
 		for v, entries in entries_by_view {
 			if changed[v] {
 				lists[v].rebuild(entries, advs, links, v)
 				lists[v].mark(entries, marks, v)
 				if v in [0, 1, 4] { lists[v].prepare_work(entries, advs, links) }
 				if v in [2, 3] && api.repo != '' { lists[v].mark_unread(entries, api.seen()) }
-				changed[v] = false
 			}
 			lists[v].filter(entries, if v == tui_unstaged && draft_source != '' { '' } else { queries[v] }, api.tui_states(v)[state_filters[v]],
 				if v == tui_unstaged { draft_source } else { '' },
 				if v == tui_agents && agent_project_only { '${api.provider}:${api.host}/${api.repo}\n${local_project}' } else { '' },
 				if v == tui_agents { agent_reveal } else { '' })
+			if changed[v] || (v == tui_agents && focus_agent) || (v == tui_unstaged && draft_focus != '') {
+				if keep[v] != '' {
+					for pos, index in lists[v].visible {
+						if tui_entry_id(v, entries[index]) == keep[v] { sel[v] = pos; break }
+					}
+				}
+				changed[v] = false
+			}
 		}
+		draft_focus = ''
 		visible := lists.map(it.visible)
-		if reports_reordered && view_chosen && previous_report != '' {
-			for i, index in visible[4] {
-				if reports[index][0] == previous_report {
-					sel[4] = i
-					break
-				}
-			}
-		}
-		if follow_ups_changed && previous_follow_up != '' {
-			for i, index in visible[tui_follow_ups] {
-				if follow_ups[index][0] == previous_follow_up {
-					sel[tui_follow_ups] = i
-					break
-				}
-			}
-		}
-		if view == tui_unstaged && draft_focus != '' {
-			for i, index in visible[view] {
-				if drafts[index][3] == draft_focus { sel[view] = i; break }
-			}
-			draft_focus = ''
-		}
-		if (agents_changed || focus_agent) && previous_agent != '' {
-			for i, index in visible[tui_agents] {
-				if agent_rows[index][0] == previous_agent {
-					sel[tui_agents] = i
-					break
-				}
-			}
-		}
 		advisory_matches := lists[0].matches
 		page := layout.page
 		n := visible[view].len

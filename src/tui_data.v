@@ -438,6 +438,12 @@ mut:
 	filtered bool
 }
 
+fn (list TuiList) selected_id(entries [][]string, pos int) string {
+	index := list.visible[pos] or { return '' }
+	entry := entries[index] or { return '' }
+	return tui_entry_id(list.view, entry)
+}
+
 fn (mut list TuiList) rebuild(entries [][]string, advs [][]string, links AdvisoryLinks, view int) {
 	list.view = view
 	list.state_column = match view {
