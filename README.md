@@ -374,6 +374,11 @@ that `ADVISORY.md` in `$EDITOR` and creates the draft when you save it. From the
 `gsadv log` show the linked advisory ID, with a 📝 when a local draft exists.
 A local draft awaiting a linked advisory shows `📝 ADVISORY.md`. The link can come
 from the commit hash or a matching `OSS-SCAN - ANT-...` acknowledgement.
+
+Press `O` on a report, commit or advisory to see related items in the loaded
+lists. Enter jumps to the selected item, clearing destination filters only if
+they hide it. Links use the loaded Git history and exclude attic reports.
+
 `b`, or `gsadv similar <REPORT.md> [context]`, searches for similar bugs using the
 report as a template (the agent first confirms the report's bug pattern, since it
 may be a false positive) and saves the findings as `SIMILAR.md` next to the report.

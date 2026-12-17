@@ -987,6 +987,7 @@ fn tui(label_override ?string) {
 					if result.error == '' && result.rows != advs {
 						advs = result.rows
 						links = advisory_links(advs)
+						links.index_commits(cms)
 						changed = []bool{len: tui_tab_order.len, init: true}
 					} else if result.error != '' && !loaded[0] {
 						advs = [['error:', result.error]]
@@ -998,6 +999,8 @@ fn tui(label_override ?string) {
 					grep = result.text
 					if result.error == '' && (result.rows != cms || result.tags != lists[1].tags) {
 						cms, changed[1] = result.rows, true
+						links.index_commits(cms)
+						changed[0] = true
 						lists[1].tags = result.tags
 					} else if result.error != '' && !loaded[1] {
 						cms, changed[1] = [['error:', result.error]], true
@@ -1453,6 +1456,7 @@ fn tui(label_override ?string) {
 		})
 		mut list_hints := ['a actions', 'Tab tabs', '/ filter']
 		if view == 4 { list_hints << 'P progress' }
+		if view in [0, 1, 4] && selected >= 0 { list_hints << 'O links' }
 		if selected >= 0 { list_hints << 'Enter preview' }
 		if filters.len > 1 { list_hints << '= state' }
 		list_hints << ['? help', 'q quit']
@@ -1554,6 +1558,23 @@ fn tui(label_override ?string) {
 			if k == '' { continue }
 			follow_up_fix = view == tui_follow_ups && k == 'f'
 			if view == 4 && k in ['f', 'F'] { fix_command = if k == 'f' { 'fix' } else { 'quickfix' } }
+		}
+		if view in [0, 1, 4] && k == 'O' && selected >= 0 {
+			related := links.targets(view, selected, entries_by_view)
+			if related.len == 0 {
+				status = 'No links in loaded records. Check commit grep, attic or Ctrl+R to reload.'
+				continue
+			}
+			screen.width = 0
+			dest := choose_work_link(related, entries_by_view, if view == 4 { report[3] } else { target }) or { continue }
+			view = dest.view
+			if dest.index !in visible[view] {
+				queries[view], state_filters[view] = '', 0
+				lists[view].filter(entries_by_view[view], '', 'all')
+			}
+			sel[view] = lists[view].visible.index(dest.index)
+			preview = TuiPreview{}
+			continue
 		}
 		if view == 4 && k == 'P' {
 			report_types = TuiReportTypes{active: true}
@@ -1936,8 +1957,8 @@ fn tui(label_override ?string) {
 					for c, index in visible[next] {
 						entry := entries[index]
 						if entry.len < 3 { continue }
-						linked := if next == 1 { adv_of_commit([advs[ai]], entry) } else { adv_of([advs[ai]], entry[0]) }
-						if linked == 0 {
+						if (next == 1 && ai in links.advisories[index])
+							|| (next != 1 && ai in links.references[entry[0].to_lower()]) {
 							sel[next] = c
 							break
 						}
@@ -1995,6 +2016,8 @@ fn tui(label_override ?string) {
 					grep = live['grep']
 					os.setenv('GSADV_GREP', grep, true)
 					cms, loaded[1], changed[1] = [][]string{}, false, true
+					links.index_commits(cms)
+					changed[0] = true
 					lists[1].tags = []
 					sel[1], top[1] = 0, 0
 					loader.request(api, .commits, true)

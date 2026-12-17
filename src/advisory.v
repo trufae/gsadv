@@ -207,63 +207,44 @@ fn parse(text string) !Adv {
 // Build once per advisory snapshot, so list navigation never scans descriptions.
 struct AdvisoryLinks {
 mut:
-	references map[string]int
-	urls map[string]int
+	references map[string][]int
+	commits map[int][]int
+	advisories map[int][]int
 }
 
 fn advisory_links(advs [][]string) AdvisoryLinks {
 	mut links := AdvisoryLinks{}
 	for i, a in advs {
-		if a.len > 5 {
-			for reference in a[5].split(',') {
-				if reference != '' && reference !in links.references { links.references[reference] = i }
-			}
-		}
-		if a.len > 6 {
-			for url in a[6].to_lower().split(',') {
-				if url != '' && url !in links.urls { links.urls[url] = i }
+		for ref in [(a[5] or { '' }), (a[6] or { '' }).to_lower()] {
+			for token in ref.split(',') {
+				if token != '' && i !in links.references[token] { links.references[token] << i }
 			}
 		}
 	}
 	return links
 }
 
-fn (links AdvisoryLinks) find(input string, findings ...string) int {
-	if input.starts_with('https://') { return links.urls[input.to_lower()] or { -1 } }
-	mut first := -1
+fn (links AdvisoryLinks) matches(input string, finding string) []int {
+	if input.starts_with('https://') { return links.references[input.to_lower()] }
+	mut result := []int{}
 	for end in 1 .. input.len + 1 {
-		if i := links.references[input[..end]] {
-			if first < 0 || i < first { first = i }
+		if refs := links.references[input[..end]] {
+			for i in refs {
+				if i !in result { result << i }
+			}
 		}
 	}
-	if first >= 0 { return first }
-	finding := findings[0] or { return -1 }
-	return links.references[finding] or { -1 }
+	if result.len > 1 { result.sort() }
+	for i in links.references[finding] {
+		if i !in result { result << i }
+	}
+	return result
 }
 
-fn adv_of_commit(advs [][]string, commit []string) int {
-	linked := adv_of(advs, commit[0] or { '' })
-	if linked >= 0 { return linked }
-	finding := commit[4] or { return -1 }
-	if finding == '' { return -1 }
-	for i, a in advs {
-		if a.len > 5 && finding in a[5].split(',') { return i }
-	}
-	return -1
+fn (links AdvisoryLinks) find(input string, findings ...string) int {
+	return links.matches(input, findings[0] or { '' })[0] or { -1 }
 }
 
 fn adv_of(advs [][]string, input string) int {
-	if input == '' {
-		return -1
-	}
-	for i, a in advs {
-		if input.starts_with('https://') {
-			if a.len > 6 && a[6].split(',').any(it.to_lower() == input.to_lower()) {
-				return i
-			}
-		} else if a.len > 5 && a[5].split(',').any(it != '' && input.starts_with(it)) {
-			return i
-		}
-	}
-	return -1
+	return advisory_links(advs).find(input)
 }

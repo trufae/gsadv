@@ -162,3 +162,18 @@ fn test_indexed_advisory_links_preserve_first_match() {
 		assert links.find(input) == adv_of(advs, input)
 	}
 }
+
+fn test_work_links_across_reports_commits_and_advisories() {
+	id := 'ANT-2026-ABCDEFGH'
+	advs := [['A', 'draft', '-', 'high', 'First', id],
+		['B', 'published', '-', 'low', 'Second', 'abcdef1234,abcdef1234']]
+	history := [['abcdef1234567890', '', 'Fix ##crash', '', id], ['1234567890', '', 'Other']]
+	entries := [advs, history, [][]string{}, [][]string{}, [['path', 'high', 'UAF', id]]]
+	mut links := advisory_links(advs)
+	links.index_commits(history)
+	assert links.targets(1, 0, entries) == [WorkTarget{0, 1}, WorkTarget{0, 0}, WorkTarget{4, 0}]
+	assert links.targets(0, 1, entries) == [WorkTarget{1, 0}, WorkTarget{4, 0}]
+	assert links.targets(4, 0, entries) == [WorkTarget{0, 0}, WorkTarget{0, 1}, WorkTarget{1, 0}]
+	links.index_commits([])
+	assert links.targets(0, 1, entries).len == 0
+}

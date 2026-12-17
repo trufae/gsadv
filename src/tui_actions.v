@@ -117,6 +117,7 @@ fn tui_actions(api Repository, ctx TuiActionContext) []TuiAction {
 				}
 			}
 		}
+		if view in [0, 1, 4] { actions << action_rows('View', 'O linked reports, commits and advisories') }
 		if ctx.linked_run.id != '' { actions << action_rows('View', 'W open run in Agents') }
 		if ctx.linked_run.has_checkout_diff() { actions << action_rows('View', 'z review checkout changes') }
 		if connected && tui_import_path(view, selected) != '' { actions << action_rows('Advisory drafts', '+ import existing ADVISORY.md') }
