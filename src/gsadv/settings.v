@@ -5,7 +5,7 @@ import os
 pub const agents = ['claude -p', 'codex exec -', 'pmai --progress "\$(cat)"', 'opencode run "\$(cat)"']
 
 const settings_file = '.gsadv.ini'
-pub const ai_execution_git_key = 'gsadv.ai-execution'
+const ai_execution_git_key = 'gsadv.ai-execution'
 pub const default_ai_execution = 'foreground'
 
 pub struct ProjectSetting {
@@ -121,4 +121,29 @@ pub fn setting(name string) ?string {
 	if value := os.getenv_opt('GHADV_${name}') { return value }
 	value, _ := setting_source(name, project_ini()) or { return none }
 	return value
+}
+
+pub fn save_global_ai_execution(value ?string) ! {
+	mut args := ['git', 'config', '--global']
+	if mode := value {
+		args << ['--replace-all', ai_execution_git_key, mode]
+	} else {
+		args << ['--unset-all', ai_execution_git_key]
+	}
+	r := os.exec(args)
+	if r.exit_code != 0 && !(value == none && r.exit_code == 5) {
+		return error(r.output.trim_space())
+	}
+}
+
+pub fn global_ai_execution() ?string {
+	r := os.exec(['git', 'config', '--global', '--get', ai_execution_git_key])
+	if r.exit_code != 0 { return none }
+	return r.output.trim_right('\r\n')
+}
+
+pub fn save_project_setting(path string, key string, value ?string) !map[string]string {
+	text := set_ini(os.read_file(path) or { '' }, key, if v := value { v.trim_space() } else { none })
+	os.write_file(path, text)!
+	return parse_ini(text)
 }

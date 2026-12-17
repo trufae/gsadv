@@ -112,7 +112,13 @@ pub fn (api Repository) suggests_cve(state string, cve string) bool {
 	return api.provider == 'gitlab' || (state in ['draft', 'published'] && cve == '-')
 }
 
-pub fn (api Repository) advisory(id string) !string {
+// advisory returns the fields a frontend can edit.
+pub fn (api Repository) advisory(id string) !Advisory {
+	return parse_advisory(api.advisory_document(id)!)
+}
+
+// advisory_document preserves provider metadata comments for editing and review.
+pub fn (api Repository) advisory_document(id string) !string {
 	api.check_advisory_id(id)!
 	return api.forge().advisory(id)
 }
@@ -144,7 +150,7 @@ pub fn (api Repository) create_advisory(a Advisory) !string {
 pub fn (api Repository) update_advisory(id string, a Advisory) ! {
 	api.check_advisory_id(id)!
 	api.forge().write_advisory(id, a)!
-	text := api.advisory(id) or { return error('Update accepted, but reloading ${id} failed: ${err}') }
+	text := api.advisory_document(id) or { return error('Update accepted, but reloading ${id} failed: ${err}') }
 	saved := parse_advisory(text) or { return error('Update accepted, but the reloaded advisory is invalid: ${err}') }
 	fields := advisory_changes(a, saved)
 	if fields.len > 0 { return error('Update accepted, but the reloaded advisory differs in: ${fields.join(', ')}') }
@@ -158,18 +164,22 @@ fn (api Repository) create_saved_advisory(a Advisory, label string) !string {
 }
 
 pub fn (api Repository) source_text(s Source, with_patch bool) !string {
+	api.check_source(s, false)!
 	return api.forge().source_text(s, with_patch)
 }
 
 pub fn (api Repository) source_field(s Source, field SourceField) !string {
+	api.check_source(s, true)!
 	return api.forge().source_field(s, field)
 }
 
 pub fn (api Repository) update_source_field(s Source, field SourceField, value string) ! {
+	api.check_source(s, true)!
 	api.forge().update_source_field(s, field, value)!
 }
 
 pub fn (api Repository) comment(s Source, body string) !string {
+	api.check_source(s, true)!
 	if body.trim_space() == '' { return error('comment text is empty') }
 	url := api.forge().comment(s, body)!
 	invalidate_pr_comments(s)
@@ -185,6 +195,7 @@ pub fn (api Repository) pr_head_ref(number string) string {
 }
 
 pub fn (api Repository) pr_chat_details(s Source) !PrChatDetails {
+	api.check_source(s, true)!
 	return api.forge().pr_chat_details(s)
 }
 

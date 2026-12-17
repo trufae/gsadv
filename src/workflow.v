@@ -1073,7 +1073,7 @@ fn cmd_import(api Repository, input string) ! {
 }
 
 fn start_advisory_review(api Repository, id string, ctx string, batch bool) !string {
-	orig := api.advisory(id)!
+	orig := api.advisory_document(id)!
 	prompt := render(prompt_review, {
 		'provider': api.provider
 		'repo':     api.repo
@@ -1228,14 +1228,14 @@ fn cmd_similar(api Repository, input string, ctx string, cli Cli) ! {
 		origin = os.real_path(input)
 		evidence = os.read_file(origin)!
 	} else if api.is_advisory(input) {
-		evidence = api.advisory(input)!
+		evidence = api.advisory_document(input)!
 	} else {
 		s, source_evidence := api.source_with_patch(input)!
 		origin = s.label()
 		evidence = source_evidence
 		linked := gsadv.advisory_links(advs).find(if s.kind == 'commit' { s.ref } else { s.url })
 		if linked >= 0 {
-			evidence += '\nLinked advisory:\n' + api.advisory(advs[linked].id)!
+			evidence += '\nLinked advisory:\n' + api.advisory_document(advs[linked].id)!
 		}
 	}
 	prompt := render(prompt_similar, {
@@ -1308,7 +1308,7 @@ fn fix_outcome(session EditSession, reply string) string {
 }
 
 fn cmd_edit(api Repository, id string) ! {
-	text := api.advisory(id)!
+	text := api.advisory_document(id)!
 	resume_edit(gsadv.start_edit(api, id, 'edit', text, '')!, false)!
 }
 

@@ -274,7 +274,7 @@ fn start_preview(view int, entry []string, cache map[string]TuiPreviewResult, pr
 		result <- cached
 	} else {
 		if view == 3 {
-			if cached := gsadv.read_pr_document(gsadv.pr_document_path(ref, kind)) {
+			if cached := gsadv.cached_pr_document(ref, kind) {
 				vf := pr_document_format(kind)
 				if cached.version == tracker_entry(entry).revision() {
 					result <- TuiPreviewResult{text: cached.text, vf: vf}
@@ -317,7 +317,7 @@ fn load_pr_document(api Repository, row []string, kind PrDocumentKind, results c
 }
 
 fn tui_pr_diff(api Repository, row []string) !TuiPreviewResult {
-	cached := gsadv.read_pr_document(gsadv.pr_document_path(row[0], .diff)) or { PrDocument{} }
+	cached := gsadv.cached_pr_document(row[0], .diff) or { PrDocument{} }
 	if cached.version == tracker_entry(row).revision() {
 		return TuiPreviewResult{text: cached.text, vf: .diff}
 	}
@@ -365,7 +365,7 @@ fn load_preview(api Repository, view int, ref string, result chan TuiPreviewResu
 
 fn read_preview(api Repository, view int, ref string) !(string, ViewFormat) {
 	match view {
-		0 { return api.advisory(ref)!, .advisory }
+		0 { return api.advisory_document(ref)!, .advisory }
 		1 { return gsadv.local_commit_text(ref)!, .diff }
 		4 { return os.read_file(ref)!, .markdown }
 		else { return api.source_text(api.source(ref)!, false)!, .markdown }

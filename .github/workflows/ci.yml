@@ -27,6 +27,7 @@ jobs:
           ./gsadv --help
           ./gsadv --version
           v test src
+          v -path "src|@vlib|@vmodules" test test/api_test.v
           python3 test/gitlab_smoke.py ./gsadv
       - name: Package
         run: tar -czf "gsadv-macos-$(uname -m).tar.gz" gsadv VERSION README.md doc
@@ -58,6 +59,7 @@ jobs:
               ./gsadv --help
               ./gsadv --version
               v test src
+              v -path "src|@vlib|@vmodules" test test/api_test.v
               python3 test/gitlab_smoke.py ./gsadv
             '
       - name: Package

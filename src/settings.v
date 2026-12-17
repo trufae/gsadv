@@ -17,19 +17,6 @@ fn setting_choices(key string) []string {
 	}
 }
 
-fn save_global_ai_execution(value ?string) ! {
-	mut args := ['git', 'config', '--global']
-	if mode := value {
-		args << ['--replace-all', gsadv.ai_execution_git_key, mode]
-	} else {
-		args << ['--unset-all', gsadv.ai_execution_git_key]
-	}
-	r := os.exec(args)
-	if r.exit_code != 0 && !(value == none && r.exit_code == 5) {
-		return error(r.output.trim_space())
-	}
-}
-
 // Edit settings and return the keys saved. Keys in live show and receive the
 // value the session uses, which may come from flags or the environment.
 fn settings_tui(mut live map[string]string, groups ...string) []string {
@@ -53,9 +40,9 @@ fn settings_tui(mut live map[string]string, groups ...string) []string {
 		if effective.len == 0 {
 			for k in keys {
 				if k == global_ai_execution {
-					r := os.exec(['git', 'config', '--global', '--get', gsadv.ai_execution_git_key])
-					global_mode = if r.exit_code == 0 { r.output.trim_right('\r\n') } else { gsadv.default_ai_execution }
-					effective[k] = '${global_mode}  (${if r.exit_code == 0 { 'Git global config' } else { 'default' }})'
+					configured := gsadv.global_ai_execution()
+					global_mode = configured or { gsadv.default_ai_execution }
+					effective[k] = '${global_mode}  (${if configured != none { 'Git global config' } else { 'default' }})'
 					continue
 				}
 				default := gsadv.project_settings.filter(it.key == k).map(it.value)[0] or { '' }
@@ -107,7 +94,7 @@ fn settings_tui(mut live map[string]string, groups ...string) []string {
 					}
 				}
 				if name == global_ai_execution {
-					save_global_ai_execution(value) or {
+					gsadv.save_global_ai_execution(value) or {
 						status = 'error: ${err}'
 						continue
 					}
@@ -116,12 +103,10 @@ fn settings_tui(mut live map[string]string, groups ...string) []string {
 					status = 'Saved ${name}.'
 					continue
 				}
-				text := gsadv.set_ini(os.read_file(path) or { '' }, name, if v := value { v.trim_space() } else { none })
-				os.write_file(path, text) or {
+				values = gsadv.save_project_setting(path, name, value) or {
 					status = 'error: ${err}'
 					continue
 				}
-				values = gsadv.parse_ini(text)
 				effective.clear()
 				if name in live {
 					live[name] = if v := value { v.trim_space() } else {

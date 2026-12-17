@@ -64,7 +64,7 @@ fn dispatch_cli(cli Cli, api Repository) ! {
 		}
 		'import' { return cmd_import(api, id) }
 		'show' {
-			original := api.advisory(id)!
+			original := api.advisory_document(id)!
 			if as_json { return cli_json({'id': id, 'text': original}) }
 			return write_cli_output(original)
 		}
@@ -173,12 +173,7 @@ fn cli_tracker_list(cli Cli, api Repository) ! {
 
 fn cli_mark(cli Cli, api Repository) ! {
 	if cli.command == 'marks' {
-		mut marks := api.marks()!.values()
-		marks.sort(a.target < b.target)
-		mut distinct := []Mark{}
-		for mark in marks {
-			if distinct.len == 0 || distinct.last().target != mark.target { distinct << mark }
-		}
+		distinct := api.list_marks()!
 		if cli.has('json') { return cli_json(distinct) }
 		for mark in distinct { println('${mark.target}\t${mark.describe()}') }
 		return

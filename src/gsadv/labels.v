@@ -52,6 +52,7 @@ pub fn validate_tracker_classification(plan TrackerClassification, catalog []Tra
 
 pub fn (api Repository) tracker_labels(target Source) !([]TrackerLabel, []string) {
 	if api.provider != 'github' { return error('Label classification requires a GitHub repository') }
+	api.check_source(target, true)!
 	github := GitHub{api}
 	return github.label_catalog()!, github.issue_labels(target)!
 }
@@ -84,6 +85,7 @@ pub fn (api Repository) label_changes(target Source, plan TrackerClassification)
 // before retrying so a previously created label can be reused.
 pub fn (api Repository) apply_labels(target Source, existing []string, create []NewTrackerLabel) ![]string {
 	if api.provider != 'github' { return error('Label classification requires a GitHub repository') }
+	api.check_source(target, true)!
 	github := GitHub{api}
 	for label in create { github.create_tracker_label(label)! }
 	wanted := [...existing, ...create.map(it.name)]

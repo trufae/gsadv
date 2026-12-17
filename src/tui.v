@@ -559,7 +559,7 @@ fn advisory_tui(api Repository, id string, first string, supplied ...string) !Wo
 	for {
 		match action {
 			'v' {
-				text := if content == '' { api.advisory(id)! } else { content }
+				text := if content == '' { api.advisory_document(id)! } else { content }
 				view_text(text, .advisory)!
 				content = ''
 			}
@@ -1699,8 +1699,7 @@ fn tui(label_override ?string) {
 		if view == tui_unstaged && selected >= 0 && k in ['v', 'e', 'p', 'd'] {
 			entry := active_entries[selected]
 			screen.width = 0
-			path := api.draft_file(entry[3]) or { status = err.msg(); continue }
-			draft := gsadv.read_draft_version(path, entry[2].i64()) or { status = err.msg(); continue }
+			draft := api.review_draft(entry[3], entry[2].i64()) or { status = err.msg(); continue }
 			advisory := draft.kind in ['new', 'review']
 			match k {
 				'v' {
@@ -1712,7 +1711,7 @@ fn tui(label_override ?string) {
 				'e' {
 					edited := edit_document(draft.body, saved) or { status = err.msg(); continue }
 					if edited != draft.body {
-						gsadv.edit_review_draft(path, draft, edited) or { status = err.msg(); continue }
+						api.edit_draft(draft.id, draft.updated, edited) or { status = err.msg(); continue }
 						status = 'Draft saved in Unstaged'
 						draft_focus = entry[3]
 					}
@@ -1722,7 +1721,7 @@ fn tui(label_override ?string) {
 					verb := if advisory { 'Apply advisory draft' } else { 'Post comment' }
 					submission, _ := review_draft_view(entry) or { status = err.msg(); continue }
 					if tui_dialog('${verb} for ${draft.url}? [y/N]\n\n${submission}') != 'y' { continue }
-					outcome := api.submit_review_draft(path, draft, true) or { status = err.msg(); continue }
+					outcome := api.submit_draft(draft.id, draft.updated) or { status = err.msg(); continue }
 					status = if advisory { 'Advisory: ${outcome.result}' } else { 'Comment posted: ${outcome.result}' }
 					if outcome.warnings.len > 0 { tui_dialog(outcome.warnings.join('\n')) }
 					if advisory {
@@ -1733,7 +1732,7 @@ fn tui(label_override ?string) {
 				}
 				'd' {
 					if tui_dialog('Discard draft for ${draft.url}? [y/N]') != 'y' { continue }
-					gsadv.discard_review_draft(path, draft.updated) or { status = err.msg(); continue }
+					api.discard_draft(draft.id, draft.updated) or { status = err.msg(); continue }
 					status = 'Discarded draft for ${draft.url}'
 				}
 				else {}

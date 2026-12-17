@@ -14,7 +14,6 @@ pub:
 	original string
 	advisory_label string
 	edited bool
-pub mut:
 	id string
 }
 
@@ -61,20 +60,25 @@ pub fn (api Repository) review_drafts() ![]ReviewDraft {
 			if !os.exists(path) { continue }
 			return err
 		}
-		mut draft := json2.decode[ReviewDraft](content)!
-		draft.id = name.trim_string_right('.json')
-		drafts << draft
+		draft := json2.decode[ReviewDraft](content)!
+		drafts << ReviewDraft{...draft, id: name.trim_string_right('.json')}
 	}
 	drafts.sort(a.updated > b.updated)
 	return drafts
 }
 
-pub fn (api Repository) draft_file(id string) !string {
+fn (api Repository) draft_file(id string) !string {
 	if !is_full_commit_sha(id) || id.len != 64 { return error('Invalid draft ID') }
 	return os.join_path(api.review_draft_dir(), id + '.json')
 }
 
-pub fn read_draft_version(path string, updated i64) !ReviewDraft {
+// review_draft rejects stale selections before opening a preview or editor.
+pub fn (api Repository) review_draft(id string, updated i64) !ReviewDraft {
+	draft := read_draft_version(api.draft_file(id)!, updated)!
+	return ReviewDraft{...draft, id: id}
+}
+
+fn read_draft_version(path string, updated i64) !ReviewDraft {
 	draft := json2.decode[ReviewDraft](os.read_file(path)!)!
 	if updated != draft.updated { return error('Draft changed. Open the latest version before editing or submitting.') }
 	return draft
@@ -88,16 +92,18 @@ pub fn edited_review_draft(path string) ?ReviewDraft {
 	return none
 }
 
-pub fn edit_review_draft(path string, draft ReviewDraft, body string) ! {
+pub fn (api Repository) edit_draft(id string, updated i64, body string) ! {
+	path := api.draft_file(id)!
 	if body.trim_space() == '' { return error('Draft is empty. Use Discard to remove it.') }
 	mut guard := acquire_local_guard(path + '.lock')!
 	defer { guard.release() }
-	read_draft_version(path, draft.updated)!
-	updated := time.now().unix_milli()
-	write_private_file(path, json2.encode(ReviewDraft{...draft, body: body, edited: true, updated: if updated > draft.updated { updated } else { draft.updated + 1 }}))!
+	draft := read_draft_version(path, updated)!
+	now := time.now().unix_milli()
+	write_private_file(path, json2.encode(ReviewDraft{...draft, body: body, edited: true, updated: if now > updated { now } else { updated + 1 }}))!
 }
 
-pub fn discard_review_draft(path string, updated i64) ! {
+pub fn (api Repository) discard_draft(id string, updated i64) ! {
+	path := api.draft_file(id)!
 	mut guard := acquire_local_guard(path + '.lock')!
 	defer { guard.release() }
 	read_draft_version(path, updated)!
@@ -109,6 +115,14 @@ pub struct DraftSubmission {
 pub:
 	result string
 	warnings []string
+}
+
+// submit_draft uses the saved body and checks the version again under the
+// submission lock. The caller is responsible for obtaining confirmation.
+pub fn (api Repository) submit_draft(id string, updated i64) !DraftSubmission {
+	path := api.draft_file(id)!
+	draft := read_draft_version(path, updated)!
+	return api.submit_review_draft(path, draft, true)
 }
 
 // A remote write may have succeeded even if local cleanup fails. Return
@@ -123,7 +137,7 @@ pub fn (api Repository) submit_review_draft(path string, draft ReviewDraft, chec
 	if check_version { read_draft_version(path, draft.updated)! }
 	if draft.body.trim_space() == '' { return error('Draft is empty') }
 	result := match draft.kind {
-		'review' { apply_review_proposal(api, draft.url, draft.original, draft.body)! }
+		'review' { api.apply_review_proposal(draft.url, draft.original, draft.body)! }
 		'new' { api.create_saved_advisory(parse_advisory(draft.body)!, draft.advisory_label)! }
 		else {
 			comment_target := api.discussion_source(draft.url, .mixed)!
@@ -136,14 +150,14 @@ pub fn (api Repository) submit_review_draft(path string, draft ReviewDraft, chec
 	return DraftSubmission{result, warnings}
 }
 
-pub fn apply_review_proposal(api Repository, id string, original_text string, proposal_text string) !string {
+pub fn (api Repository) apply_review_proposal(id string, original_text string, proposal_text string) !string {
 	api.check_advisory_id(id)!
 	lock_id := if api.provider == 'gitlab' { gitlab_iid(id)!.u64().str() } else { id }
 	mut advisory_guard := acquire_local_guard(api.state_path('advisory-write-v1', lock_id) + '.lock')!
 	defer { advisory_guard.release() }
 	original := parse_advisory(original_text)!
 	proposal := parse_advisory(proposal_text)!
-	current := parse_advisory(api.advisory(id)!)!
+	current := api.advisory(id)!
 	if advisory_changes(current, proposal).len == 0 { return 'unchanged' }
 	if advisory_changes(original, current).len > 0 { return error('advisory changed since review; rerun the review for ${id}') }
 	api.update_advisory(id, proposal)!

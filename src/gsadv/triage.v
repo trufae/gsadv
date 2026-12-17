@@ -140,3 +140,15 @@ pub fn (api Repository) clear_mark(target string) ! {
 		if os.exists(path) { return err }
 	}
 }
+
+// list_marks returns each target once, including GitLab disclosure issues
+// that are indexed by both URL and disclosure ID in marks().
+pub fn (api Repository) list_marks() ![]Mark {
+	mut marks := api.marks()!.values()
+	marks.sort(a.target < b.target)
+	mut distinct := []Mark{}
+	for mark in marks {
+		if distinct.len == 0 || distinct.last().target != mark.target { distinct << mark }
+	}
+	return distinct
+}

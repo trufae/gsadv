@@ -4,6 +4,7 @@ import os
 import net.urllib
 import time
 
+@[noinit]
 pub struct Source {
 pub:
 	repo string
@@ -282,4 +283,13 @@ pub fn commit_severity(subject string) string {
 		}
 	}
 	return ''
+}
+
+// A frontend can hold sources from several projects at once. Never send
+// another project's issue number to the selected repository.
+fn (api Repository) check_source(s Source, discussion bool) ! {
+	if s.provider != api.provider || s.host != api.host || s.repo.to_lower() != api.repo.to_lower() {
+		return error('source does not belong to ${api.url()}')
+	}
+	if discussion && s.kind == 'commit' { return error('expected an issue or PR/MR URL') }
 }
