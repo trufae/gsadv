@@ -39,8 +39,25 @@ fn release_icon(state string) string {
 }
 
 const commit_advisory_width = 22
+const commit_details_width = 80
 
-fn commit_row(c []string, a []string, w int) string {
+fn commit_author_cell(author string, w int) string {
+	return table_cell(if author == '' { '-' } else { author }, if w < 96 { 15 } else { 20 }) + ' '
+}
+
+fn commit_columns(w int) string {
+	if w < 40 { return 'SUBJECT' }
+	prefix := ' '.repeat(tui_text_width(severity_icon('')) + 1) + '${'COMMIT':-10} '
+	if w < commit_details_width { return prefix + 'SUBJECT' }
+	return '${prefix}${'DATE':-10} ${commit_author_cell('AUTHOR', w)}${table_cell('ADVISORY', commit_advisory_width)} SUBJECT'
+}
+
+@[params]
+struct CommitRowOptions {
+	show_author bool = true
+}
+
+fn commit_row(c []string, a []string, w int, options CommitRowOptions) string {
 	if c.len < 3 {
 		return clip_line(c.join(' '), line_width(w))
 	}
@@ -58,13 +75,14 @@ fn commit_row(c []string, a []string, w int) string {
 	} else {
 		gsadv.commit_severity(c[2])
 	}
-	line := if w < 40 { c[2] } else if w < 80 {
+	line := if w < 40 { c[2] } else if w < commit_details_width {
 		mark := if linked { color(a[1], label) + ' ' } else if draft { '📝 ' } else { '' }
 		'${severity_icon(severity)} ${c[0]#[..10]} ${mark}${c[2]}'
 	} else {
+		author := if options.show_author { commit_author_cell(c[5] or { '' }, w) } else { '' }
 		cell := table_cell(label, commit_advisory_width)
 		mark := if linked { color(a[1], cell) } else if draft { cell } else { term.dim(cell) }
-		'${severity_icon(severity)} ${c[0]#[..10]} ${c[1]} ${mark} ${c[2]}'
+		'${severity_icon(severity)} ${c[0]#[..10]} ${c[1]} ${author}${mark} ${c[2]}'
 	}
 	return clip_line(line, line_width(w))
 }

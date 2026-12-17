@@ -347,9 +347,10 @@ def main():
             if subject.startswith('Tagged fix'):
                 (root / 'preview-fixture.txt').write_text('Local commit preview fixture\n')
                 subprocess.run(['git', '-C', str(root), 'add', 'preview-fixture.txt'], check=True)
+            # Keep the author distinct from the committer and outside the /fix filter.
             subprocess.run(['git', '-C', str(root), '-c', 'user.name=Fixture',
                             '-c', 'user.email=fixture@example.invalid', 'commit', '--allow-empty',
-                            '-qm', subject], check=True)
+                            '--author', 'Ada Smith <ada@example.invalid>', '-qm', subject], check=True)
             if subject == 'Prepare fixture release':
                 subprocess.run(['git', '-C', str(root), 'tag', 'fixture-latest'], check=True)
                 subprocess.run(['git', '-C', str(root), '-c', 'user.name=Fixture',
@@ -817,6 +818,8 @@ if path.name == 'view.md':
         until('local git:')
         os.write(master, b'H')
         commits = until('[commits 3]')
+        assert re.search(r'DATE +AUTHOR +ADVISORY +SUBJECT', commits), commits
+        assert commits.count('Ada Smith') >= 3, commits
         assert re.search(r'\[commits 3\].*\| 🐛 issues\b.*\| 🔀 MRs\b.*\| 🛡️ disclosures\b.*\| 📋 Reports\b.*\| 📌 Follow-ups\b', commits), commits
         separator = '── fixture-latest, fixture-v1 ─'
         assert '── fixture-head ─' in commits, commits

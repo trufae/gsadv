@@ -210,7 +210,8 @@ fn test_commit_advisory() ! {
 	os.chdir(repo)!
 	git := ['git', '-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'commit.gpgsign=false']
 	os.exec(['git', 'init', '-q'])
-	os.exec([...git, 'commit', '-q', '--allow-empty', '-m', 'Fix it ##crash\n\n* OSS-SCAN - ANT-2026-ABCDEFGH'])
+	os.exec([...git, 'commit', '-q', '--allow-empty', '--author', 'Ana Pérez <ana@example.invalid>',
+		'-m', 'Fix it ##crash\n\n* OSS-SCAN - ANT-2026-ABCDEFGH'])
 	os.exec([...git, 'commit', '-q', '--allow-empty', '-m', 'Unrelated'])
 	os.write_file(os.join_path(dir, 'REPORT.md'), 'report')!
 	assert gsadv.commit_advisory('HEAD~1') == ''
@@ -222,6 +223,7 @@ fn test_commit_advisory() ! {
 	os.exec([...git, 'commit', '-q', '--allow-empty', '-m', 'Other fix ##crash'])
 	rows := gsadv.commits()!.map(commit_record(it))
 	assert rows.len == 2 && rows[0][3] == '' && rows[1][3] == os.join_path(dir, 'ADVISORY.md')
+	assert rows[1][2] == 'Fix it ##crash' && rows[1][5] == 'Ana Pérez'
 	assert rows[1][4] == 'ANT-2026-ABCDEFGH'
 	assert commit_row(rows[1], []string{}, 100).contains('📝 ADVISORY.md')
 	assert commit_row(rows[1], []string{}, 60).contains('📝 Fix it')

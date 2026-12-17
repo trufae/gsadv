@@ -137,6 +137,7 @@ pub:
 	subject string
 	advisory_path string
 	finding_id string
+	author string
 }
 
 // commits uses the configured grep for the current checkout.
@@ -146,7 +147,8 @@ pub fn commits() ![]Commit {
 
 pub fn matching_commits(grep string) ![]Commit {
 	// Frame both ends of each record so diagnostics before a commit stay separate.
-	mut args := ['git', 'log', '-z', '-n', '2000', '--format=%x00%H%x09%as%x09%s%x09%b']
+	// Use a unit separator so tabs in names and subjects stay in their fields.
+	mut args := ['git', 'log', '-z', '-n', '2000', '--format=%x00%H%x1f%as%x1f%an%x1f%s%x1f%b']
 	if grep != '' { args << ['-E', '--grep=${grep}'] }
 	r := os.exec(args)
 	if r.exit_code != 0 {
@@ -156,15 +158,22 @@ pub fn matching_commits(grep string) ![]Commit {
 	mut indexed := false
 	mut rows := []Commit{}
 	for entry in r.output.split('\x00') {
-		f := entry.trim_left('\n').split_nth('\t', 4)
-		if f.len < 3 || !is_full_commit_sha(f[0]) { continue }
-		id := ant_id(f[2] + '\n' + f#[3..].join(''))
+		f := entry.trim_left('\n').split_nth('\x1f', 5)
+		if f.len != 5 || !is_full_commit_sha(f[0]) { continue }
+		id := ant_id(f[3] + '\n' + f[4])
 		if id != '' && !indexed {
 			finding_dirs(reports_base(), mut findings)
 			indexed = true
 		}
 		path := os.join_path(findings[id] or { '' }, 'ADVISORY.md')
-		rows << Commit{f[0], f[1], f[2], if id in findings && os.is_file(path) { path } else { '' }, id}
+		rows << Commit{
+			sha: f[0]
+			date: f[1]
+			author: f[2]
+			subject: f[3]
+			advisory_path: if id in findings && os.is_file(path) { path } else { '' }
+			finding_id: id
+		}
 	}
 	return rows
 }

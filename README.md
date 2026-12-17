@@ -275,6 +275,9 @@ Requests take priority in mixed messages. Bot comments and quoted text are ignor
 The commits tab only lists commits whose message matches the `grep` setting,
 a `git log -E --grep` regex such as `##(crash|security|vuln|sandbox)`;
 it is empty by default, which shows all commits.
+At 80 columns or wider, the Commits tab shows the Git author's name between
+the date and advisory. Narrower terminals show the selected commit's author
+in the status line. Use `/` to filter by name, even when the column is clipped.
 Local Git tags through the oldest displayed commit appear as separator lines, even
 when their tagged commits are filtered out. Selection and previews skip the separators.
 Commit previews and reviews show the diff against the first parent of a merge.

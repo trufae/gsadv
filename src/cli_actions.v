@@ -29,7 +29,8 @@ fn dispatch_cli(cli Cli, api Repository) ! {
 			for commit in gsadv.commits()! {
 				index := links.find(commit.sha, commit.finding_id)
 				adv := if index >= 0 { advisory_record(advs[index]) } else { []string{} }
-				println(marked_row(commit_row(commit_record(commit), adv, 999), mark_symbol(marks[gsadv.invalid_key(commit.sha)].kind), 999))
+				line := commit_row(commit_record(commit), adv, 999, show_author: false)
+				println(marked_row(line, mark_symbol(marks[gsadv.invalid_key(commit.sha)].kind), 999))
 			}
 		}
 		'issues', 'prs', 'watch' { return cli_tracker_list(cli, api) }

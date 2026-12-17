@@ -39,7 +39,7 @@ fn tracker_entry(entry []string) TrackerItem {
 }
 
 fn commit_record(commit Commit) []string {
-	return [commit.sha, commit.date, commit.subject, commit.advisory_path, commit.finding_id]
+	return [commit.sha, commit.date, commit.subject, commit.advisory_path, commit.finding_id, commit.author]
 }
 
 fn follow_up_record(item FollowUp) []string {

@@ -139,6 +139,28 @@ fn test_rows_fit_every_width() {
 	assert issue_row(entry, []string{}, 999, 0, true).starts_with('#7       PR    open           3 ')
 }
 
+fn test_commit_author_column() {
+	entry := ['abcdef0123456789', '2026-11-09', 'Fix parser', '', '', '李 Ming']
+	advisory := ['GHSA-abcd-efgh-ijkl', 'draft', '-', 'high', 'Parser']
+	for width in [80, 95, 96, 140] {
+		header := marked_row(commit_columns(width), '', width)
+		line := term.strip_ansi(marked_row(commit_row(entry, advisory, width), '', width))
+		for label, value in {'AUTHOR': entry[5], 'ADVISORY': advisory[0], 'SUBJECT': entry[2]} {
+			assert header.contains(label) && line.contains(value)
+			assert tui_text_width(line.all_before(value)) == tui_text_width(header.all_before(label))
+		}
+	}
+	assert !commit_columns(79).contains('AUTHOR')
+	assert !commit_row(entry, advisory, 79).contains(entry[5])
+	assert !commit_row(entry, advisory, 999, show_author: false).contains(entry[5])
+	long := ['abcdef0123456789', '2026-11-09', 'Fix parser', '', '', '界'.repeat(12) + ' Smith']
+	assert commit_row(long, advisory, 80).contains('…')
+	mut list := TuiList{}
+	list.rebuild([entry, long], [], TuiLinks{}, 1)
+	list.filter([entry, long], 'smith', 'all')
+	assert list.visible == [1]
+}
+
 fn test_tracker_metadata_in_responsive_rows() {
 	entry := ['https://example.com/pull/42', '42', 'MR', 'opened', 'Fix parser', '3', '2026-12-05T12:30:46Z', 'parser-dev']
 	for width in [tracker_details_width(), 100, 110, 140] {

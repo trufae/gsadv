@@ -22,7 +22,7 @@ Views, switched forward with `tab` and backward with `shift-tab`:
 
 | View | Shows |
 | --- | --- |
-| commits | commits matching `GSADV_GREP` (empty: all of the latest 2000), date, subject, linked advisory, and non-selectable Git tag separators |
+| commits | commits matching `GSADV_GREP` (empty: all of the latest 2000), date, Git author name, linked advisory, subject, and non-selectable Git tag separators |
 | issues | issues matching `GSADV_LABEL` (default `cve`, or `gsadv tui <label>`), number, state, linked advisory and title |
 | PRs / MRs | pull/merge requests matching the same label, number, state, linked advisory and title |
 | advisories / disclosures | advisory ID, state, CVE ID, severity and summary |

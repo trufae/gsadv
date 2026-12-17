@@ -1305,9 +1305,7 @@ fn tui(label_override ?string) {
 		} else if view == tui_agents {
 			'${'DATE':-10} ${'STATE':-12} TASK / TARGET'
 		} else if view == 1 {
-			if w < 40 { 'SUBJECT' } else if w < 80 { '   COMMIT     SUBJECT' } else {
-				'   ${'COMMIT':-10} ${'DATE':-10} ${table_cell('ADVISORY', commit_advisory_width)} SUBJECT'
-			}
+			commit_columns(w)
 		} else {
 			tracker_columns(w)
 		}
@@ -1398,6 +1396,10 @@ fn tui(label_override ?string) {
 			'Pending draft · u opens drafts'
 		} else { '' }
 		mut status_parts := []string{}
+		if w < commit_details_width && view == 1 && selected >= 0 && status == '' && pending_action == '' {
+			author := active_entries[selected][5] or { '' }
+			if author != '' { status_parts << author }
+		}
 		if w < tracker_details_width() && view in [2, 3] && selected >= 0 && status == '' && pending_action == '' {
 			date, author := tracker_row_details(active_entries[selected])
 			status_parts << '${date} ${author}'
