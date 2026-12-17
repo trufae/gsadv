@@ -1410,11 +1410,11 @@ fn tui(label_override ?string) {
 		} else if id != '' {
 			cve := match advs[ai][2] {
 				'requested*' { 'CVE request recorded locally. Ctrl+R reload, s status' }
-				'-' { if api.provider == 'gitlab' { 'no CVE referenced' } else { 'no CVE assigned; request status unknown' } }
+				'-' { if api.provider == 'gitlab' { 'no CVE referenced' } else { if lifecycle.any(it.starts_with('c ')) { 'c request CVE · s status' } else { 'no CVE assigned' } } }
 				else { if api.provider == 'gitlab' { 'CVE references: ' + advs[ai][2] } else { advs[ai][2] } }
 			}
 			visibility := if advs[ai].len > 7 && advs[ai][7] != '' { advs[ai][7] + ' | ' } else { '' }
-			if view == 0 { release_hint(advs[ai]) + ' | ' } else { '' } + '${id} | ${advs[ai][1]} | ${visibility}${cve}'
+			'${id} | ${advs[ai][1]} | ${visibility}${cve}' + if view == 0 { ' | ' + release_hint(advs[ai]) } else { '' }
 		} else if !loaded[view] && loading != '' {
 			loading
 		} else {

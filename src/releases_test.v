@@ -39,7 +39,7 @@ fn test_gitlab_future_releases_are_not_released() ! {
 fn test_fixed_version_columns_filter_and_refresh() {
 	mut a := ['GHSA-abcd-efgh-ijkl', 'draft', '-', 'high', 'Bounds check', 'abcdef1234', '', '',
 		'1.2.0', 'parser: < 1.2.0', 'no release', '1.2.0 (no release)']
-	for width in [80, 119, 120, 160, 999] {
+	for width in [80, 95, 96, 119, 120, 160, 999] {
 		line := term.strip_ansi(row(a, width))
 		header := advisory_columns(width)
 		assert line.contains('1.2.0') && line.contains('🔴')
@@ -53,7 +53,7 @@ fn test_fixed_version_columns_filter_and_refresh() {
 			for g in line.all_before(value).graphemes() { offset += cell_width(g) }
 			assert offset == header.index(label) or { -1 }
 		}
-		assert header.contains('CVE') == (width >= 120)
+		assert header.contains('CVE') == (width >= 96)
 	}
 	mut list := TuiList{}
 	list.rebuild([a], [a], advisory_links([a]), 0)

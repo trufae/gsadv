@@ -153,17 +153,20 @@ fn row(r []string, w int) string {
 		return clip_line(r.join(' '), line_width(w))
 	}
 	summary := if r.len > 7 && r[7] != '' { '[${r[7]}] ' + r[4] } else { r[4] }
+	if w < 40 { return clip_line(summary, line_width(w)) }
+	icon := severity_icon(r[3])
+	if w < 80 { return clip_line('${icon} ${r[0]} ${color(r[1], r[1])} ${summary}', line_width(w)) }
 	fixed := if w >= 500 { fixed_in(r) } else { table_cell(fixed_in(r), 14) }
-	cve := if w >= 500 { r[2] } else { table_cell(r[2], 15) }
+	accent := match r[2] { '-' { '2' } 'requested*' { '33' } else { '32' } }
+	cve := tui_accent(if w >= 500 { '${r[2]:-15}' } else { table_cell(r[2], 15) }, accent)
+	metadata := advisory_metadata(w, cve, r[3])
 	released := table_cell(release_icon(release_state(r)), 7)
-	line := if w < 40 { summary } else if w < 80 {
-		'${severity_icon(r[3])} ${r[0]} ${color(r[1], r[1])} ${summary}'
-	} else if w < 120 {
-		'${severity_icon(r[3])} ${r[0]:-20} ${color(r[1], '${r[1]:-10}')} ${fixed:-14} ${released} ${summary}'
-	} else {
-		'${severity_icon(r[3])} ${r[0]:-20} ${color(r[1], '${r[1]:-10}')} ${cve:-15} ${r[3]:-9} ${fixed:-14} ${released} ${summary}'
-	}
-	return clip_line(line, line_width(w))
+	return clip_line('${icon} ${r[0]:-20} ${color(r[1], '${r[1]:-10}')} ${metadata}${fixed:-14} ${released} ${summary}', line_width(w))
+}
+
+fn advisory_metadata(w int, cve string, severity string) string {
+	if w < 96 { return '' }
+	return if w < 120 { '${cve} ' } else { '${cve} ${severity:-9} ' }
 }
 
 fn table_cell(text string, width int) string {
@@ -178,6 +181,6 @@ fn table_cell(text string, width int) string {
 fn advisory_columns(w int) string {
 	if w < 40 { return 'SUMMARY' }
 	if w < 80 { return '   ADVISORY STATE SUMMARY' }
-	metadata := if w < 120 { '' } else { '${'CVE':-15} ${'SEVERITY':-9} ' }
+	metadata := advisory_metadata(w, '${'CVE':-15}', 'SEVERITY')
 	return '   ${'ADVISORY':-20} ${'STATE':-10} ${metadata}${'FIXED IN':-14} RELEASE SUMMARY'
 }
