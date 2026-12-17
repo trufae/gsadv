@@ -141,13 +141,8 @@ fn (mut panel TuiProgress) handle(k string) ?string {
 		panel.rows.clear()
 		return none
 	}
+	if next := list_move(k, panel.sel, panel.rows.len, 10) { panel.sel = next; return none }
 	match k {
-		'j', '\x1b[B', preview_scroll_down { panel.sel++ }
-		'k', '\x1b[A', preview_scroll_up { panel.sel-- }
-		'J', '\x1b[6~' { panel.sel += 10 }
-		'K', '\x1b[5~' { panel.sel -= 10 }
-		'g' { panel.sel = 0 }
-		'G' { panel.sel = panel.rows.len - 1 }
 		'P', 'q', '\x1b', '\x03', '\x04' { panel.active = false }
 		'\n', '\r' {
 			panel.active = false
@@ -157,6 +152,5 @@ fn (mut panel TuiProgress) handle(k string) ?string {
 		}
 		else {}
 	}
-	panel.sel = int_max(0, int_min(panel.sel, panel.rows.len - 1))
 	return none
 }

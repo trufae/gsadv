@@ -178,12 +178,9 @@ fn action_panel(title string, detail string, actions []TuiAction, initial ...int
 		footer << 'Choose a key or Enter · ↑/↓ move · Esc back'
 		screen.draw(list_frame(layout, [term.bold(title), detail], body, footer), w, h)
 		pressed := key(w, h)
+		if next := list_move(pressed, selection, ordered.len, layout.page) { selection = next; continue }
 		match pressed {
 			'\n', '\r' { return ordered[selection].key }
-			'j', '\x1b[B' { selection++ }
-			'k', '\x1b[A' { selection-- }
-			'J', '\x1b[6~' { selection += layout.page }
-			'K', '\x1b[5~' { selection -= layout.page }
 			'q', '\x1b', '\x03', '\x04' { return '' }
 			else { if ordered.any(it.key == pressed) { return pressed } }
 		}

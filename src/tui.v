@@ -94,6 +94,19 @@ fn tui_layout(height int, headers int, footers int) TuiLayout {
 	return TuiLayout{head, h - head - foot, foot}
 }
 
+fn list_move(k string, pos int, count int, step int) ?int {
+	next := match k {
+		'j', '\x1b[B', preview_scroll_down { pos + 1 }
+		'k', '\x1b[A', preview_scroll_up { pos - 1 }
+		'J', '\x1b[6~' { pos + step }
+		'K', '\x1b[5~' { pos - step }
+		'g' { 0 }
+		'G' { count - 1 }
+		else { return none }
+	}
+	return int_max(0, int_min(next, count - 1))
+}
+
 fn list_top(top int, sel int, count int, page int) int {
 	return int_min(int_max(0, count - page), int_max(0, int_min(int_max(top, sel - page + 1), sel)))
 }
@@ -782,11 +795,8 @@ fn credits_tui(api Repository, id string) ! {
 				else { continue }
 			}
 		}
+		if next := list_move(k, sel, credits.len, 10) { sel = next; continue }
 		match k {
-			'j', '\x1b[B' { sel++ }
-			'k', '\x1b[A' { sel-- }
-			'J', '\x1b[6~' { sel += 10 }
-			'K', '\x1b[5~' { sel -= 10 }
 			'?' {
 				screen.width = 0
 				credit_role_picker('') or {}
@@ -1520,8 +1530,9 @@ fn tui(label_override ?string) {
 			}
 			continue
 		}
-		mut show_input := input
 		status = ''
+		if next := list_move(k, sel[view], n, 10) { sel[view] = next; continue }
+		mut show_input := input
 		mut fix_command := ''
 		mut follow_up_fix := false
 		if k == 'a' {
@@ -1913,12 +1924,6 @@ fn tui(label_override ?string) {
 				}
 				split = true
 			}
-			'j', '\x1b[B' { sel[view]++ }
-			'k', '\x1b[A' { sel[view]-- }
-			'J', '\x1b[6~' { sel[view] += 10 }
-			'K', '\x1b[5~' { sel[view] -= 10 }
-			'g' { sel[view] = 0 }
-			'G' { sel[view] = int_max(0, n - 1) }
 			'\t', '\x1b[Z', 'l', 'h', 'H', 'L' {
 				// Jump to a linked entry in the destination view when there is one.
 				step := if k in ['\t', 'l'] { 1 } else { tabs.len - 1 }

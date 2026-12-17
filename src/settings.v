@@ -193,10 +193,9 @@ fn settings_tui(mut live map[string]string, groups ...string) []string {
 			key_hints(['j/k move', 'Enter edit', 'Space cycle', 'd reset', 'q/Esc back'], width)]), w, h)
 		k := key(w, h)
 		status = ''
+		if next := list_move(k, sel, keys.len, 10) { sel = next; continue }
 		match k {
 			'q', '\x1b', '\x03', ',' { return saved }
-			'j', '\x1b[B' { sel++ }
-			'k', '\x1b[A' { sel-- }
 			'\n', '\r', ' ', 'd' {
 				name := keys[sel]
 				mut value := ?string(none)
