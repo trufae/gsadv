@@ -106,12 +106,13 @@ def checks(binary, root, provider, scenario):
     state = 'open' if provider == 'github' else 'opened'
     env = {'GSADV_PROVIDER': provider, 'GSADV_LABEL': 'security'}
     with Terminal(binary, root, 'tui', size=(200, 30), extra_env=env) as ui:
-        ui.expect(f'{title} 1 ({state})')
+        # Only the selected tab shows its item count and state.
+        ui.expect('a actions')
+        ui.send('H\t\t')
+        ui.expect(f'[{title} 1 ({state})]')
         assert {c['state'] for c in calls(root)} == {state}
         if provider == 'github':
             assert len(calls(root)) == 1
-        # Select the PR/MR tab directly even if startup is still on Reports.
-        ui.send('H\t\t')
         ui.expect('Labelled pull')
         set_label(ui, '')
         if scenario == 'late-pull':
@@ -205,10 +206,10 @@ def checks(binary, root, provider, scenario):
     cache_files = list((root / 'cache' / 'gsadv' / 'issues-v1').glob('*.json'))
     assert cache_files and all(p.stat().st_mode & 0o777 == 0o600 for p in cache_files)
     with Terminal(binary, root, 'tui', size=(200, 30), extra_env=dict(env, GSADV_LABEL='')) as ui:
-        ui.expect(f'{title} {count} ({state})')
-        wait_for_page(ui, root, 2, start=before)
-        ui.send('\x1b[Z')
+        ui.expect('a actions')
+        ui.send('H\t\t')
         ui.expect(f'[{title} {count} ({state})]')
+        wait_for_page(ui, root, 2, start=before)
         ui.send('G')
         ui.expect(f'Unfiltered pull {count}')
         (root / 'hold-page').unlink()

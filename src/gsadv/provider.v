@@ -53,13 +53,13 @@ pub fn (api Repository) pr_review_statuses(numbers []u64) !map[u64]PrReviewStatu
 }
 
 pub fn (api Repository) is_advisory(input string) bool {
-	return if api.provider == 'gitlab' { input.starts_with('GL-') } else { input.starts_with('GHSA-') }
+	return if api.provider == 'gitlab' { input.starts_with('GL-') } else { input.to_upper().starts_with('GHSA-') }
 }
 
 pub fn (api Repository) check_advisory_id(id string) ! {
 	if api.provider == 'gitlab' {
 		gitlab_iid(id)!
-	} else if !id.starts_with('GHSA-') || id.len == 5 || !id.bytes().all(it.is_alnum() || it == `-`) {
+	} else if !api.is_advisory(id) || id.len == 5 || !id.bytes().all(it.is_alnum() || it == `-`) {
 		return error('expected a GitHub advisory ID such as GHSA-xxxx-yyyy-zzzz')
 	}
 }

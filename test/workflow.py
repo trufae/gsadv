@@ -57,6 +57,9 @@ if name == 'gh':
         if not os.environ.get('GH_DROP_SAVE'):
             (root / 'saved.json').write_text(payload)
         print('GHSA-test')
+    elif any('/comments?' in arg for arg in args):
+        # The discussion endpoint emits one JSON object per comment.
+        print(json.dumps(dict(author='reviewer', body='Checked the patch.')))
     elif '--paginate' in args:
         summary = 'Test advisory'
         if (root / 'saved.json').exists():

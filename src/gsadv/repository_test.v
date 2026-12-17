@@ -62,3 +62,14 @@ fn test_repository_detection_selects_remote_without_network_requests() ! {
 	assert os.exec(['git', 'remote', 'rename', 'origin', 'fork']).exit_code == 0
 	if _ := resolve_repository('', '', '', '') { assert false, 'ambiguous remotes selected silently' }
 }
+
+fn test_github_ids_accept_case_variations_for_existing_receipts() ! {
+	api := repository_location('owner/repo', 'github', '')!
+	assert api.is_advisory('ghsa-TEST')
+	api.check_advisory_id('ghsa-TEST')!
+	assert api.state_path('cve-requests', 'ghsa-TEST') == api.state_path('cve-requests', 'GHSA-test')
+	for id in ['ghsa-', 'GHSA-a/b', 'GL-42'] {
+		api.check_advisory_id(id) or { continue }
+		assert false, id
+	}
+}

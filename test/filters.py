@@ -33,6 +33,8 @@ else:
     endpoint = next(a for a in args if a.startswith('repos/'))
     if endpoint == 'repos/owner/repo/security-advisories?per_page=100':
         print((root / 'advisories').read_text(), end='')
+    elif '/comments?' in endpoint:
+        pass
     elif endpoint.startswith('repos/owner/repo/issues?'):
         print((root / 'issues').read_text(), end='')
     else:
@@ -44,14 +46,14 @@ def filter_text(ui, text):
     ui.send('/')
     ui.expect('Filter text:')
     ui.send(text + '\n')
-    return ui.expect('/ text')
+    return ui.expect('/ filter')
 
 
 def selected_advisory(ui, identifier):
     ui.send('a')
-    ui.expect('Advisory ' + identifier + ':')
+    ui.expect(identifier + ' | ')
     ui.send('\x1b')
-    ui.expect('/ text')
+    ui.expect('/ filter')
 
 
 def checks(binary, root):
@@ -88,8 +90,8 @@ def checks(binary, root):
         selected_advisory(ui, 'GHSA-two')
         ui.send('f')
         ui.expect('No matches.')
-        ui.send('a')
-        ui.expect('no item selected')
+        ui.send('\n')
+        ui.expect('no item selected to preview')
         ui.send('F')
         ui.expect('advisories 1 (all)')
         for cancel in ['\x1b', '\x03', '\x04']:
@@ -116,14 +118,14 @@ def checks(binary, root):
         ui.send('\n')
         ui.expect('Selected commit: ' + '3' * 40)
         ui.send('q')
-        ui.expect('/ text')
+        ui.expect('/ filter')
         selected_advisory(ui, 'GHSA-three')
         filter_text(ui, 'ghsa-two')
         selected_advisory(ui, 'GHSA-two')
         ui.send('\n')
         ui.expect('Selected commit: ' + '2' * 40)
         ui.send('q')
-        ui.expect('/ text')
+        ui.expect('/ filter')
         ui.send('\t')
         ui.expect('[issues 4 (open)]')
         selected_advisory(ui, 'GHSA-two')
@@ -132,7 +134,7 @@ def checks(binary, root):
         ui.send('\n')
         ui.expect('repos/owner/repo/issues/3')
         ui.send('q')
-        ui.expect('/ text')
+        ui.expect('/ filter')
         selected_advisory(ui, 'GHSA-three')
 
         # Each tab retains its query; linking cannot select a hidden destination row.
