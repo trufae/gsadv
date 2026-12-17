@@ -134,7 +134,7 @@ fn test_report_state_icons_fit_the_column() {
 	assert report_state_cell('', false) == ' '.repeat(report_state_width)
 }
 
-fn test_report_type_stats_follow_visible_order_and_count_each_report_once() {
+fn test_report_type_stats_follow_filters_and_count_each_report_once() {
 	mut reports := [
 		['a', 'high', 'UAF', 'a', '', '', '', '', '', 'confirmed advisory'],
 		['b', 'high', 'UAF', 'b', '', '', '', '', '', 'working'],
@@ -157,22 +157,24 @@ fn test_report_type_stats_follow_visible_order_and_count_each_report_once() {
 	}, 4)
 	list.filter(reports, '', 'high')
 	assert report_type_stats(reports, list.visible, list.marks) == [
-		ReportTypeStats{'UAF', 3, 1, 0},
-		ReportTypeStats{'-', 1, 0, 6},
-		ReportTypeStats{'OOM', 3, 2, 5},
-		ReportTypeStats{'HANG', 2, 2, 3},
+		ReportTypeStats{'UAF', 3, 1},
+		ReportTypeStats{'-', 1, 0},
+		ReportTypeStats{'OOM', 3, 2},
+		ReportTypeStats{'HANG', 2, 2},
 	]
-	// Solving the pinned report reorders the types. Enter still jumps to
-	// the first open UAF, skipping both the pin and the confirmed report.
+	// Solving the pinned report reorders the types. Enter still filters by UAF.
 	mut types := TuiReportTypes{active: true}
 	types.update(reports, list)
 	reports[5][9] = 'fixed-old'
 	types.update(reports, list)
 	assert types.sel == 2 && types.rows[types.sel].typ == 'UAF'
-	assert types.handle('\r')? == 2
+	query := types.handle('\r')?
+	assert query == 'UAF'
 	assert !types.active
-	list.filter(reports, 'uaf', 'all')
-	assert report_type_stats(reports, list.visible, list.marks) == [ReportTypeStats{'UAF', 4, 2, 2}]
+	list.filter(reports, query, 'high')
+	assert list.visible == [5, 0, 1]
+	list.filter(reports, query, 'all')
+	assert report_type_stats(reports, list.visible, list.marks) == [ReportTypeStats{'UAF', 4, 2}]
 	assert report_type_stats(reports, [], list.marks).len == 0
 }
 

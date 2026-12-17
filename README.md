@@ -276,8 +276,9 @@ Press **`P`** in Reports to see progress by type. Each row shows the total,
 solved and remaining counts with an ASCII progress bar. Types with the most
 reports left come first. The summary follows the current severity and text
 filters and updates as fixes finish. Use `j`/`k` to select a type and Enter to
-jump to its first open report (or its first report if all are solved).
-Press `P`, Esc or `q` to return without moving.
+apply its name as the Reports `/` text filter, keeping the current severity.
+Press `/` then Enter to clear the filter. To leave the summary without changing
+the filter, press `P`, Esc or `q`.
 
 The solved count includes confirmed, already fixed and false positive verdicts
 and reports marked fixed or invalid. It tracks report decisions and does not

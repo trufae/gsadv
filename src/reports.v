@@ -523,7 +523,6 @@ struct ReportTypeStats {
 mut:
 	total int
 	solved int
-	target int // Position of the first open report, or the first report if all are solved.
 }
 
 fn (row ReportTypeStats) left() int {
@@ -532,17 +531,15 @@ fn (row ReportTypeStats) left() int {
 
 fn report_type_stats(reports [][]string, visible []int, marks []Mark) []ReportTypeStats {
 	mut groups := map[string]ReportTypeStats{}
-	for pos, index in visible {
+	for index in visible {
 		report := reports[index]
 		typ := report[2]
-		mut group := groups[typ] or { ReportTypeStats{typ: typ, target: pos} }
+		mut group := groups[typ] or { ReportTypeStats{typ: typ} }
 		// A verdict can coexist with activity and draft labels. A finished
 		// run without a verdict ("done") still needs review.
 		if marks[index].kind in ['fixed', 'invalid']
 			|| report[9].fields().any(it in ['confirmed', 'fixed-old', 'false-pos']) {
 			group.solved++
-		} else if group.left() == 0 {
-			group.target = pos
 		}
 		group.total++
 		groups[typ] = group

@@ -1497,8 +1497,9 @@ fn tui(label_override ?string) {
 		if k == '' || (!split && k in ['\x1b[C', '\x1b[D', '\x1bOC', '\x1bOD']) { continue }
 		view_chosen = true
 		if report_types.active {
-			if pos := report_types.handle(k) {
-				sel[4] = pos
+			if query := report_types.handle(k) {
+				queries[4] = query
+				sel[4], top[4] = 0, 0
 				preview = TuiPreview{}
 			}
 			continue

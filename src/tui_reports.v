@@ -36,11 +36,11 @@ fn (mut types TuiReportTypes) frame(w int, h int, list TuiList, loading string) 
 	note := if loading != '' && types.rows.len > 0 { loading } else {
 		'Solved = confirmed, already fixed, false positive, marked fixed or invalid'
 	}
-	hints := key_hints(['Esc back', 'j/k move', 'Enter jump to report', 'g/G first/last'], line_width(w))
+	hints := key_hints(['Esc back', 'j/k move', 'Enter filter by type', 'g/G first/last'], line_width(w))
 	return list_frame(layout, headers, body, [note, hints])
 }
 
-fn (mut types TuiReportTypes) handle(k string) ?int {
+fn (mut types TuiReportTypes) handle(k string) ?string {
 	match k {
 		'j', '\x1b[B', preview_scroll_down { types.sel++ }
 		'k', '\x1b[A', preview_scroll_up { types.sel-- }
@@ -51,7 +51,7 @@ fn (mut types TuiReportTypes) handle(k string) ?int {
 		'P', 'q', '\x1b', '\x03', '\x04' { types.active = false }
 		'\n', '\r' {
 			types.active = false
-			if row := types.rows[types.sel] { return row.target }
+			if row := types.rows[types.sel] { return row.typ }
 		}
 		else {}
 	}
