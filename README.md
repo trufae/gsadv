@@ -97,6 +97,20 @@ linked to a draft GitHub advisory offers `p publish` in Actions. Select it to
 open the publish confirmation. Use `V` to open an advisory linked to a source
 and `Y` to review it with AI.
 
+Press `P` in Commits or Advisories to see link and CVE counts. Press `t` in
+the panel to switch between all tags and `##crash`. Enter replaces the text
+filter with the selected group, keeping the lifecycle state. Use `/` then
+Enter to clear it. Commits starts on `##crash` and counts each commit once,
+using the advisory shown on its row. Advisories counts each advisory once,
+even when several commits reference it. Links cover up to 2,000 loaded
+commits matching the configured Git grep. A missing link is a review cue.
+
+Try `/##crash link:missing` in Commits for unlinked fixes or `/link:draft`
+for local drafts without an advisory link. In Advisories, `/cve:requestable`
+lists drafts and published advisories with neither an ID nor a local receipt.
+Use `/cve:requested` for receipts, `/cve:followup` for those at least 72 hours
+old, and `/cve:assigned` for assigned IDs.
+
 On a GitHub draft or published advisory, `c` asks for confirmation before
 requesting a CVE. A successful request saves a local receipt (`requested*`).
 Only a CVE ID confirms assignment. A dash means no ID and no local receipt.
@@ -281,7 +295,8 @@ to filter by severity, Enter to preview a report and `e` to edit it. `t` moves t
 finding's directory into the attic next to it (`wave1/X` becomes `wave1/Attic/X`;
 an `attic` value containing `/` is a path below `antfind`).
 
-Press **`P`** in Reports to see progress by type. Each row shows the total,
+Press **`P`** in Reports to see progress by type. From there `u` filters for
+open reports and `s` for saved similar results. Each row shows the total,
 solved and remaining counts with an ASCII progress bar. Types with the most
 reports left come first. The summary follows the current severity and text
 filters and updates as fixes finish. Use `j`/`k` to select a type and Enter to

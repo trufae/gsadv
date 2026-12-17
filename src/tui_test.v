@@ -432,3 +432,27 @@ fn test_resume_dir_unquotes_resume_hint() {
 	assert resume_dir('invalid Claude event\nResume without AI: gsadv resume ${os.quoted_path(dir)}') == dir
 	assert resume_dir('no hint') == ''
 }
+
+fn test_progress_filters_crash_links_and_receipts() {
+	advs := [['A', 'draft', '-', 'high', 'A', 'abcdef1234'],
+		['B', 'published', 'requested*', 'low', 'B', '', '', '', '', '', '', '', '', '2020-01-01T00:00:00Z']]
+	history := [['abcdef123456', '', 'Fix ##crash'], ['1234567890', '', 'Other ##crash'], ['deadbeef01', '', 'Other']]
+	mut links := advisory_links(advs)
+	links.index_commits(history)
+	for view, entries in [advs, history] {
+		mut list := TuiList{}
+		list.rebuild(entries, advs, links, view)
+		list.prepare_work(entries, advs, links)
+		list.filter(entries, '', 'all')
+		mut panel := TuiProgress{view: view, active: true, crash: true}
+		panel.update(entries, list)
+		assert panel.sel == 0
+		assert panel.rows[0] == ProgressRow{'link:yes', view + 1, 1}
+		if view == 1 { panel.handle('j') or {} }
+		query := panel.handle('\r')?
+		list.filter(entries, query, 'all')
+		assert list.visible == [view]
+		list.filter(entries, 'cve:followup', 'all')
+		assert list.visible == if view == 0 { [1] } else { []int{} }
+	}
+}

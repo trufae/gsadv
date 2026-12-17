@@ -1103,11 +1103,11 @@ if path.name == 'view.md':
         os.write(master, b'a')
         until('P progress by report type')
         os.write(master, b'P')
-        progress = until('0/1 solved')
+        progress = re.sub(r'\x1b\[[0-9;]*m', '', until('0/1 solved'))
         assert re.search(r'NULL-DEREF\s+1\s+0\s+1\s+\[-+\]\s+0%', progress), progress
         # A verdict arriving from another terminal updates the open summary.
         (finding / 'RESULT.md').write_text('Verdict: already fixed\n')
-        progress = until('1/1 solved')
+        progress = re.sub(r'\x1b\[[0-9;]*m', '', until('1/1 solved'))
         assert re.search(r'NULL-DEREF\s+1\s+1\s+0\s+\[#+\]\s+100%', progress), progress
         (finding / 'RESULT.md').unlink()
         until('0/1 solved')

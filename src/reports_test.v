@@ -157,37 +157,37 @@ fn test_report_type_stats_follow_filters_and_count_each_report_once() {
 	}, 4)
 	list.filter(reports, '', 'high')
 	assert report_type_stats(reports, list.visible, list.marks) == [
-		ReportTypeStats{'UAF', 3, 1},
-		ReportTypeStats{'-', 1, 0},
-		ReportTypeStats{'OOM', 3, 2},
-		ReportTypeStats{'HANG', 2, 2},
+		ProgressRow{'UAF', 3, 1},
+		ProgressRow{'-', 1, 0},
+		ProgressRow{'OOM', 3, 2},
+		ProgressRow{'HANG', 2, 2},
 	]
 	// Solving the pinned report reorders the types. Enter still filters by UAF.
-	mut types := TuiReportTypes{active: true}
+	mut types := TuiProgress{active: true, view: 4}
 	types.update(reports, list)
 	reports[5][9] = 'fixed-old'
 	types.update(reports, list)
-	assert types.sel == 2 && types.rows[types.sel].typ == 'UAF'
+	assert types.sel == 2 && types.rows[types.sel].filter == 'UAF'
 	query := types.handle('\r')?
 	assert query == 'UAF'
 	assert !types.active
 	list.filter(reports, query, 'high')
 	assert list.visible == [5, 0, 1]
 	list.filter(reports, query, 'all')
-	assert report_type_stats(reports, list.visible, list.marks) == [ReportTypeStats{'UAF', 4, 2}]
+	assert report_type_stats(reports, list.visible, list.marks) == [ProgressRow{'UAF', 4, 2}]
 	assert report_type_stats(reports, [], list.marks).len == 0
 }
 
 fn test_report_type_progress_bar_and_width() {
-	half := ReportTypeStats{typ: 'OOB-READ', total: 4, solved: 2}
-	assert half.line(80).fields() == ['OOB-READ', '4', '2', '2', '[###############---------------]', '50%']
+	half := ProgressRow{filter: 'OOB-READ', total: 4, count: 2}
+	assert term.strip_ansi(half.line(80)).fields() == ['OOB-READ', '4', '2', '2', '[###############---------------]', '50%']
 	assert half.line(40).contains('2/4')
-	assert ReportTypeStats{typ: 'UAF', total: 2}.line(80).ends_with('[' + '-'.repeat(30) + ']   0%')
-	assert ReportTypeStats{typ: 'UAF', total: 2, solved: 2}.line(80).ends_with('[' + '#'.repeat(30) + '] 100%')
-	long := ReportTypeStats{typ: '界'.repeat(16), total: 12345, solved: 12344}
+	assert term.strip_ansi(ProgressRow{filter: 'UAF', total: 2}.line(80)).ends_with('[' + '-'.repeat(30) + ']   0%')
+	assert term.strip_ansi(ProgressRow{filter: 'UAF', total: 2, count: 2}.line(80)).ends_with('[' + '#'.repeat(30) + '] 100%')
+	long := ProgressRow{filter: '界'.repeat(16), total: 12345, count: 12344}
 	for w in 1 .. 121 {
 		assert tui_text_width(long.line(w)) <= line_width(w)
-		assert tui_text_width(ReportTypeStats{typ: 'TYPE'}.line(w)) <= line_width(w)
+		assert tui_text_width(ProgressRow{filter: 'TYPE'}.line(w)) <= line_width(w)
 	}
 }
 

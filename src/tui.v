@@ -855,7 +855,7 @@ fn tui(label_override ?string) {
 	mut items := [][]string{}
 	mut prs := [][]string{}
 	mut reports := [][]string{}
-	mut report_types := TuiReportTypes{}
+	mut progress := TuiProgress{}
 	mut follow_ups := [][]string{}
 	mut drafts := [][]string{}
 	mut drafts_checked := time.now()
@@ -1154,7 +1154,7 @@ fn tui(label_override ?string) {
 		list_h := if split { int_min(int_max(1, h / 3), h - 1) } else { h }
 		layout := if list_h == 0 { TuiLayout{} } else if split { tui_layout(list_h, 2, 0) } else { tui_layout(h, 3, 2) }
 		entries_by_view := [advs, cms, items, prs, reports, follow_ups, drafts, agent_rows]
-		refresh_types := report_types.active && (changed[4] || report_types.rows.len == 0)
+		refresh_progress := progress.active && (changed[view] || progress.rows.len == 0)
 		if changed[4] && lists[4].sort_mode != '' { reports_reordered = true }
 		for v, entries in entries_by_view {
 			if changed[v] {
@@ -1460,7 +1460,7 @@ fn tui(label_override ?string) {
 			mark: current, draft_source: draft_source, state_count: filters.len,
 		})
 		mut list_hints := ['a actions', 'Tab tabs', '/ filter']
-		if view == 4 { list_hints << 'P progress' }
+		if view in [0, 1, 4] { list_hints << 'P progress' }
 		if view in [0, 1, 4] && selected >= 0 { list_hints << 'O links' }
 		if view in [0, 4] { list_hints << 'S sort' }
 		if selected >= 0 { list_hints << 'Enter preview' }
@@ -1491,12 +1491,13 @@ fn tui(label_override ?string) {
 			}
 			frame << preview.doc.frame(w, h - frame.len, true)
 		}
-		if report_types.active {
-			if refresh_types { report_types.update(reports, lists[4]) }
-			frame = report_types.frame(w, h, lists[4], loading)
+		if progress.active {
+			if refresh_progress { progress.update(active_entries, lists[view]) }
+			waiting := if view != 4 && (!loaded[0] || !loaded[1]) { 'Loading commits and advisories...' } else { loading }
+			frame = progress.frame(w, h, lists[view], waiting)
 		}
 		screen.draw(frame, w, h)
-		if split && !report_types.active { preview.doc.cursor(w, h) }
+		if split && !progress.active { preview.doc.cursor(w, h) }
 		mut k := ''
 		for {
 			if loader.results.len > 0 || sources.results.len > 0 || pr_reviews.results.len > 0 || action_results.len > 0 || (preview.ref != '' && (preview.result.len > 0 || preview.due())) { break }
@@ -1506,10 +1507,10 @@ fn tui(label_override ?string) {
 		}
 		if k == '' || (!split && k in ['\x1b[C', '\x1b[D', '\x1bOC', '\x1bOD']) { continue }
 		view_chosen = true
-		if report_types.active {
-			if query := report_types.handle(k) {
-				queries[4] = query
-				sel[4], top[4] = 0, 0
+		if progress.active {
+			if query := progress.handle(k) {
+				queries[view] = query
+				sel[view], top[view] = 0, 0
 				preview = TuiPreview{}
 			}
 			continue
@@ -1590,8 +1591,9 @@ fn tui(label_override ?string) {
 			preview = TuiPreview{}
 			continue
 		}
-		if view == 4 && k == 'P' {
-			report_types = TuiReportTypes{active: true}
+		if view in [0, 1, 4] && k == 'P' {
+			progress = TuiProgress{active: true, view: view, gitlab: api.provider == 'gitlab',
+				crash: view != 4 && (queries[view].starts_with('##crash') || (view == 1 && queries[view] == ''))}
 			continue
 		}
 		if view == tui_agents && k == 'P' {

@@ -103,9 +103,6 @@ fn (mut list TuiList) prepare_work(entries [][]string, advs [][]string, links Ad
 	list.formatted.clear()
 }
 
-const coverage_filters = ['link:yes', 'link:missing', 'link:draft', 'cve:assigned', 'cve:requested',
-	'cve:followup', 'cve:unknown', 'cve:requestable']
-
 // Reserve only complete filter expressions. Other searches remain literal.
 fn work_filter(query string, view int) []string {
 	if view == 4 && query in ['is:open', 'is:solved', 'has:similar'] { return [query] }

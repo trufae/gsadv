@@ -532,59 +532,28 @@ fn reports_base() string {
 	return if os.is_abs_path(dir) { dir } else { os.join_path(project_root(), dir) }
 }
 
-struct ReportTypeStats {
-	typ string
-mut:
-	total int
-	solved int
-}
-
-fn (row ReportTypeStats) left() int {
-	return row.total - row.solved
-}
-
 fn report_solved(state string, mark string) bool {
 	// A verdict can coexist with activity and draft labels. A finished
 	// run without a verdict ("done") still needs review.
 	return mark in ['fixed', 'invalid'] || state.fields().any(it in ['confirmed', 'fixed-old', 'false-pos'])
 }
 
-fn report_type_stats(reports [][]string, visible []int, marks []Mark) []ReportTypeStats {
-	mut groups := map[string]ReportTypeStats{}
+fn report_type_stats(reports [][]string, visible []int, marks []Mark) []ProgressRow {
+	mut groups := map[string]ProgressRow{}
 	for index in visible {
 		report := reports[index]
 		typ := report[2]
-		mut group := groups[typ] or { ReportTypeStats{typ: typ} }
-		if report_solved(report[9], marks[index].kind) { group.solved++ }
+		mut group := groups[typ] or { ProgressRow{filter: typ} }
+		if report_solved(report[9], marks[index].kind) { group.count++ }
 		group.total++
 		groups[typ] = group
 	}
 	mut rows := groups.values()
-	rows.sort_with_compare(fn (a &ReportTypeStats, b &ReportTypeStats) int {
+	rows.sort_with_compare(fn (a &ProgressRow, b &ProgressRow) int {
 		if a.left() != b.left() { return b.left() - a.left() }
-		return compare_strings(a.typ, b.typ)
+		return compare_strings(a.filter, b.filter)
 	})
 	return rows
-}
-
-fn (row ReportTypeStats) line(w int) string {
-	width := line_width(w)
-	header := row.total == 0
-	counts := if width < 30 {
-		if header { ' S/T ' } else { '${row.solved:2}/${row.total:-2}' }
-	} else if width < 50 {
-		if header { 'SOLVED/TOTAL' } else { '${row.solved:6}/${row.total:-5}' }
-	} else {
-		if header { ' TOTAL SOLVED   LEFT' } else { '${row.total:6} ${row.solved:6} ${row.left():6}' }
-	}
-	name_width := int_min(if width >= 60 { 20 } else { 14 }, int_max(4, width - counts.len - 10))
-	prefix := '${table_cell(row.typ, name_width)} ${counts} '
-	if header { return clip_line(prefix + 'PROGRESS', width) }
-	percent := if width >= 50 { ' ${row.solved * 100 / row.total:3}%' } else { '' }
-	size := int_min(40, width - name_width - counts.len - 4 - percent.len)
-	if size < 1 { return clip_line(prefix, width) }
-	filled := row.solved * size / row.total
-	return prefix + '[' + '#'.repeat(filled) + '-'.repeat(size - filled) + ']' + percent
 }
 
 fn report_columns(w int) string {
