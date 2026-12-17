@@ -105,6 +105,7 @@ fn (mut list TuiList) prepare_work(entries [][]string, advs [][]string, links Ad
 
 // Reserve only complete filter expressions. Other searches remain literal.
 fn work_filter(query string, view int) []string {
+	if query == '' { return [] }
 	if view == 4 && query in ['is:open', 'is:solved', 'has:similar'] { return [query] }
 	if view !in [0, 1] { return [] }
 	if query == '##crash' { return [query] }

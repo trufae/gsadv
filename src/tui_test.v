@@ -444,6 +444,7 @@ fn test_progress_filters_crash_links_and_receipts() {
 		list.rebuild(entries, advs, links, view)
 		list.prepare_work(entries, advs, links)
 		list.filter(entries, '', 'all')
+		assert list.visible.len == entries.len
 		mut panel := TuiProgress{view: view, active: true, crash: true}
 		panel.update(entries, list)
 		assert panel.sel == 0
