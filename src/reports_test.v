@@ -98,6 +98,11 @@ fn test_report_results() ! {
 	assert report_columns(120).contains('STATE')
 }
 
+fn report_state(report string) string {
+	_, state, _ := report_activity(report, 0)
+	return state
+}
+
 fn test_report_wip_states() ! {
 	base := os.join_path(os.temp_dir(), 'gsadv-wip-${os.getpid()}')
 	defer { os.rmdir_all(base) or {} }

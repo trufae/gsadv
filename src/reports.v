@@ -205,9 +205,9 @@ fn (mut scan ReportScan) walk(dir string) {
 			// The group is the directory above the finding's own, e.g. wave1.
 			rel := os.dir(path).trim_string_left(scan.base).trim_left('/')
 			group := if rel.contains('/') { os.dir(rel) } else { '.' }
-			activity, similar := report_activity(path, info.mtime)
+			activity, state, similar := report_activity(path, info.mtime)
 			mut entry := [path, '-', '-', os.file_name(os.dir(path)), '', '', '', group,
-				activity, report_state(path), similar]
+				activity, state, similar]
 			if report_file_offloaded(path) {
 				entry << 'offloaded'
 			} else {
@@ -301,20 +301,6 @@ fn similar_path(report string) string {
 	return os.join_path(os.dir(report), 'SIMILAR.md')
 }
 
-// Read metadata only, including for files offloaded to cloud storage.
-fn report_activity(report string, modified i64) (string, string) {
-	mut latest := modified
-	similar := similar_path(report)
-	mut saved := ''
-	for path in [wip_path(report), result_path(report), advisory_path(report), similar] {
-		info := os.stat(path) or { continue }
-		if info.get_filetype() != .regular { continue }
-		if path == similar { saved = 'similar' }
-		if info.mtime > latest { latest = info.mtime }
-	}
-	return time.unix(latest).format_ss(), saved
-}
-
 fn C.kill(pid int, sig int) int
 
 fn wip_path(report string) string {
@@ -349,16 +335,29 @@ fn wip_alive(path string) bool {
 	return pid > 0 && C.kill(pid, 0) == 0
 }
 
-fn report_state(report string) string {
+// Scan companion files once for both the status badges and recent-work sort.
+fn report_activity(report string, modified i64) (string, string, string) {
+	mut latest := modified
 	mut labels := []string{cap: 3}
-	wip := wip_path(report)
-	if regular_report_file(wip) && !report_file_offloaded(wip) {
-		labels << if wip_alive(wip) { 'working' } else { 'stopped' }
+	mut similar := ''
+	for path in [wip_path(report), result_path(report), advisory_path(report), similar_path(report)] {
+		info := os.stat(path) or { continue }
+		if info.get_filetype() != .regular { continue }
+		if info.mtime > latest { latest = info.mtime }
+		match os.file_name(path) {
+			'WIP.txt' {
+				if !report_file_offloaded(path) { labels << if wip_alive(path) { 'working' } else { 'stopped' } }
+			}
+			'RESULT.md' {
+				result := report_result(path)
+				if result != '' { labels << result }
+			}
+			'ADVISORY.md' { labels << 'advisory' }
+			'SIMILAR.md' { similar = 'similar' }
+			else {}
+		}
 	}
-	result := report_result(report)
-	if result != '' { labels << result }
-	if os.is_file(advisory_path(report)) { labels << 'advisory' }
-	return labels.join(' ')
+	return time.unix(latest).format_ss(), labels.join(' '), similar
 }
 
 fn advisory_path(report string) string {
@@ -471,9 +470,7 @@ fn result_path(report string) string {
 }
 
 // Short label for the verdict in RESULT.md; empty when no fix has run.
-fn report_result(report string) string {
-	path := result_path(report)
-	if !regular_report_file(path) { return '' }
+fn report_result(path string) string {
 	if report_file_offloaded(path) { return 'done' }
 	text := os.read_file(path) or { return '' }
 	verdict, _ := fix_verdict(text)
@@ -484,11 +481,6 @@ fn report_result(report string) string {
 		'inconclusive' { 'unclear' }
 		else { 'done' }
 	}
-}
-
-fn regular_report_file(path string) bool {
-	info := os.stat(path) or { return false }
-	return info.get_filetype() == .regular
 }
 
 fn report_state_cell(labels string, invalid bool) string {

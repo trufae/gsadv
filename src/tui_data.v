@@ -67,8 +67,7 @@ fn tui_load(api Repository, kind TuiLoadKind, results chan TuiLoad) {
 fn tui_load_report_states(rows [][]string, revision int, results chan TuiLoad) {
 	mut updates := map[int][]string{}
 	for i, entry in rows {
-		state := report_state(entry[0])
-		activity, similar := report_activity(entry[0], os.file_last_mod_unix(entry[0]))
+		activity, state, similar := report_activity(entry[0], os.file_last_mod_unix(entry[0]))
 		downloaded := report_offloaded(entry) && !report_file_offloaded(entry[0])
 		if !downloaded && state == entry[9] && similar == entry[10] && activity == entry[8] { continue }
 		mut updated := entry.clone()
