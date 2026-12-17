@@ -1,5 +1,6 @@
 module main
 
+import gsadv
 import os
 import term
 
@@ -34,14 +35,14 @@ mut:
 }
 
 fn launch_isolation() string {
-	isolation := project_setting('ai_isolation')
+	isolation := gsadv.project_setting('ai_isolation')
 	return if isolation in ['sandbox', 'box'] { isolation } else { 'default' }
 }
 
 fn launch_settings() LaunchSettings {
 	return LaunchSettings{
-		background: project_setting('ai_execution') == 'background'
-		worktree: project_setting('ai_checkout') == 'worktree'
+		background: gsadv.project_setting('ai_execution') == 'background'
+		worktree: gsadv.project_setting('ai_checkout') == 'worktree'
 		isolation: launch_isolation()
 		box: default_pmai_box()
 	}
@@ -71,7 +72,7 @@ fn workflow_launch(args []string, initial []string) ?WorkflowLaunch {
 		return WorkflowLaunch{args: args, options: initial}
 	}
 	mut launch := launch_settings()
-	if '--quick' in initial && project_setting('ai_quick_launch') == 'direct' {
+	if '--quick' in initial && gsadv.project_setting('ai_quick_launch') == 'direct' {
 		return WorkflowLaunch{args: args, options: [...initial, ...launch.options()]}
 	}
 	ctx_index := if command == 'follow-up' { 3 } else { 2 }
@@ -85,10 +86,10 @@ fn workflow_launch(args []string, initial []string) ?WorkflowLaunch {
 		os.system_args(['stty', terminal.output.trim_space()])
 	}
 	mut screen := TuiScreen{}
-	mut default_agent := project_setting('ai')
+	mut default_agent := gsadv.project_setting('ai')
 	mut agent_override := ''
 	report_fix := command in ['fix', 'quickfix']
-	ant_fix := command == 'fix' && is_ant_report(report_id(args[1]))
+	ant_fix := command == 'fix' && is_ant_report(gsadv.report_id(args[1]))
 	branch_lookup := os.exec(['git', 'branch', '--show-current'])
 	branch := if branch_lookup.exit_code == 0 { branch_lookup.output.trim_space() } else { '' }
 	title := match command {
@@ -108,7 +109,7 @@ fn workflow_launch(args []string, initial []string) ?WorkflowLaunch {
 	}
 	mut top := 0
 	for {
-		agent := if launch.isolation == 'box' { agents[2] } else if agent_override == '' { default_agent } else { agent_override }
+		agent := if launch.isolation == 'box' { gsadv.agents[2] } else if agent_override == '' { default_agent } else { agent_override }
 		w, h := terminal_size()
 		layout := tui_layout(h, 2, 1)
 		width := line_width(w)
@@ -190,9 +191,9 @@ fn workflow_launch(args []string, initial []string) ?WorkflowLaunch {
 				screen.width = 0
 				mut live := map[string]string{}
 				updated := settings_tui(mut live, 'ai')
-				if 'ai' in updated { default_agent = project_setting('ai') }
-				if 'ai_execution' in updated { launch.background = project_setting('ai_execution') == 'background' }
-				if 'ai_checkout' in updated { launch.worktree = project_setting('ai_checkout') == 'worktree' }
+				if 'ai' in updated { default_agent = gsadv.project_setting('ai') }
+				if 'ai_execution' in updated { launch.background = gsadv.project_setting('ai_execution') == 'background' }
+				if 'ai_checkout' in updated { launch.worktree = gsadv.project_setting('ai_checkout') == 'worktree' }
 				if 'ai_isolation' in updated { launch.isolation = launch_isolation() }
 				if 'pmai_box' in updated { launch.box = default_pmai_box() }
 			}

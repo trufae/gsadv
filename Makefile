@@ -1,6 +1,6 @@
 PREFIX ?= $(HOME)/.local
 BINDIR ?= $(PREFIX)/bin
-SRC = $(filter-out %_test.v,$(wildcard src/*.v))
+SRC = $(filter-out %_test.v,$(wildcard src/*.v src/gsadv/*.v))
 HEADERS = $(wildcard src/*.h)
 PROMPTS = $(wildcard src/prompts/*.txt)
 BIN = gsadv

@@ -1,52 +1,32 @@
 module main
 
+import gsadv { AgentIsolation, AgentRun, EditSession }
 import json2
 import os
 import rand
 
 const claude_sandbox_settings = '{"disableAllHooks":true,"sandbox":{"enabled":true,"failIfUnavailable":true,"allowUnsandboxedCommands":false}}'
 
-struct AgentIsolation {
-	kind string
-	box string
-	project string
-	engine string
-	runner string
-	worktree string
-}
-
-fn (isolation AgentIsolation) describe() string {
-	return match isolation.kind {
-		'pmai-box' {
-			'pmai box ${isolation.box} (${isolation.project})' + if isolation.worktree == '' { '' } else { ', branch pmai/${isolation.worktree}' }
-		}
-		'codex' { 'Codex tool sandbox' }
-		'claude-bash' { 'Claude Bash sandbox' }
-		'external' { isolation.runner }
-		else { '' }
-	}
-}
-
 fn default_pmai_box() string {
-	configured := project_setting('pmai_box')
-	return if configured == '' { os.dir(settings_path()) } else { configured }
+	configured := gsadv.project_setting('pmai_box')
+	return if configured == '' { os.dir(gsadv.settings_path()) } else { configured }
 }
 
 fn pmai_sandbox(ai string) bool {
-	return ai == agents[2] && os.getenv('GSADV_SANDBOX_RUNNER').trim_space() == ''
+	return ai == gsadv.agents[2] && os.getenv('GSADV_SANDBOX_RUNNER').trim_space() == ''
 }
 
 fn prepare_agent_isolation(dir string, cli Cli) !AgentIsolation {
-	ai := setting('AI') or { agents[0] }
+	ai := gsadv.setting('AI') or { gsadv.agents[0] }
 	runner := if cli.has('box') { '' } else { os.getenv('GSADV_SANDBOX_RUNNER').trim_space() }
-	session := read_edit_session(dir)!
+	session := gsadv.read_edit_session(dir)!
 	mut selected := ai
 	isolation := if cli.has('box') || pmai_sandbox(ai) {
 		if session.kind == 'pr-merge' { return error('pr-merge stages and commits in a local checkout; select a local agent sandbox') }
 		selector := cli.options['box'] or { default_pmai_box() }
 		if selector.trim_space() == '' { return error('--box requires a pmai project path or box ID') }
 		box := pmai_box(selector)!
-		selected = agents[2]
+		selected = gsadv.agents[2]
 		AgentIsolation{
 			kind: 'pmai-box'
 			box: box.id.to_lower()
@@ -59,9 +39,9 @@ fn prepare_agent_isolation(dir string, cli Cli) !AgentIsolation {
 			return error('GSADV_SANDBOX_RUNNER must be the absolute path to an executable sandbox launcher')
 		}
 		AgentIsolation{kind: 'external', runner: runner}
-	} else if ai == agents[0] {
+	} else if ai == gsadv.agents[0] {
 		AgentIsolation{kind: 'claude-bash'}
-	} else if ai == agents[1] {
+	} else if ai == gsadv.agents[1] {
 		AgentIsolation{kind: 'codex'}
 	} else {
 		return error('--sandbox needs a supported preset or an executable GSADV_SANDBOX_RUNNER')
@@ -71,18 +51,14 @@ fn prepare_agent_isolation(dir string, cli Cli) !AgentIsolation {
 		prompt := os.read_file(prompt_path)!
 		note := 'This task runs in a pmai project box. Use the supplied evidence and files available in the box. ' +
 			'If the task calls for an advisory draft, write ADVISORY.md in the box checkout.\n\n'
-		write_private_file(prompt_path, note + prompt)!
+		gsadv.write_private_file(prompt_path, note + prompt)!
 	}
-	write_private_file(os.join_path(dir, 'session.json'), json2.encode(EditSession{
+	gsadv.write_private_file(os.join_path(dir, 'session.json'), json2.encode(EditSession{
 		...session
 		agent: selected
 		isolation: isolation
 	}))!
 	return isolation
-}
-
-fn (session EditSession) configured_agent() string {
-	return if session.agent == '' { setting('AI') or { agents[0] } } else { session.agent }
 }
 
 fn agent_process_args(run AgentRun, invocation AgentInvocation, prompt string, log string) ![]string {
@@ -100,14 +76,14 @@ fn agent_process_args(run AgentRun, invocation AgentInvocation, prompt string, l
 		}
 		'claude-bash' {
 			values << claude_sandbox_settings
-			'exec ${run.agent_command(invocation)} --setting-sources "" --strict-mcp-config --settings "\$5"'
+			'exec ${invocation.agent_command(run)} --setting-sources "" --strict-mcp-config --settings "\$5"'
 		}
 		'external' {
-			values << [isolation.runner, run.agent_command(invocation)]
+			values << [isolation.runner, invocation.agent_command(run)]
 			'exec "\$5" sh -c "\$6" sh "" "" "" "\$4"'
 		}
 		'' {
-			run.agent_command(invocation)
+			invocation.agent_command(run)
 		}
 		else { return error('unknown agent isolation: ${isolation.kind}') }
 	}

@@ -1,11 +1,12 @@
 module main
 
+import gsadv { AgentIsolation, AgentRun, Repository }
 import encoding.utf8
 import os
 import term
 
 fn test_report_fix_checkout_diff_actions_match_agents_and_source() {
-	api := Repository(GitHub{})
+	api := Repository{}
 	for kind in ['fix', 'quickfix'] {
 		for isolation in ['', 'pmai-box'] {
 			run := AgentRun{id: 'run', kind: kind, isolation: AgentIsolation{kind: isolation}}
@@ -179,19 +180,19 @@ fn test_unread_counts_changes_since_last_view() {
 		if old == '' { os.unsetenv('XDG_CACHE_HOME') } else { os.setenv('XDG_CACHE_HOME', old, true) }
 		os.rmdir_all(dir) or {}
 	}
-	api := Repository(GitLab{repo: 'group/repo', host: 'gitlab.com'})
+	api := Repository{provider: 'gitlab', repo: 'group/repo', host: 'gitlab.com'}
 	row := ['https://gitlab.com/group/repo/-/issues/1', '1', 'issue', 'opened', 'Bug', '2', '2026-12-01T10:00:00.000Z']
-	assert unread(row, api.seen()) == 0
-	api.mark_seen(row)!
-	assert unread(row, api.seen()) == 0
+	assert gsadv.unread(tracker_entry(row), api.seen()) == 0
+	api.mark_seen(tracker_entry(row))!
+	assert gsadv.unread(tracker_entry(row), api.seen()) == 0
 	mut newer := row.clone()
 	newer[6] = '2026-12-02T10:00:00.000Z'
-	assert unread(newer, api.seen()) == -1
+	assert gsadv.unread(tracker_entry(newer), api.seen()) == -1
 	newer[5] = '5'
-	assert unread(newer, api.seen()) == 3
-	assert unread(row[..6], api.seen()) == 0
+	assert gsadv.unread(tracker_entry(newer), api.seen()) == 3
+	assert gsadv.unread(tracker_entry(row[..6]), api.seen()) == 0
 	assert unread_badge(3) == '❸' && unread_badge(10) == '❿' && unread_badge(11) == '❿+'
-	assert Repository(GitHub{repo: 'group/repo'}).seen().len == 0
+	assert Repository{repo: 'group/repo'}.seen().len == 0
 }
 
 fn test_small_layouts_and_scroll_limits() {
@@ -330,7 +331,7 @@ fn test_list_cache_refreshes_links_filters_and_row_width() {
 		['1234567890abcdef', '2026-11-08', 'Other fix']]
 	advs := [['GHSA-one', 'draft', '-', 'high', 'Bounds check', 'ANT-2026-ABCDEFGH', '']]
 	mut list := TuiList{}
-	list.rebuild(entries, [], AdvisoryLinks{}, 1)
+	list.rebuild(entries, [], TuiLinks{}, 1)
 	list.filter(entries, 'GHSA-ONE', 'all')
 	assert list.visible == []int{}
 	assert !list.line(0, entries, [], 1, 120, false).contains('GHSA-one')
@@ -344,24 +345,24 @@ fn test_list_cache_refreshes_links_filters_and_row_width() {
 	list.filter(entries, '', 'all')
 	assert list.visible == [0, 1]
 	// A refresh removing a link cannot retain its text filter or severity.
-	list.rebuild(entries, [], AdvisoryLinks{}, 1)
+	list.rebuild(entries, [], TuiLinks{}, 1)
 	list.filter(entries, 'ghsa-one', 'all')
 	assert list.visible == []int{}
 	assert !list.line(0, entries, [], 1, 120, false).contains('GHSA-one')
 }
 
 fn test_state_filters_follow_the_provider_and_view() {
-	github := Repository(GitHub{})
-	gitlab := Repository(GitLab{})
-	assert github.tui_states(0) == github.states()
-	assert gitlab.tui_states(0) == gitlab.states()
+	github := Repository{}
+	gitlab := Repository{provider: 'gitlab', host: 'gitlab.com'}
+	assert tui_states(github, 0) == github.states()
+	assert tui_states(gitlab, 0) == gitlab.states()
 	for api in [github, gitlab] {
-		assert api.tui_states(1) == ['all']
+		assert tui_states(api, 1) == ['all']
 	}
-	assert github.tui_states(2) == ['open', 'closed', 'all']
-	assert github.tui_states(3) == ['open', 'closed', 'all']
-	assert gitlab.tui_states(2) == ['opened', 'closed', 'all']
-	assert gitlab.tui_states(3) == ['opened', 'closed', 'merged', 'all']
+	assert tui_states(github, 2) == ['open', 'closed', 'all']
+	assert tui_states(github, 3) == ['open', 'closed', 'all']
+	assert tui_states(gitlab, 2) == ['opened', 'closed', 'all']
+	assert tui_states(gitlab, 3) == ['opened', 'closed', 'merged', 'all']
 }
 
 fn test_issue_state_filter_uses_state_column_and_combines_with_text() {
@@ -370,7 +371,7 @@ fn test_issue_state_filter_uses_state_column_and_combines_with_text() {
 			['url/2', '2', 'issue', 'closed', 'Reopen parser'],
 			['url/3', '3', 'PR', 'open', 'Other fix'], ['error:', 'unavailable']]
 		mut list := TuiList{}
-		list.rebuild(entries, [], AdvisoryLinks{}, view)
+		list.rebuild(entries, [], TuiLinks{}, view)
 		list.filter(entries, '', 'open')
 		assert list.visible == [0, 2]
 		list.filter(entries, 'PARSER', 'open')
@@ -389,13 +390,13 @@ fn test_gitlab_merge_request_state_filter_refreshes_with_new_rows() {
 		['url/2', '2', 'MR', 'merged', 'Fix parser'],
 		['url/3', '3', 'MR', 'closed', 'Fix parser']]
 	mut list := TuiList{}
-	list.rebuild(entries, [], AdvisoryLinks{}, 3)
+	list.rebuild(entries, [], TuiLinks{}, 3)
 	list.filter(entries, '', 'opened')
 	assert list.visible == [0]
 	list.filter(entries, '', 'merged')
 	assert list.visible == [1]
 	entries << ['url/4', '4', 'MR', 'merged', 'Another fix']
-	list.rebuild(entries, [], AdvisoryLinks{}, 3)
+	list.rebuild(entries, [], TuiLinks{}, 3)
 	list.filter(entries, '', 'merged')
 	assert list.visible == [1, 3]
 	// Advisory state filtering still uses the advisory's second column.
@@ -435,7 +436,16 @@ fn test_resume_dir_unquotes_resume_hint() {
 
 fn test_progress_filters_crash_links_and_receipts() {
 	advs := [['A', 'draft', '-', 'high', 'A', 'abcdef1234'],
-		['B', 'published', 'requested*', 'low', 'B', '', '', '', '', '', '', '', '', '2020-01-01T00:00:00Z']]
+		advisory_record(gsadv.AdvisorySummary{
+			id: 'B'
+			state: 'published'
+			cve: 'requested*'
+			severity: 'low'
+			summary: 'B'
+			updated_at: '2019-12-01T00:00:00Z'
+			cve_requested_at: '2020-01-01T00:00:00Z'
+		})]
+	assert advs[1][12] == '2019-12-01T00:00:00Z'
 	history := [['abcdef123456', '', 'Fix ##crash'], ['1234567890', '', 'Other ##crash'], ['deadbeef01', '', 'Other']]
 	mut links := advisory_links(advs)
 	links.index_commits(history)

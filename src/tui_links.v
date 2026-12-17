@@ -1,8 +1,19 @@
 module main
 
+import gsadv
+
+// The TUI caches the positions of linked rows in the currently loaded history.
+struct TuiLinks {
+	gsadv.AdvisoryLinks
+mut:
+	commits map[int][]int
+	advisories map[int][]int
+	crash map[int]bool
+}
+
 // Index the loaded history once. A finding or commit can be referenced by
 // several advisories even though the compact commit row shows just one.
-fn (mut links AdvisoryLinks) index_commits(rows [][]string) {
+fn (mut links TuiLinks) index_commits(rows [][]string) {
 	links.advisories.clear()
 	links.commits.clear()
 	links.crash.clear()
@@ -23,7 +34,7 @@ struct WorkTarget {
 
 // Use exact finding IDs and the same SHA prefixes as the commit list. Avoid
 // transitive matches through unrelated commits mentioned by a shared advisory.
-fn (links AdvisoryLinks) targets(view int, index int, entries [][][]string) []WorkTarget {
+fn (links TuiLinks) targets(view int, index int, entries [][][]string) []WorkTarget {
 	mut results := []WorkTarget{}
 	mut findings := []string{}
 	mut advs, mut commit_ids := []int{}, []int{}
@@ -41,7 +52,7 @@ fn (links AdvisoryLinks) targets(view int, index int, entries [][][]string) []Wo
 		4 {
 			finding := entries[4][index][3]
 			if finding == '' || report_offloaded(entries[4][index]) { return [] }
-			advs << links.references[finding]
+			advs << links.matches('', finding)
 			for i, commit in entries[1] {
 				if (commit[4] or { '' }) == finding {
 					commit_ids << i

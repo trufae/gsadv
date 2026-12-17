@@ -1,4 +1,4 @@
-module main
+module gsadv
 
 import json2
 
@@ -45,6 +45,6 @@ fn test_credits_payload_and_markdown_compatibility() ! {
 	payload := json2.encode(AdvisoryCredits{ credits: credits })
 	assert payload == '{"credits":[{"login":"alice","type":"finder"},{"login":"bob","type":"remediation_developer"}]}'
 	assert json2.decode[[]Credit]('[{"login":"alice","type":"finder"}]')! == [credits[0]]
-	advisory := parse('summary: Test\ncredits: alice, bob:remediation_developer\n---\nDescription\n')!
+	advisory := parse_advisory('summary: Test\ncredits: alice, bob:remediation_developer\n---\nDescription\n')!
 	assert advisory.credits == credits
 }

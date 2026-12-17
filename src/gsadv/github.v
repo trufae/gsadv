@@ -1,4 +1,4 @@
-module main
+module gsadv
 
 import os
 import json2
@@ -6,9 +6,7 @@ import net.urllib
 import time
 
 struct GitHub {
-	repo string
-	provider string = 'github'
-	host string = 'github.com'
+	Repository
 }
 
 fn (api GitHub) pr_head_ref(number string) string {
@@ -294,7 +292,7 @@ fn (api GitHub) advisory(id string) !string {
 	return api.request('repos/${api.repo}/security-advisories/${id}', '--jq', jq_text)!.replace('\r', '')
 }
 
-fn (api GitHub) list_advisories(state string, keyword string) ![][]string {
+fn (api GitHub) list_advisories(state string, keyword string) ![]AdvisorySummary {
 	query := '?per_page=100' + if state in ['', 'all'] { '' } else { '&state=${state}' }
 	filter := if keyword == '' { '' } else {
 		needle := json2.encode(keyword)
@@ -302,17 +300,28 @@ fn (api GitHub) list_advisories(state string, keyword string) ![][]string {
 	}
 	out := api.request('--paginate', 'repos/${api.repo}/security-advisories${query}', '--jq',
 		'.[] | ' + filter + jq_advisory_row.replace('https://github[.]com/', 'https://' + api.host.replace('.', '[.]') + '/'))!
-	mut rows := out.split_into_lines().filter(it != '').map(it.split('\t'))
-	for mut row in rows {
-		if row.len >= 5 && row[2] == '-' {
-			requested := api.cve_requested_at(row[0])
-			if requested == '' { continue }
-			row[2] = 'requested*'
-			for row.len < 11 { row << '' }
-			row << requested
+	mut items := []AdvisorySummary{}
+	for line in out.split_into_lines() {
+		if line == '' { continue }
+		row := line.split('\t')
+		if row.len < 5 { return error('provider returned an invalid advisory record') }
+		requested := if row[2] == '-' { api.cve_requested_at(row[0]) } else { '' }
+		items << AdvisorySummary{
+			id: row[0]
+			state: row[1]
+			cve: if requested != '' { 'requested*' } else { row[2] }
+			cve_requested_at: requested
+			updated_at: row[10] or { '' }
+			severity: row[3]
+			summary: row[4]
+			references: (row[5] or { '' }).split(',').filter(it != '')
+			urls: (row[6] or { '' }).split(',').filter(it != '')
+			visibility: row[7] or { '' }
+			fixed_in: row[8] or { '' }
+			affected: row[9] or { '' }
 		}
 	}
-	return rows
+	return items
 }
 
 fn (api GitHub) releases() !map[string]string {
@@ -344,7 +353,7 @@ fn (api GitHub) status(id string) !string {
 	return text.replace_once('\ncve: unassigned\n', '\ncve: ${cve}\n')
 }
 
-fn cve_follow_up(stamp string, now i64) bool {
+pub fn cve_follow_up(stamp string, now i64) bool {
 	requested := time.parse_rfc3339(stamp) or { return false }
 	return now - requested.unix() >= 72 * 3600
 }
@@ -352,7 +361,7 @@ fn cve_follow_up(stamp string, now i64) bool {
 // GitHub exposes assigned IDs, but no pending-request status. Keep a receipt of
 // successful requests, shared by the CLI and TUI, without treating it as live status.
 fn (api GitHub) cve_request_path(id string) string {
-	return Repository(api).state_path('cve-requests', id)
+	return api.Repository.state_path('cve-requests', id)
 }
 
 fn (api GitHub) cve_requested_at(id string) string {
@@ -395,14 +404,38 @@ fn (api GitHub) issues_path(label string, state string) string {
 
 const jq_issues = '.[] | [(.pull_request.html_url // .html_url), .number, (if .pull_request then "PR" else "issue" end), .state, .title, .comments, .updated_at, (.user.login // "")] | @tsv'
 
-fn (api GitHub) list_issues(query IssueQuery) ![][]string {
-	out := api.request('--paginate', api.issues_path(query.label, query.state), '--jq', jq_issues)!
-	return out.split_into_lines().filter(it != '').map(it.split('\t'))
+fn github_tracker_item(row []string) !TrackerItem {
+	if row.len < 5 || row[0] == '' || row[1].u64() == 0 || row[2] !in ['issue', 'PR', 'MR'] {
+		return error('provider returned an invalid issue or PR/MR record')
+	}
+	return TrackerItem{
+		url: row[0]
+		number: row[1].u64()
+		kind: row[2].to_lower()
+		state: row[3]
+		title: row[4]
+		comments: (row[5] or { '' }).int()
+		updated_at: row[6] or { '' }
+		author: row[7] or { '' }
+	}
 }
 
-fn (api GitHub) issue_page(query IssueQuery, page int) !([][]string, bool) {
+fn github_tracker_items(out string) ![]TrackerItem {
+	mut items := []TrackerItem{}
+	for line in out.split_into_lines() {
+		if line != '' { items << github_tracker_item(line.split('\t'))! }
+	}
+	return items
+}
+
+fn (api GitHub) list_issues(query IssueQuery) ![]TrackerItem {
+	out := api.request('--paginate', api.issues_path(query.label, query.state), '--jq', jq_issues)!
+	return github_tracker_items(out)
+}
+
+fn (api GitHub) issue_page(query IssueQuery, page int) !([]TrackerItem, bool) {
 	out := api.request('${api.issues_path(query.label, query.state)}&page=${page}', '--jq', jq_issues)!
-	rows := out.split_into_lines().filter(it != '').map(it.split('\t'))
+	rows := github_tracker_items(out)!
 	return rows, rows.len == 100
 }
 
@@ -433,18 +466,19 @@ fn (api GitHub) comment(s Source, body string) !string {
 		json2.encode({'body': body}), '.html_url')!.trim_space()
 }
 
-struct GitHubLabel {
+pub struct TrackerLabel {
+pub:
 	name string
 	description string
 	archived bool
 }
 
-fn (api GitHub) label_catalog() ![]GitHubLabel {
+fn (api GitHub) label_catalog() ![]TrackerLabel {
 	output := api.request('--paginate', 'repos/${api.repo}/labels?per_page=100', '--jq',
 		'.[] | {name, description: (.description // ""), archived: (.archived_at != null)} | @json')!
-	mut labels := []GitHubLabel{}
+	mut labels := []TrackerLabel{}
 	for line in output.split_into_lines() {
-		if line != '' { labels << json2.decode[GitHubLabel](line)! }
+		if line != '' { labels << json2.decode[TrackerLabel](line)! }
 	}
 	return labels
 }
@@ -472,11 +506,11 @@ fn (api GitHub) set_state(id string, state string) ! {
 	api.request('--method', 'PATCH', 'repos/${api.repo}/security-advisories/${id}', '-f', 'state=${state}')!
 }
 
-fn (api GitHub) create_advisory(a Adv) !string {
+fn (api GitHub) create_advisory(a Advisory) !string {
 	return api.send('POST', 'repos/${api.repo}/security-advisories', json2.encode(a), '.ghsa_id')!.trim_space()
 }
 
-fn (api GitHub) write_advisory(id string, a Adv) ! {
+fn (api GitHub) write_advisory(id string, a Advisory) ! {
 	api.send('PATCH', 'repos/${api.repo}/security-advisories/${id}', json2.encode(a), '.ghsa_id')!
 }
 

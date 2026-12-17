@@ -1,5 +1,6 @@
 module main
 
+import gsadv
 import time
 
 fn crash_commit(commit []string) bool {
@@ -19,7 +20,7 @@ fn (mut item WorkItem) add_cve(a []string, now i64) {
 			item.filters << 'cve:requested'
 			if stamp := a[13] {
 				if stamp > item.recent { item.recent = stamp }
-				if cve_follow_up(stamp, now) { item.filters << 'cve:followup' }
+				if gsadv.cve_follow_up(stamp, now) { item.filters << 'cve:followup' }
 			}
 		}
 		'-', '' {
@@ -34,14 +35,14 @@ fn (mut item WorkItem) add_link(linked bool) {
 	item.filters << if linked { 'link:yes' } else { 'link:missing' }
 }
 
-fn (list TuiList) work_item(i int, entry []string, advs [][]string, links AdvisoryLinks, now i64) WorkItem {
+fn (list TuiList) work_item(i int, entry []string, advs [][]string, links TuiLinks, now i64) WorkItem {
 	view, mark, linked := list.view, list.marks[i], list.links[i]
 	mut item := WorkItem{}
 	if entry.len < 3 { return item }
 	if view == 4 && entry.len >= 11 {
 		item.recent = entry[8]
-		item.priority = report_rank(entry[1])
-		if report_solved(entry[9], mark.kind) {
+		item.priority = gsadv.report_rank(entry[1])
+		if gsadv.report_solved(entry[9], mark.kind) {
 			item.filters << 'is:solved'
 			item.priority += 10
 		} else {
@@ -58,7 +59,7 @@ fn (list TuiList) work_item(i int, entry []string, advs [][]string, links Adviso
 		if links.crash[i] { item.filters << '##crash' }
 		item.add_link(links.commits[i].len > 0)
 		item.add_cve(entry, now)
-		item.priority = report_rank(if entry[3] == 'moderate' { 'medium' } else { entry[3] })
+		item.priority = gsadv.report_rank(if entry[3] == 'moderate' { 'medium' } else { entry[3] })
 		if 'cve:followup' in item.filters {
 			item.priority -= 10
 		} else if 'cve:requestable' !in item.filters {
@@ -82,7 +83,7 @@ struct WorkOrder {
 
 // Sort indices, leaving provider order and the indices held by background
 // workers intact. The usual pin and ignore rules still apply after sorting.
-fn (mut list TuiList) prepare_work(entries [][]string, advs [][]string, links AdvisoryLinks) {
+fn (mut list TuiList) prepare_work(entries [][]string, advs [][]string, links TuiLinks) {
 	now := time.now().unix()
 	list.work = []WorkItem{cap: entries.len}
 	mut order := []WorkOrder{}

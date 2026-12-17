@@ -1,6 +1,6 @@
-module main
+module gsadv
 
-enum PrReviewStatus {
+pub enum PrReviewStatus {
 	unknown
 	waiting
 	rereview
@@ -10,34 +10,6 @@ enum PrReviewStatus {
 	draft
 	merged
 	closed
-}
-
-fn (status PrReviewStatus) symbol() string {
-	return match status {
-		.waiting { status_icon('👀', '[review]') }
-		.approved { status_icon('✅', '[ok]') }
-		.feedback { status_icon('💬', '[reply]') }
-		.changes { status_icon('🛠', '[changes]') }
-		.rereview { status_icon('🔁', '[recheck]') }
-		.draft { status_icon('📝', '[draft]') }
-		.merged { status_icon('🔀', '[merged]') }
-		.closed { status_icon('🔒', '[closed]') }
-		.unknown { '' }
-	}
-}
-
-fn (status PrReviewStatus) hint() string {
-	return match status {
-		.waiting { 'Awaiting review' }
-		.approved { 'Positive review on current revision' }
-		.feedback { 'Contributor feedback requested' }
-		.changes { 'Reviewer requested changes' }
-		.rereview { 'Ready for another look after contributor activity' }
-		.draft { 'Draft pull request' }
-		.merged { 'Merged pull request' }
-		.closed { 'Closed pull request' }
-		.unknown { '' }
-	}
 }
 
 enum PrReviewOrigin {

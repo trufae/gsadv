@@ -1,4 +1,4 @@
-module main
+module gsadv
 
 import json2
 import os
@@ -16,7 +16,8 @@ struct TrackerCheckpoint {
 	items map[string]TrackerVersion
 }
 
-struct TrackerEvent {
+pub struct TrackerEvent {
+pub:
 	event string
 	item TrackerItem
 }
@@ -26,7 +27,11 @@ fn (api Repository) tracker_checkpoint(query IssueQuery, name string) string {
 	return api.state_path('tracker-v1', scope) + '.json'
 }
 
-fn (api Repository) watch_tracker(query IssueQuery, name string, include_existing bool, new_only bool, as_json bool) ! {
+// watch_tracker holds the checkpoint lock through delivery. A failed
+// callback leaves events available to the next poll.
+pub fn (api Repository) watch_tracker(query IssueQuery, name string, include_existing bool, new_only bool,
+	deliver fn ([]TrackerEvent) !) ! {
+	if name.trim_space() == '' { return error('checkpoint name must be nonempty') }
 	path := api.tracker_checkpoint(query, name)
 	mut guard := acquire_local_guard(path + '.lock')!
 	defer { guard.release() }
@@ -40,7 +45,7 @@ fn (api Repository) watch_tracker(query IssueQuery, name string, include_existin
 	if initialized && checkpoint.version != 1 {
 		return error('unsupported tracker checkpoint: ${path}')
 	}
-	items := tracker_items(api.tracker_rows(query)!, api.marks()!)!
+	items := api.tracker(query)!
 	mut current := checkpoint.items.clone()
 	mut events := []TrackerEvent{}
 	mut seen := map[string]bool{}
@@ -58,11 +63,7 @@ fn (api Repository) watch_tracker(query IssueQuery, name string, include_existin
 		}
 		current[url_key] = snapshot
 	}
-	if as_json {
-		write_cli_output(json2.encode(events) + '\n')!
-	} else if events.len > 0 {
-		write_cli_output(events.map('${it.event}\t${it.item.kind}\t${it.item.url}\t${it.item.title.replace_each(["\t", " ", "\r", " ", "\n", " "])}').join('\n') + '\n')!
-	}
+	deliver(events)!
 	if !initialized || current != checkpoint.items {
 		write_private_file(path, json2.encode(TrackerCheckpoint{1, current}))!
 	}

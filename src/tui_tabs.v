@@ -1,5 +1,6 @@
 module main
 
+import gsadv { PrDocumentKind }
 import term
 
 // List state is indexed by view. The display and navigation share this order.

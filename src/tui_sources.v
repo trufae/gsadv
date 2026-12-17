@@ -1,56 +1,13 @@
 module main
 
+import gsadv { IssueKind, IssueQuery, Repository }
 import json2
 import os
 import time
 
-fn (api Repository) issue_query(label string, view int, filter int) IssueQuery {
+fn issue_query(api Repository, label string, view int, filter int) IssueQuery {
 	kind := if api.provider == 'github' { IssueKind.mixed } else if view == 2 { IssueKind.issues } else { IssueKind.pulls }
-	return IssueQuery{label, api.tui_states(view)[filter], kind}
-}
-
-fn (api Repository) issue_cache_path(query IssueQuery) string {
-	return cache_path('issues-v1', [api.provider, api.host, api.repo, query.label, query.state, query.kind.str()])
-}
-
-fn save_issue_cache(path string, rows [][]string) ! {
-	write_private_file(path, json2.encode(rows))!
-}
-
-// Last viewed issue/PR/MR conversation, used to badge rows updated since.
-struct Seen {
-	url string
-	updated string
-	comments int
-}
-
-fn (api Repository) seen_path() string {
-	return cache_path('seen-v1', [api.provider, api.host, api.repo])
-}
-
-fn (api Repository) seen() map[string]Seen {
-	mut seen := map[string]Seen{}
-	content := os.read_file(api.seen_path()) or { return seen }
-	for item in json2.decode[[]Seen](content) or { []Seen{} } {
-		seen[item.url] = item
-	}
-	return seen
-}
-
-fn (api Repository) mark_seen(row []string) ! {
-	if row.len < 7 { return }
-	mut seen := api.seen()
-	seen[row[0]] = Seen{row[0], row[6], row[5].int()}
-	write_private_file(api.seen_path(), json2.encode(seen.values()))!
-}
-
-// 0: nothing new or never viewed; -1: updated without new comments; n: new comments.
-fn unread(row []string, seen map[string]Seen) int {
-	if row.len < 7 { return 0 }
-	last := seen[row[0]] or { return 0 }
-	if row[6] <= last.updated { return 0 }
-	added := row[5].int() - last.comments
-	return if added > 0 { added } else { -1 }
+	return IssueQuery{label, tui_states(api, view)[filter], kind}
 }
 
 struct TuiIssuePage {
@@ -62,11 +19,11 @@ struct TuiIssuePage {
 }
 
 fn load_issue_page(api Repository, query IssueQuery, page int, results chan TuiIssuePage) {
-	rows, more := api.issue_page(query, page) or {
+	items, more := api.tracker_page(query, page) or {
 		results <- TuiIssuePage{query: query, page: page, error: err.msg()}
 		return
 	}
-	results <- TuiIssuePage{query: query, page: page, rows: rows, more: more}
+	results <- TuiIssuePage{query: query, page: page, rows: items.map(tracker_record(it)), more: more}
 }
 
 struct TuiIssueList {
@@ -107,7 +64,7 @@ fn (loader TuiSourceLoader) list(query IssueQuery) ?TuiIssueList {
 }
 
 fn (mut loader TuiSourceLoader) request(api Repository, label string, filters []int, reload bool) {
-	queries := [api.issue_query(label, 2, filters[2]), api.issue_query(label, 3, filters[3])]
+	queries := [issue_query(api, label, 2, filters[2]), issue_query(api, label, 3, filters[3])]
 	mut lists := []TuiIssueList{}
 	for i, query in queries {
 		if i == 1 && query == queries[0] { continue }
@@ -195,4 +152,8 @@ fn (mut loader TuiSourceLoader) poll(api Repository) string {
 	}
 	loader.schedule(api)
 	return failure
+}
+
+fn save_issue_cache(path string, rows [][]string) ! {
+	gsadv.write_private_file(path, json2.encode(rows))!
 }

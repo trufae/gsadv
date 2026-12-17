@@ -1,13 +1,14 @@
 module main
 
+import gsadv { Advisory, AgentIsolation, AgentRun, EditSession, Repository, ReviewDraft, Source }
 import os
 import os.filelock
 import json2
 import time
 
-const agents = ['claude -p', 'codex exec -', 'pmai --progress "\$(cat)"', 'opencode run "\$(cat)"']
-
 // AI prompts live in src/prompts and are embedded at compile time.
+const format = $embed_file('prompts/format.txt').to_string().trim_right('\n')
+
 const prompt_reply = $embed_file('prompts/reply.txt').to_string().trim_right('\n')
 const prompt_gitlab = $embed_file('prompts/gitlab.txt').to_string().trim_right('\n')
 const prompt_new = $embed_file('prompts/new.txt').to_string().trim_right('\n')
@@ -47,57 +48,7 @@ fn sh(cmd string, args ...string) int {
 	return os.system_args(['sh', '-c', cmd, 'sh', ...args])
 }
 
-struct EditSession {
-	repo string
-	id   string
-	kind string
-	provider string = 'github'
-	host string
-	advisory_label string
-	draft_id string
-	worktree string
-	branch string
-	target string
-	source_key string
-	cwd string
-	agent string
-	isolation AgentIsolation
-	post_review bool
-	pr_report_id string
-	no_commit bool
-}
-
 fn C._exit(int)
-
-fn read_edit_session(dir string) !EditSession {
-	return json2.decode[EditSession](os.read_file(os.join_path(dir, 'session.json'))!)
-}
-
-// Keep each attempt separate, including repeated reviews of the same advisory.
-fn start_edit(api Repository, id string, kind string, orig string, prompt string) !string {
-	session := EditSession{
-		repo: api.repo, id: id, kind: kind, provider: api.provider, host: api.host
-		advisory_label: gitlab_advisory_label()
-	}
-	return start_session(session, orig, prompt)
-}
-
-fn start_session(session EditSession, orig string, prompt string) !string {
-	dir := os.real_path(create_temp_dir('gsadv-')!)
-	mut ready := false
-	defer {
-		if !ready { os.rmdir_all(dir) or {} }
-	}
-	os.write_file(os.join_path(dir, 'session.json'), json2.encode(EditSession{
-		...session
-		draft_id: os.file_name(dir)
-		cwd: if session.cwd == '' { os.getwd() } else { session.cwd }
-	}))!
-	os.write_file(os.join_path(dir, 'original.md'), orig)!
-	os.write_file(os.join_path(dir, 'prompt.txt'), prompt)!
-	ready = true
-	return dir
-}
 
 fn cleanup_session(dir string) {
 	// A resumed session may also contain files the user added.
@@ -147,10 +98,10 @@ fn cmd_continue(id string) ! {
 	if session == '' {
 		return error('no saved Claude conversation in ${dir}; finish by hand with: gsadv resume ${os.quoted_path(dir)}')
 	}
-	saved := read_edit_session(dir)!
+	saved := gsadv.read_edit_session(dir)!
 	if saved.kind == 'pr-merge' { return error('Inspect the saved squash with gsadv resume ${os.quoted_path(dir)}') }
 	enter_agent_checkout(saved)!
-	if saved.configured_agent() != agents[0] {
+	if saved.configured_agent() != gsadv.agents[0] {
 		return error('continuing needs the claude -p agent; configured agent is ${saved.configured_agent()}')
 	}
 	os.write_file(os.join_path(dir, 'prompt.continue.txt'), prompt_continue)!
@@ -163,12 +114,12 @@ fn continue_edit(dir string, run_ai bool, resume string) ! {
 	mut guard := filelock.new_file(os.join_path(dir, 'session.json'))
 	if !guard.try_acquire() { return error('recovery session is unavailable or in use: ${dir}') }
 	defer { guard.release() }
-	session := read_edit_session(dir)!
+	session := gsadv.read_edit_session(dir)!
 	local_review := session.kind == 'local-review'
 	follow_up := session.kind == 'follow-up'
 	if session.kind !in ['new', 'review', 'edit', 'similar', 'source-review', 'pr-review', 'comment', 'fix', 'quickfix',
 		'issue-fix', 'issue-review', 'issue-related', 'local-review', 'follow-up', 'pr-merge', 'classify'] || (!local_review && !follow_up && session.repo == '')
-		|| (local_review && !is_full_commit_sha(session.id))
+		|| (local_review && !gsadv.is_full_commit_sha(session.id))
 		|| (session.kind != 'new' && session.id == '') {
 		return error('invalid recovery session: ${dir}')
 	}
@@ -206,7 +157,7 @@ fn continue_edit(dir string, run_ai bool, resume string) ! {
 			}
 			if fix { recover_advisory(session.id, draft) }
 		}
-		if run_ai && (fix || is_report(session.id)) { record_tui_change('report') }
+		if run_ai && (fix || gsadv.is_report(session.id)) { record_tui_change('report') }
 		report, saved := finish_workflow_report(dir, session, run)!
 		outcome := if fix { fix_outcome(session, report) } else { '' }
 		view_text(report, .markdown)!
@@ -216,9 +167,9 @@ fn continue_edit(dir string, run_ai bool, resume string) ! {
 		return
 	}
 	orig := os.read_file(os.join_path(dir, 'original.md'))!
-	queued := review_draft_path(dir, session)!
-	pending := edited_review_draft(queued)
-	if draft := pending { write_private_file(os.join_path(dir, 'edit.md'), draft.body)! }
+	queued := gsadv.review_draft_path(dir, session)!
+	pending := gsadv.edited_review_draft(queued)
+	if draft := pending { gsadv.write_private_file(os.join_path(dir, 'edit.md'), draft.body)! }
 	diff := prepare_advisory_edit(dir, session, orig, run_ai, resume)!
 	if session.kind == 'review' && diff == '' && !os.exists(os.join_path(dir, 'edit.md')) {
 		println(os.read_file(os.join_path(dir, 'notes.txt'))!)
@@ -229,7 +180,7 @@ fn continue_edit(dir string, run_ai bool, resume string) ! {
 		println('Review ready. Close the editor to apply the remaining changes; empty the file to abort.')
 	}
 	host := if session.host != '' { session.host } else if os.getenv('GH_HOST') != '' { os.getenv('GH_HOST') } else { 'github.com' }
-	api := repository_location('https://${host}/${session.repo}', session.provider, host)!
+	api := gsadv.repository_location('https://${host}/${session.repo}', session.provider, host)!
 	if session.advisory_label != '' { os.setenv('GSADV_ADVISORY_LABEL', session.advisory_label, true) }
 	if queued != '' && os.is_file(queued + '.receipt') {
 		println('Draft outcome: ${os.read_file(queued + '.receipt')!}')
@@ -247,7 +198,7 @@ fn continue_edit(dir string, run_ai bool, resume string) ! {
 				updated: if draft := pending { draft.updated } else { 0 }
 				advisory_label: session.advisory_label
 			}, pending != none)!
-			println('Draft submitted: ${result}')
+			println('Draft submitted: ${submission_result(result)}')
 		} else if session.kind == 'new' {
 			id := api.create_advisory(a) or {
 				eprintln('Could not create advisory: ${err}\nEdited text and AI reply are saved in ${dir}')
@@ -279,19 +230,19 @@ fn finish_workflow_report(dir string, session EditSession, run AgentRun) !(strin
 	// A non-AI resume only displays the saved reply, including any previous PR link.
 	mut failure := ''
 	if run.kind == 'fix' && session.pr_report_id != '' && !session.no_commit && run.isolation.kind != 'pmai-box' {
-		verdict, _ := fix_verdict(report)
+		verdict, _ := gsadv.fix_verdict(report)
 		if verdict == 'confirmed' {
 			report, failure = finish_fix_pr(session, run, report)!
-			write_private_file(path, report)!
+			gsadv.write_private_file(path, report)!
 		}
 	}
 	mut saved := path
-	if fix || is_report(session.id) {
+	if fix || gsadv.is_report(session.id) {
 		// Keep the result with the finding so it moves to the attic with it.
-		target := if fix { result_path(session.id) } else { similar_path(session.id) }
+		target := if fix { gsadv.result_path(session.id) } else { gsadv.similar_path(session.id) }
 		if _ := os.write_file(target, report) {
 			saved = target
-			if fix { os.rm(wip_path(session.id)) or {} }
+			if fix { os.rm(gsadv.wip_path(session.id)) or {} }
 		} else {
 			eprintln('Could not save ${target}: ${err}')
 		}
@@ -322,7 +273,7 @@ fn prepare_advisory_edit(dir string, session EditSession, orig string, run_ai bo
 		path := os.join_path(dir, 'review.diff')
 		if !os.exists(path) {
 			notes := os.read_file(os.join_path(dir, 'notes.txt'))!
-			os.write_file(path, udiff(notes, orig, os.read_file(proposed)!)!)!
+			os.write_file(path, gsadv.review_diff(notes, orig, os.read_file(proposed)!)!)!
 		}
 		return os.read_file(path)
 	} else if !os.exists(os.join_path(dir, 'edit.md')) {
@@ -348,7 +299,7 @@ fn retry_save(dir string) bool {
 }
 
 // Opens the diff or the manually edited advisory; an empty/unchanged result aborts.
-fn edit(dir string, orig string) ?Adv {
+fn edit(dir string, orig string) ?Advisory {
 	plain := os.join_path(dir, 'edit.md')
 	mut path := if os.exists(plain) { plain } else { os.join_path(dir, 'review.diff') }
 	mut open_editor := true
@@ -370,7 +321,7 @@ fn edit(dir string, orig string) ?Adv {
 		mut res := text
 		mut problem := ''
 		if path.ends_with('.diff') {
-			res = apply(orig, text) or {
+			res = gsadv.apply_review_diff(orig, text) or {
 				problem = 'Cannot apply review diff: ${err}\nManual editing will start from the full AI version; original.md and review.diff are preserved.'
 				os.read_file(os.join_path(dir, 'proposed.md')) or {
 					eprintln(err)
@@ -384,9 +335,9 @@ fn edit(dir string, orig string) ?Adv {
 		}
 		if problem == '' {
 			if res.trim_space() == '' || res == orig { return none }
-			if a := parse(res) {
-				if original := parse(orig) {
-					if advisory_changes(original, a).len == 0 {
+			if a := gsadv.parse_advisory(res) {
+				if original := gsadv.parse_advisory(orig) {
+					if gsadv.advisory_changes(original, a).len == 0 {
 						println('No advisory fields changed; the server was not updated.')
 						return none
 					}
@@ -440,11 +391,11 @@ fn format_elapsed(seconds int) string {
 
 // Only an ordinary host run gets access to the report directory ($3).
 // The saved Claude conversation ID is passed to the shell as $4.
-fn (run AgentRun) agent_command(invocation AgentInvocation) string {
+fn (invocation AgentInvocation) agent_command(run AgentRun) string {
 	ai := run.agent
 	host := run.isolation.kind == ''
 	extra := if host && invocation.add_dir != '' { ' --add-dir "\$3"' } else { '' }
-	if ai == agents[0] {
+	if ai == gsadv.agents[0] {
 		// In print mode acceptEdits can write files but cannot approve project
 		// builds, tests or git commit. Let Claude review those actions for full fixes.
 		permission := if !invocation.edits { '' } else if host && run.kind == 'fix' {
@@ -453,8 +404,8 @@ fn (run AgentRun) agent_command(invocation AgentInvocation) string {
 		fork := if invocation.resume == '' { '' } else { ' --resume "\$4"' }
 		return '${ai}${fork}${permission}${extra} --output-format stream-json --verbose'
 	}
-	if ai == agents[1] { return 'codex exec${extra} -' }
-	if ai == agents[2] { return 'pmai${extra} --progress "\$(cat)"' }
+	if ai == gsadv.agents[1] { return 'codex exec${extra} -' }
+	if ai == gsadv.agents[2] { return 'pmai${extra} --progress "\$(cat)"' }
 	return ai
 }
 
@@ -465,7 +416,7 @@ fn run_agent(path string, mut run AgentRun, invocation AgentInvocation) ! {
 	pf := os.join_path(dir, if resume == '' { 'prompt.txt' } else { 'prompt.continue.txt' })
 	of := os.join_path(dir, 'reply.txt')
 	ai := run.agent
-	claude := ai == agents[0]
+	claude := ai == gsadv.agents[0]
 	log := if claude { os.join_path(dir, 'claude.jsonl') } else { of }
 	if resume == '' {
 		os.write_file(of, '')!
@@ -473,7 +424,7 @@ fn run_agent(path string, mut run AgentRun, invocation AgentInvocation) ! {
 	}
 	mut input := os.open(log)!
 	defer { input.close() }
-	mut archive := os.open_append(os.join_path(path, agent_stdout))!
+	mut archive := os.open_append(os.join_path(path, gsadv.agent_stdout))!
 	defer { archive.close() }
 	mut process := os.new_process('sh')
 	process.set_args(agent_process_args(run, invocation, pf, log)!)
@@ -484,7 +435,7 @@ fn run_agent(path string, mut run AgentRun, invocation AgentInvocation) ! {
 	// A resumed transcript keeps its earlier events, so only the new ones are read.
 	mut offset := u64(os.file_size(log))
 	mut stopwatch := time.new_stopwatch()
-	if run.stop_requested(path) { return error_with_code('Agent interrupted', 130) }
+	if stop_requested(run, path) { return error_with_code('Agent interrupted', 130) }
 	process.run()
 	defer { process.close() }
 	if process.pid <= 1 { return error('could not start agent command') }
@@ -507,7 +458,7 @@ fn run_agent(path string, mut run AgentRun, invocation AgentInvocation) ! {
 			}
 		}
 		archive.flush()
-		if alive && stopping < 0 && run.stop_requested(path) {
+		if alive && stopping < 0 && stop_requested(run, path) {
 			stopping = int(stopwatch.elapsed().milliseconds())
 			stream.say('[gsadv] interrupt requested')
 			if run.isolation.kind == 'pmai-box' {
@@ -1055,7 +1006,7 @@ fn saved_ai_reply(dir string) !(string, string) {
 			continue
 		}
 		notes, text := ai_reply(event.result) or { continue }
-		parse(text) or { continue }
+		gsadv.parse_advisory(text) or { continue }
 		os.write_file(path, event.result)!
 		eprintln('[gsadv] Recovered completed advisory from ${log}')
 		return notes, text
@@ -1063,80 +1014,10 @@ fn saved_ai_reply(dir string) !(string, string) {
 	return ai_reply(out)
 }
 
-// unified diff of the whole text, preceded by free text notes
-fn udiff(notes string, a string, b string) !string {
-	dir := create_temp_dir('gsadv-diff-')!
-	defer { os.rmdir_all(dir) or {} }
-	fa := os.join_path(dir, 'original')
-	fb := os.join_path(dir, 'review')
-	os.write_file(fa, a)!
-	os.write_file(fb, b)!
-	d := os.exec(['diff', '-U', '99999', '-L', 'advisory', '-L', 'review', fa, fb])
-	if d.exit_code == 0 { return '' }
-	if d.exit_code != 1 { return error('could not generate review diff: ${d.output}') }
-	return notes.split_into_lines().map('  ' + it).join('\n') + '\n\n' + d.output
-}
-
-// rebuilds the text from an edited full-context diff: removed '+' lines are not added,
-// removed '-' lines keep the original line, edited
-// context lines replace it, everything before the first @@ is ignored
-fn apply(orig string, patch string) !string {
-	src := orig.split_into_lines()
-	mut out := []string{}
-	mut add := []string{} // '+' lines go after the kept originals they replace
-	mut i := 0
-	mut body := false
-	for line, l in patch.split_into_lines() {
-		if !body || l == '\\ No newline at end of file' {
-			if !body && l.starts_with('@@') {
-				range := l.split(' ')
-				old := if src.len == 0 {
-					'-0,0'
-				} else if src.len == 1 {
-					'-1'
-				} else {
-					'-1,${src.len}'
-				}
-				if range.len < 4 || range[1] != old || range[3] != '@@' {
-					return error('line ${line + 1}: expected a full-context diff of the original advisory')
-				}
-			}
-			body = body || l.starts_with('@@')
-			continue
-		}
-		if l == '' || l[0] !in [u8(`+`), `-`, ` `] {
-			return error('line ${line + 1}: expected a diff line starting with +, - or a space')
-		}
-		if l.starts_with('+') {
-			add << l[1..]
-			continue
-		}
-		t := l#[1..]
-		j := src#[i..].index(t)
-		if i >= src.len || (l.starts_with('-') && j < 0) {
-			return error('line ${line + 1}: original line not found: ${t}')
-		}
-		if j > 0 {
-			out << src[i..i + j] // their '-' lines were removed
-			i += j
-		}
-		out << add
-		add.clear()
-		if !l.starts_with('-') {
-			out << t // context, or an edited context line replacing src[i]
-		}
-		i++
-	}
-	if !body { return error('missing @@ diff header') }
-	out << src#[i..]
-	out << add
-	return out.join('\n') + '\n'
-}
-
 fn cmd_new(api Repository, input string, ctx string, cli Cli) ! {
 	if input == '' {
-		template := advisory_template(api.repo.all_after_last('/'))
-		dir := start_edit(api, '', 'new', template, '')!
+		template := gsadv.advisory_template(api.repo.all_after_last('/'))
+		dir := gsadv.start_edit(api, '', 'new', template, '')!
 		os.write_file(os.join_path(dir, 'notes.txt'), '')!
 		for name in ['proposed.md', 'edit.md'] {
 			os.write_file(os.join_path(dir, name), template)!
@@ -1145,14 +1026,14 @@ fn cmd_new(api Repository, input string, ctx string, cli Cli) ! {
 		return
 	}
 	s, evidence := api.source_with_patch(input)!
-	existing := api.advisories('')!.map(it.join(' ')).join('\n')
+	existing := api.advisories()!.map(advisory_record(it).join(' ')).join('\n')
 	finding := finding_context(evidence)
-	if finding != '' { eprintln('Using finding ${ant_id(evidence)} from ${reports_base()}') }
+	if finding != '' { eprintln('Using finding ${gsadv.ant_id(evidence)} from ${gsadv.reports_base()}') }
 	prompt := render(prompt_new, {
 		'provider': api.provider
 		'repo':     api.repo
 		'cli':      api.cli()
-		'reply':    api.reply_instructions()
+		'reply':    reply_instructions(api)
 		'source':   s.label()
 		'ctx':      ctx
 		'existing': existing
@@ -1161,9 +1042,9 @@ fn cmd_new(api Repository, input string, ctx string, cli Cli) ! {
 	})
 	session := EditSession{
 		repo: api.repo, kind: 'new', provider: api.provider, host: api.host
-		advisory_label: gitlab_advisory_label(), target: if s.url == '' { s.ref } else { s.url }
+		advisory_label: gsadv.gitlab_advisory_label(), target: if s.url == '' { s.ref } else { s.url }
 	}
-	start_ai_workflow(start_session(session, '', prompt)!, cli)!
+	start_ai_workflow(gsadv.start_session(session, '', prompt)!, cli)!
 }
 
 // Create a draft from a finding's ADVISORY.md: given directly, next to a REPORT.md, in a
@@ -1172,18 +1053,18 @@ fn cmd_import(api Repository, input string) ! {
 	path := if os.is_dir(input) {
 		os.join_path(input, 'ADVISORY.md')
 	} else if os.file_name(input) == 'REPORT.md' {
-		advisory_path(input)
+		gsadv.advisory_path(input)
 	} else if os.is_file(input) {
 		input
 	} else {
-		commit_advisory(input)
+		gsadv.commit_advisory(input)
 	}
 	if path == '' || !os.is_file(path) {
-		return error('no ADVISORY.md for ${input}; a fix commit must reference a finding (ANT-...) below ${reports_base()}')
+		return error('no ADVISORY.md for ${input}; a fix commit must reference a finding (ANT-...) below ${gsadv.reports_base()}')
 	}
 	draft := '# Imported from ${path}\n# Review, then save and close to create a draft; empty the file to cancel.\n' +
 		os.read_file(path)!
-	dir := start_edit(api, '', 'new', '', '')!
+	dir := gsadv.start_edit(api, '', 'new', '', '')!
 	os.write_file(os.join_path(dir, 'notes.txt'), '')!
 	for name in ['proposed.md', 'edit.md'] {
 		os.write_file(os.join_path(dir, name), draft)!
@@ -1197,11 +1078,11 @@ fn start_advisory_review(api Repository, id string, ctx string, batch bool) !str
 		'provider': api.provider
 		'repo':     api.repo
 		'cli':      api.cli()
-		'reply':    api.reply_instructions()
+		'reply':    reply_instructions(api)
 		'ctx':      ctx
 		'advisory': orig
 	})
-	return start_edit(api, id, 'review', orig, review_prompt(prompt, batch))
+	return gsadv.start_edit(api, id, 'review', orig, review_prompt(prompt, batch))
 }
 
 fn source_review_prompt(s Source, repo string, inspection string, ctx string, evidence string) string {
@@ -1215,20 +1096,20 @@ fn source_review_prompt(s Source, repo string, inspection string, ctx string, ev
 }
 
 fn cmd_local_review(commit Source, ctx string, cli Cli) ! {
-	evidence := local_commit_evidence(commit.ref)!
+	evidence := gsadv.local_commit_evidence(commit.ref)!
 	prompt := source_review_prompt(commit, 'the local checkout',
 		'Inspect the diff, callers and tests in the local Git checkout.', ctx, evidence)
 	session := EditSession{id: commit.ref, kind: 'local-review'}
-	start_ai_workflow(start_session(session, evidence, prompt)!, cli)!
+	start_ai_workflow(gsadv.start_session(session, evidence, prompt)!, cli)!
 }
 
 fn cmd_source_review(api Repository, input string, ctx string, cli Cli) ! {
-	if commit := local_commit_source(input) { return cmd_local_review(commit, ctx, cli) }
+	if commit := gsadv.local_commit_source(input) { return cmd_local_review(commit, ctx, cli) }
 	s := api.source(input)!
 	evidence := api.source_text(s, true) or { return error('Could not read ${s.url}: ${err.msg()}') }
 	prompt := source_review_prompt(s, api.repo,
 		'Inspect the diff, callers and tests using ${api.cli()} and git. Verify the checkout matches ${api.repo}.', ctx, evidence)
-	start_ai_workflow(start_edit(api, s.url, 'source-review', evidence, prompt)!, cli)!
+	start_ai_workflow(gsadv.start_edit(api, s.url, 'source-review', evidence, prompt)!, cli)!
 }
 
 // Draft a comment that helps the contributor of a pull/merge request get it merged.
@@ -1253,7 +1134,7 @@ fn start_pr_review(api Repository, cli Cli) !string {
 			'evidence': evidence
 		})
 	}
-	return start_session(EditSession{
+	return gsadv.start_session(EditSession{
 		repo: api.repo, id: s.url, kind: 'pr-review', provider: api.provider, host: api.host
 		post_review: cli.has('yes')
 	}, evidence, review_prompt(prompt, cli.has('batch', 'json', 'detach')))
@@ -1261,7 +1142,7 @@ fn start_pr_review(api Repository, cli Cli) !string {
 
 fn cmd_comment(api Repository, input string, text string) ! {
 	s := api.discussion_source(input, .mixed)!
-	resume_edit(start_edit(api, s.url, 'comment', text, '')!, false)!
+	resume_edit(gsadv.start_edit(api, s.url, 'comment', text, '')!, false)!
 }
 
 fn prepare_comment(dir string, session EditSession, run_ai bool, resume string) !string {
@@ -1273,19 +1154,19 @@ fn prepare_comment(dir string, session EditSession, run_ai bool, resume string) 
 		name := if session.kind == 'comment' { 'original.md' } else { 'reply.txt' }
 		os.write_file(path, os.read_file(os.join_path(dir, name))!)!
 	}
-	draft := review_draft_path(dir, session)!
+	draft := gsadv.review_draft_path(dir, session)!
 	if draft != '' {
 		body := os.read_file(path)!
-		save_review_draft(draft, session.id, body)!
+		gsadv.save_review_draft(draft, session.id, body)!
 	}
 	return path
 }
 
 fn resume_comment(dir string, session EditSession, run_ai bool, resume string) ! {
 	receipt := os.join_path(dir, 'posted.txt')
-	draft := review_draft_path(dir, session)!
+	draft := gsadv.review_draft_path(dir, session)!
 	if os.exists(receipt) {
-		remove_review_draft(draft)!
+		gsadv.remove_review_draft(draft)!
 		println('Comment already posted: ${os.read_file(receipt)!}')
 		return
 	}
@@ -1293,16 +1174,16 @@ fn resume_comment(dir string, session EditSession, run_ai bool, resume string) !
 		println('Draft outcome: ${os.read_file(draft + '.receipt')!}')
 		return
 	}
-	if pending := edited_review_draft(draft) { write_private_file(os.join_path(dir, 'edit.md'), pending.body)! }
+	if pending := gsadv.edited_review_draft(draft) { gsadv.write_private_file(os.join_path(dir, 'edit.md'), pending.body)! }
 	path := prepare_comment(dir, session, run_ai, resume)!
 	if sh('${os.getenv_opt('EDITOR') or { 'vi' }} "\$1"', path) != 0 {
 		return error('editor failed; saved text is in ${path}')
 	}
 	body := os.read_file(path)!.trim_space()
-	save_review_draft(draft, session.id, body)!
+	gsadv.save_review_draft(draft, session.id, body)!
 	if body == '' { println('Cancelled; recovery files kept in ${dir}'); return }
 	if session.kind != 'local-review' {
-		api := repository_location(session.repo, session.provider, session.host)!
+		api := gsadv.repository_location(session.repo, session.provider, session.host)!
 		s := api.source(session.id)!
 		if s.kind != 'commit' {
 			println('\n${body}\n')
@@ -1323,27 +1204,27 @@ fn resume_comment(dir string, session EditSession, run_ai bool, resume string) !
 fn post_saved_comment(api Repository, target Source, dir string, draft string, body string, pending ?ReviewDraft) !string {
 	receipt := os.join_path(dir, 'posted.txt')
 	if os.exists(receipt) {
-		remove_review_draft(draft)!
+		gsadv.remove_review_draft(draft)!
 		return os.read_file(receipt)
 	}
 	url := if draft == '' { api.comment(target, body)! } else {
 		stored := pending or { ReviewDraft{url: target.url} }
-		api.submit_review_draft(draft, ReviewDraft{...stored, body: body}, pending != none)!
+		submission_result(api.submit_review_draft(draft, ReviewDraft{...stored, body: body}, pending != none)!)
 	}
 	record_tui_change('source')
-	write_private_file(receipt, url) or {
+	gsadv.write_private_file(receipt, url) or {
 		eprintln('Comment posted: ${url}. Could not save the local posting receipt: ${err}')
 		return url
 	}
-	remove_review_draft(draft) or { eprintln('Could not clear the posted review draft: ${err}') }
+	gsadv.remove_review_draft(draft) or { eprintln('Could not clear the posted review draft: ${err}') }
 	return url
 }
 
 fn cmd_similar(api Repository, input string, ctx string, cli Cli) ! {
-	advs := api.advisories('')!
+	advs := api.advisories()!
 	mut origin := input
 	mut evidence := ''
-	if is_report(input) {
+	if gsadv.is_report(input) {
 		origin = os.real_path(input)
 		evidence = os.read_file(origin)!
 	} else if api.is_advisory(input) {
@@ -1352,9 +1233,9 @@ fn cmd_similar(api Repository, input string, ctx string, cli Cli) ! {
 		s, source_evidence := api.source_with_patch(input)!
 		origin = s.label()
 		evidence = source_evidence
-		linked := adv_of(advs, if s.kind == 'commit' { s.ref } else { s.url })
+		linked := gsadv.advisory_links(advs).find(if s.kind == 'commit' { s.ref } else { s.url })
 		if linked >= 0 {
-			evidence += '\nLinked advisory:\n' + api.advisory(advs[linked][0])!
+			evidence += '\nLinked advisory:\n' + api.advisory(advs[linked].id)!
 		}
 	}
 	prompt := render(prompt_similar, {
@@ -1362,18 +1243,18 @@ fn cmd_similar(api Repository, input string, ctx string, cli Cli) ! {
 		'cli':      api.cli()
 		'source':   origin
 		'ctx':      ctx
-		'existing': advs.map(it.join(' ')).join('\n')
+		'existing': advs.map(advisory_record(it).join(' ')).join('\n')
 		'evidence': evidence
 	})
-	start_ai_workflow(start_edit(api, if is_report(input) { origin } else { input }, 'similar', evidence, prompt)!, cli)!
+	start_ai_workflow(gsadv.start_edit(api, if gsadv.is_report(input) { origin } else { input }, 'similar', evidence, prompt)!, cli)!
 }
 
 // Only new full ANT report fixes request a PR. Saved local-only sessions stay local.
 fn cmd_fix(api Repository, path string, ctx string, quick bool, cli Cli) ! {
 	full := os.real_path(path)
 	report := os.read_file(full)!
-	id := report_id(full)
-	box := cli.has('box') || (cli.has('sandbox') && pmai_sandbox(setting('AI') or { agents[0] }))
+	id := gsadv.report_id(full)
+	box := cli.has('box') || (cli.has('sandbox') && pmai_sandbox(gsadv.setting('AI') or { gsadv.agents[0] }))
 	publish := !quick && is_ant_report(id) && !cli.has('no-pr', 'no-commit') && !box
 	template := if quick { prompt_quickfix } else { prompt_fix }
 	finish := if cli.has('no-commit') { prompt_fix_edits } else if quick { prompt_quickfix_commit } else { prompt_fix_commit }
@@ -1381,12 +1262,12 @@ fn cmd_fix(api Repository, path string, ctx string, quick bool, cli Cli) ! {
 		'delivery': if publish {
 			'gsadv will push the verified commit to a separate branch and open a PR/MR at ${api.url()}. Keep private report details out of the commit.'
 		} else { 'Keep the commit local.' }
-		'advisory': advisory_path(full)
+		'advisory': gsadv.advisory_path(full)
 		'dir':      os.dir(full)
-		'files':    report_files(full)
+		'files':    gsadv.report_files(full)
 		'format':   format
-		'antfind':  reports_base()
-		'attic':    project_setting('attic')
+		'antfind':  gsadv.reports_base()
+		'attic':    gsadv.project_setting('attic')
 		'id':     id
 		'repo':   api.repo
 		'cli':    api.cli()
@@ -1400,47 +1281,24 @@ fn cmd_fix(api Repository, path string, ctx string, quick bool, cli Cli) ! {
 		pr_report_id: if publish { id } else { '' }
 		no_commit: cli.has('no-commit')
 	}
-	start_ai_workflow(start_session(session, report, prompt)!, cli)!
+	start_ai_workflow(gsadv.start_session(session, report, prompt)!, cli)!
 }
 
 fn is_ant_report(id string) bool {
 	return id.starts_with('ANT-') && id.len > 4 && id.bytes().all(it.is_alnum() || it == `-`)
 }
 
-fn report_id(path string) string {
-	header := parse_report(os.read_file(path) or { '' })[2]
-	return if header != '' { header } else { os.file_name(os.dir(path)) }
-}
-
-// The fix prompt asks for leading Verdict: and Reason: lines; tolerate Markdown around them.
-fn fix_verdict(reply string) (string, string) {
-	mut verdict, mut reason := '', ''
-	for line in reply.split_into_lines() {
-		t := line.trim_space().trim('*_`#> ')
-		field := t.all_before(':').trim('*_` ').to_lower()
-		value := t.all_after_first(':').trim('*_` ')
-		if verdict == '' && field == 'verdict' {
-			v := value.to_lower().replace('-', ' ')
-			verdict = ['confirmed', 'false positive', 'already fixed', 'inconclusive'].filter(v.starts_with(it))[0] or { '' }
-		} else if reason == '' && field == 'reason' {
-			reason = value
-		}
-		if verdict != '' && reason != '' { break }
-	}
-	return verdict, reason
-}
-
 // Report the verdict; a false positive marks the report invalid for every gsadv process.
 fn fix_outcome(session EditSession, reply string) string {
-	verdict, reason := fix_verdict(reply)
-	id := report_id(session.id)
+	verdict, reason := gsadv.fix_verdict(reply)
+	id := gsadv.report_id(session.id)
 	detail := if reason == '' { '' } else { ': ${reason}' }
 	if verdict == '' {
 		return 'The reply has no Verdict line; read the summary and press m on ${id} to mark it.'
 	}
 	if verdict != 'false positive' { return 'Verdict for ${id}: ${verdict}${detail}' }
 	note := 'false positive' + if reason == '' { ' (see the fix summary)' } else { ': ${reason}' }
-	api := repository_location(session.repo, session.provider, session.host) or {
+	api := gsadv.repository_location(session.repo, session.provider, session.host) or {
 		return 'Verdict for ${id}: false positive${detail}\nCould not mark it invalid: ${err}'
 	}
 	api.mark_invalid('report:' + id, note) or {
@@ -1451,10 +1309,10 @@ fn fix_outcome(session EditSession, reply string) string {
 
 fn cmd_edit(api Repository, id string) ! {
 	text := api.advisory(id)!
-	resume_edit(start_edit(api, id, 'edit', text, '')!, false)!
+	resume_edit(gsadv.start_edit(api, id, 'edit', text, '')!, false)!
 }
 
-fn (api Repository) reply_instructions() string {
+fn reply_instructions(api Repository) string {
 	reply := render(prompt_reply, {
 		'format': format
 	})

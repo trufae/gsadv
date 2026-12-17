@@ -1,5 +1,6 @@
 module main
 
+import gsadv
 import term
 
 fn color(state string, s string) string {
@@ -55,7 +56,7 @@ fn commit_row(c []string, a []string, w int) string {
 	severity := if linked && severity_icon(a[3]) != status_icon('⚪', '?') {
 		a[3]
 	} else {
-		commit_severity(c[2])
+		gsadv.commit_severity(c[2])
 	}
 	line := if w < 40 { c[2] } else if w < 80 {
 		mark := if linked { color(a[1], label) + ' ' } else if draft { '📝 ' } else { '' }

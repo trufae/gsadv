@@ -1,11 +1,12 @@
 module main
 
+import gsadv { AgentRun, EditSession, ReviewDraft }
 import crypto.sha256
 import os
 import os.filelock
 
 fn lock_report_fix(report string) !filelock.FileLock {
-	path := os.join_path(agent_runs_dir(), 'report-locks', sha256.hexhash(report))
+	path := os.join_path(gsadv.agent_runs_dir(), 'report-locks', sha256.hexhash(report))
 	os.mkdir_all(os.dir(path), mode: 0o700)!
 	mut file := os.open_file(path, 'ab', 0o600)!
 	file.close()
@@ -45,7 +46,7 @@ fn run_detached_workflow(path string, mut run AgentRun, session EditSession) ! {
 		}
 		'new' {
 			prepare_advisory_edit(dir, session, '', false, '')!
-			store_review_draft(review_draft_path(dir, session)!, ReviewDraft{
+			gsadv.store_review_draft(gsadv.review_draft_path(dir, session)!, ReviewDraft{
 				url: session.target, body: os.read_file(os.join_path(dir, 'edit.md'))!, kind: 'new', advisory_label: session.advisory_label
 			})!
 			println('Advisory draft: ${os.join_path(dir, 'edit.md')}')
@@ -56,7 +57,7 @@ fn run_detached_workflow(path string, mut run AgentRun, session EditSession) ! {
 			if session.kind == 'pr-review' {
 				retry := 'gsadv post-review ${os.quoted_path(dir)} --yes'
 				if session.post_review {
-					if run.stop_requested(path) {
+					if stop_requested(run, path) {
 						return error_with_code('Review stopped before posting. To post the saved draft, run ${retry}.', 130)
 					}
 					url := post_review_comment(dir, session) or {
@@ -75,7 +76,7 @@ fn run_detached_workflow(path string, mut run AgentRun, session EditSession) ! {
 		}
 		'issue-related' {
 			plan := prepare_related_issues(dir, session, false, '')!
-			api := repository_location(session.repo, session.provider, session.host)!
+			api := gsadv.repository_location(session.repo, session.provider, session.host)!
 			for i, draft in plan.comments {
 				child_dir, child := related_comment_session(api, dir, i, draft)!
 				prepare_comment(child_dir, child, false, '')!

@@ -1,5 +1,6 @@
 module main
 
+import gsadv { EditSession, Repository }
 import json2
 import os
 
@@ -18,7 +19,7 @@ fn start_issue_workflow(api Repository, cmd string, input string, ctx string, ba
 		'ctx':      ctx
 		'evidence': evidence
 	})
-	return start_edit(api, s.url, cmd, evidence, review_prompt(prompt, batch))
+	return gsadv.start_edit(api, s.url, cmd, evidence, review_prompt(prompt, batch))
 }
 
 fn resume_implementation(dir string, session EditSession, run_ai bool, resume string) ! {
@@ -43,18 +44,18 @@ fn implementation_summary(dir string) !string {
 fn verify_implementation_checkout(session EditSession) ! {
 	if session.isolation.kind == 'pmai-box' {
 		if session.kind == 'issue-fix' {
-			verify_issue_checkout_at(repository_location(session.repo, session.provider, session.host)!, session.isolation.project)!
+			verify_issue_checkout_at(gsadv.repository_location(session.repo, session.provider, session.host)!, session.isolation.project)!
 		}
 		return
 	}
 	if session.kind == 'follow-up' {
 		checkout := if session.worktree == '' { session.id } else { session.worktree }
-		root := git_checkout_root() or { return error('run follow-up in the saved checkout at ${checkout}') }
+		root := gsadv.git_checkout_root() or { return error('run follow-up in the saved checkout at ${checkout}') }
 		if os.real_path(root) != os.real_path(checkout) {
 			return error('run follow-up in the saved checkout at ${checkout}')
 		}
 	} else {
-		verify_issue_checkout(repository_location(session.repo, session.provider, session.host)!)!
+		verify_issue_checkout(gsadv.repository_location(session.repo, session.provider, session.host)!)!
 	}
 }
 
@@ -77,7 +78,7 @@ struct RelatedIssues {
 }
 
 fn prepare_related_issues(dir string, session EditSession, run_ai bool, resume string) !RelatedIssues {
-	api := repository_location(session.repo, session.provider, session.host)!
+	api := gsadv.repository_location(session.repo, session.provider, session.host)!
 	plan_path := os.join_path(dir, 'related.json')
 	if !os.is_file(plan_path) {
 		if run_ai {
@@ -103,7 +104,7 @@ fn prepare_related_issues(dir string, session EditSession, run_ai bool, resume s
 }
 
 fn resume_related_issues(dir string, session EditSession, run_ai bool, resume string) ! {
-	api := repository_location(session.repo, session.provider, session.host)!
+	api := gsadv.repository_location(session.repo, session.provider, session.host)!
 	plan := prepare_related_issues(dir, session, run_ai, resume)!
 	println(plan.summary)
 	for i, draft in plan.comments {

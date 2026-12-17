@@ -1,5 +1,6 @@
 module main
 
+import gsadv { AgentRun, EditSession, Repository }
 import crypto.sha256
 import os
 import os.filelock
@@ -13,7 +14,7 @@ fn start_pr_merge(api Repository, input string, ctx string) !string {
 		return error('Run pr-merge in a Git checkout with a remote for ${api.url()}')
 	}
 	target := api.discussion_source(s.ref.u64().str(), .pulls)!
-	return start_edit(api, target.url, 'pr-merge', ctx, '')
+	return gsadv.start_edit(api, target.url, 'pr-merge', ctx, '')
 }
 
 fn pr_merge_git(args ...string) !string {
@@ -69,7 +70,7 @@ fn fetch_pr_merge_head(path string, run AgentRun, remote string, source string, 
 	defer { process.close() }
 	if process.pid <= 1 { return error('Could not start git fetch') }
 	for process.is_alive() {
-		if run.stop_requested(path) {
+		if stop_requested(run, path) {
 			C.kill(-process.pid, int(os.Signal.kill))
 			process.wait()
 			return error_with_code('Fetch interrupted', 130)
@@ -80,12 +81,12 @@ fn fetch_pr_merge_head(path string, run AgentRun, remote string, source string, 
 }
 
 fn run_pr_merge(path string, mut run AgentRun, session EditSession) ! {
-	api := repository_location(session.repo, session.provider, session.host)!
+	api := gsadv.repository_location(session.repo, session.provider, session.host)!
 	target := api.discussion_source(session.id, .pulls)!
-	checkout := git_checkout_root() or { return error('pr-merge requires a Git checkout with a commit') }
+	checkout := gsadv.git_checkout_root() or { return error('pr-merge requires a Git checkout with a commit') }
 	os.chdir(checkout)!
 	git_dir := os.real_path(pr_merge_git('rev-parse', '--absolute-git-dir')!)
-	lock_path := os.join_path(agent_runs_dir(), 'checkout-locks', sha256.hexhash(git_dir))
+	lock_path := os.join_path(gsadv.agent_runs_dir(), 'checkout-locks', sha256.hexhash(git_dir))
 	os.mkdir_all(os.dir(lock_path), mode: 0o700)!
 	mut lock_file := os.open_file(lock_path, 'ab', 0o600)!
 	lock_file.close()
@@ -101,7 +102,7 @@ fn run_pr_merge(path string, mut run AgentRun, session EditSession) ! {
 	println('Fetching ${target.url} into ${checkout}')
 	fetch_pr_merge_head(path, run, remote, api.pr_head_ref(target.ref), ref)!
 	head := pr_merge_git('rev-parse', '--verify', '${ref}^{commit}')!
-	if run.stop_requested(path) { return error_with_code('Merge interrupted', 130) }
+	if stop_requested(run, path) { return error_with_code('Merge interrupted', 130) }
 	check_pr_merge_checkout(git_dir)!
 	if pr_merge_git('symbolic-ref', 'HEAD')! != branch || pr_merge_git('rev-parse', 'HEAD')! != base {
 		return error('The checked-out branch or its HEAD changed while fetching')
@@ -119,7 +120,7 @@ fn run_pr_merge(path string, mut run AgentRun, session EditSession) ! {
 	authors := pr_merge_authors(base, head)!
 	dir := run.recovery
 	ctx := os.read_file(os.join_path(dir, 'original.md'))!
-	write_private_file(os.join_path(dir, 'prompt.txt'), render(prompt_pr_merge, {
+	gsadv.write_private_file(os.join_path(dir, 'prompt.txt'), render(prompt_pr_merge, {
 		'url': target.url
 		'head': head
 		'base': base
@@ -128,7 +129,7 @@ fn run_pr_merge(path string, mut run AgentRun, session EditSession) ! {
 		'ctx': ctx
 	}))!
 	run_agent(path, mut run, AgentInvocation{edits: true})!
-	if run.stop_requested(path) { return error_with_code('Merge interrupted', 130) }
+	if stop_requested(run, path) { return error_with_code('Merge interrupted', 130) }
 	if pr_merge_git('symbolic-ref', 'HEAD')! != branch || pr_merge_git('rev-parse', 'HEAD')! != base {
 		return error('The agent changed the branch or HEAD. Inspect ${checkout} before continuing.')
 	}
@@ -149,8 +150,8 @@ fn run_pr_merge(path string, mut run AgentRun, session EditSession) ! {
 	if authors.len > 1 {
 		commit_message += '\n' + authors[1..].map('Co-authored-by: ${it}').join('\n') + '\n'
 	}
-	write_private_file(message_path, commit_message)!
-	if run.stop_requested(path) { return error_with_code('Merge interrupted', 130) }
+	gsadv.write_private_file(message_path, commit_message)!
+	if stop_requested(run, path) { return error_with_code('Merge interrupted', 130) }
 	println(pr_merge_git('commit', '--cleanup=whitespace', '--author', authors[0], '--file', message_path)!)
 	commit := pr_merge_git('rev-parse', 'HEAD')!
 	if pr_merge_git('symbolic-ref', 'HEAD')! != branch || pr_merge_git('rev-list', '--parents', '-1', commit)! != '${commit} ${base}' {
@@ -158,8 +159,8 @@ fn run_pr_merge(path string, mut run AgentRun, session EditSession) ! {
 	}
 	saved_message := pr_merge_git('log', '-1', '--format=%B', commit)!
 	result := '✅ Squashed ${target.url} into ${commit} on ${branch.all_after_first('refs/heads/')}\nCheckout: ${checkout}\n\n${saved_message}\n'
-	write_private_file(os.join_path(dir, 'result.md'), result)!
-	write_private_file(os.join_path(dir, 'result.commit'), commit) or { eprintln('Could not save result commit reference: ${err}') }
+	gsadv.write_private_file(os.join_path(dir, 'result.md'), result)!
+	gsadv.write_private_file(os.join_path(dir, 'result.commit'), commit) or { eprintln('Could not save result commit reference: ${err}') }
 	if run.detached { print(result) }
 }
 

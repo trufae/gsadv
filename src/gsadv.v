@@ -1,7 +1,6 @@
 module main
 
 import os
-import rand
 import term
 
 const version = $embed_file('../VERSION').to_string().trim_space()
@@ -24,23 +23,6 @@ fn cmd_update() ! {
 	if os.system_args(['make', '-B', '-C', dir, 'BIN=${binary[prefix.len..]}']) != 0 {
 		return error('make failed in ${dir}')
 	}
-}
-
-// Prefer explicit environment settings, including empty values, then .gsadv.ini, then Git configuration.
-fn setting(name string) ?string {
-	if value := os.getenv_opt('GSADV_${name}') { return value }
-	if value := os.getenv_opt('GHADV_${name}') { return value }
-	value, _ := setting_source(name, project_ini()) or { return none }
-	return value
-}
-
-fn create_temp_dir(prefix string) !string {
-	// V's os.temp_dir ignores TMPDIR on macOS.
-	tmpdir := os.getenv('TMPDIR')
-	root := if tmpdir == '' { os.temp_dir() } else { tmpdir }
-	dir := os.join_path(root, '${prefix}${rand.ulid()}')
-	os.mkdir(dir, mode: 0o700)!
-	return dir
 }
 
 fn record_tui_change(change string) {

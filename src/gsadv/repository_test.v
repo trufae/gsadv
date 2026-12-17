@@ -1,4 +1,4 @@
-module main
+module gsadv
 
 import os
 
@@ -6,7 +6,7 @@ fn test_repository_urls_and_provider_validation() ! {
 	for url in ['https://gitlab.com/group/sub/project.git', 'git@gitlab.com:group/sub/project.git',
 		'ssh://git@gitlab.com:2222/group/sub/project.git'] {
 		api := repository_location(url, '', '')!
-		assert api == Repository(GitLab{repo: 'group/sub/project', host: 'gitlab.com'})
+		assert api == Repository{provider: 'gitlab', repo: 'group/sub/project', host: 'gitlab.com'}
 	}
 	assert repository_location('owner/repo', '', '')!.provider == 'github'
 	assert repository_location('git@code.example:group/sub/project.git', 'gitlab', '')!.host == 'code.example'
@@ -22,7 +22,7 @@ fn test_repository_urls_and_provider_validation() ! {
 }
 
 fn test_gitlab_sources_support_subgroups_and_preserve_identity() ! {
-	api := Repository(GitLab{repo: 'group/sub/repo', host: 'code.example'})
+	api := Repository{provider: 'gitlab', repo: 'group/sub/repo', host: 'code.example'}
 	for kind in ['issues', 'merge_requests', 'commit'] {
 		ref := if kind == 'commit' { 'abcd1234' } else { '42' }
 		url := '${api.url()}/-/${kind}/${ref}'
@@ -36,7 +36,7 @@ fn test_gitlab_sources_support_subgroups_and_preserve_identity() ! {
 	assert work_item.kind == 'issues' && work_item.ref == '42'
 	assert work_item.url == '${api.url()}/-/issues/42'
 	assert gitlab_web_url('${api.url()}/-/work_items/42') == work_item.url
-	if _ := Repository(GitHub{repo: 'o/r'}).source('https://github.com/o/r/work_items/42') { assert false }
+	if _ := Repository{repo: 'o/r'}.source('https://github.com/o/r/work_items/42') { assert false }
 	for url in ['https://code.example/other/repo/-/issues/42',
 		'https://elsewhere.example/group/sub/repo/-/issues/42',
 		'https://code.example/group/sub/repo/issues/42',

@@ -1,21 +1,22 @@
 module main
 
+import gsadv { Credit, Vulnerability }
 import term
 import encoding.utf8.east_asian
 
 fn test_git_change_indicators() {
-	assert git_changes('') == 'clean'
-	assert git_changes(' M tracked\x00') == 'unstaged'
-	assert git_changes('M  tracked\x00') == 'staged'
-	assert git_changes('MM tracked\x00?? new file\x00') == 'unstaged, staged, untracked'
-	assert git_changes(' D deleted\x00') == 'unstaged'
-	assert git_changes('A  added\x00') == 'staged'
-	assert git_changes('UU conflict\x00') == 'conflicts'
-	assert git_changes('!! ignored\x00') == 'clean'
+	assert gsadv.git_changes('') == 'clean'
+	assert gsadv.git_changes(' M tracked\x00') == 'unstaged'
+	assert gsadv.git_changes('M  tracked\x00') == 'staged'
+	assert gsadv.git_changes('MM tracked\x00?? new file\x00') == 'unstaged, staged, untracked'
+	assert gsadv.git_changes(' D deleted\x00') == 'unstaged'
+	assert gsadv.git_changes('A  added\x00') == 'staged'
+	assert gsadv.git_changes('UU conflict\x00') == 'conflicts'
+	assert gsadv.git_changes('!! ignored\x00') == 'clean'
 	// The old path of a rename is not a second status record.
-	assert git_changes('R  new name\x00?? old name\x00') == 'staged'
-	assert git_changes('RM renamed\x00UU old\x00?? new\n M filename\x00') == 'unstaged, staged, untracked'
-	assert git_changes(' M tracked\n?? filename\x00') == 'unstaged'
+	assert gsadv.git_changes('R  new name\x00?? old name\x00') == 'staged'
+	assert gsadv.git_changes('RM renamed\x00UU old\x00?? new\n M filename\x00') == 'unstaged, staged, untracked'
+	assert gsadv.git_changes(' M tracked\n?? filename\x00') == 'unstaged'
 }
 
 fn test_commit_severity_from_tagged_subjects() {
@@ -51,7 +52,7 @@ fn test_commit_severity_from_tagged_subjects() {
 		'': ''
 	}
 	for subject, expected in cases {
-		assert commit_severity(subject) == expected, subject
+		assert gsadv.commit_severity(subject) == expected, subject
 	}
 }
 
@@ -79,40 +80,40 @@ fn test_severity_circles_in_lists() {
 }
 
 fn test_advisory_changes_compare_saved_fields() ! {
-	a := parse('summary: Test\nseverity: high\ncvss: CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H\ncwe: CWE-787, CWE-125\ncredits: Alice:finder, Bob:reporter\npackage: one\necosystem: other\naffected: < 2\npatched: 2\nfunctions:\npackage: two\n---\nDetails\n')!
+	a := gsadv.parse_advisory('summary: Test\nseverity: high\ncvss: CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H\ncwe: CWE-787, CWE-125\ncredits: Alice:finder, Bob:reporter\npackage: one\necosystem: other\naffected: < 2\npatched: 2\nfunctions:\npackage: two\n---\nDetails\n')!
 	mut b := a
 	b.cwe_ids = a.cwe_ids.reverse()
 	b.credits = [Credit{'bob', 'reporter'}, Credit{'alice', 'finder'}]
 	b.vulnerabilities = a.vulnerabilities.reverse()
-	assert advisory_changes(a, b) == []string{}
+	assert gsadv.advisory_changes(a, b) == []string{}
 	b.summary = 'Different'
 	b.description = 'Changed body'
 	b.cvss_vector_string = ''
 	b.severity = 'low'
 	b.cwe_ids = []string{}
 	b.credits = []Credit{}
-	b.vulnerabilities = []Vuln{}
-	assert advisory_changes(a, b) == ['summary', 'description', 'severity', 'cvss', 'cwe', 'credits',
+	b.vulnerabilities = []Vulnerability{}
+	assert gsadv.advisory_changes(a, b) == ['summary', 'description', 'severity', 'cvss', 'cwe', 'credits',
 		'vulnerabilities']
 }
 
 fn test_functions_are_rejected() {
-	if _ := parse('summary: Test\npackage: one\nfunctions: foo\n---\nDetails\n') {
+	if _ := gsadv.parse_advisory('summary: Test\npackage: one\nfunctions: foo\n---\nDetails\n') {
 		assert false
 	}
 }
 
 fn test_advisory_sources() ! {
-	commit := source('owner/repo', 'abc1234')!
+	commit := gsadv.source('owner/repo', 'abc1234')!
 	assert commit.kind == 'commit'
 	assert commit.url == 'https://github.com/owner/repo/commit/abc1234'
-	assert source('', commit.url)!.ref == 'abc1234'
-	issue := source('', 'https://github.com/owner/repo/issues/123/?q=test#issuecomment-1')!
+	assert gsadv.source('', commit.url)!.ref == 'abc1234'
+	issue := gsadv.source('', 'https://github.com/owner/repo/issues/123/?q=test#issuecomment-1')!
 	assert issue.repo == 'owner/repo'
 	assert issue.kind == 'issues'
 	assert issue.ref == '123'
 	assert issue.url == 'https://github.com/owner/repo/issues/123'
-	pr := source('OWNER/REPO', 'https://github.com/owner/repo/pull/456')!
+	pr := gsadv.source('OWNER/REPO', 'https://github.com/owner/repo/pull/456')!
 	assert pr.kind == 'pull'
 	assert pr.ref == '456'
 }
@@ -123,10 +124,20 @@ fn test_reject_invalid_sources() {
 		'https://github.com/owner/repo/issues/-1', 'https://github.com/owner/repo/pull/nope',
 		'https://github.com/owner/repo/commit/not-a-sha', 'https://github.com/owner/../issues/1',
 		'https://github.com/me/another/issues/1', 'https://user@github.com/owner/repo/issues/1'] {
-		if s := source('owner/repo', input) {
+		if s := gsadv.source('owner/repo', input) {
 			assert false, 'unexpected source: ${s}'
 		}
 	}
+}
+
+// Linear reference implementation for checking the indexed lookup.
+fn adv_of(advs [][]string, input string) int {
+	for i, a in advs {
+		if input.starts_with('https://') {
+			if a.len > 6 && a[6].split(',').any(it.to_lower() == input.to_lower()) { return i }
+		} else if a.len > 5 && a[5].split(',').any(it != '' && input.starts_with(it)) { return i }
+	}
+	return -1
 }
 
 fn test_source_advisory_links() {

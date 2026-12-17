@@ -1,5 +1,6 @@
 module main
 
+import gsadv { PrReviewStatus, Repository }
 import json2
 import os
 import time
@@ -11,7 +12,7 @@ struct PrReviewStamp {
 }
 
 fn pr_review_path(url string) string {
-	return cache_path('pr-reviews-v1', [url])
+	return gsadv.cache_path('pr-reviews-v1', [url])
 }
 
 fn cached_pr_review(url string) PrReviewStamp {
@@ -49,7 +50,7 @@ fn load_pr_reviews(api Repository, targets []PrReviewTarget, results chan PrRevi
 	for target in targets {
 		status := statuses[target.number] or { continue }
 		stamp := PrReviewStamp{target.revision, status, time.now().unix()}
-		write_private_file(pr_review_path(target.url), json2.encode(stamp)) or {}
+		gsadv.write_private_file(pr_review_path(target.url), json2.encode(stamp)) or {}
 		stamps[target.url] = stamp
 	}
 	results <- PrReviewBatch{targets: targets, stamps: stamps}
@@ -87,7 +88,7 @@ fn (mut reviews TuiPrReviews) request(api Repository, rows [][]string, visible [
 		if reviews.pending || reviews.retry_after > now || reviews.retries[url] > now || targets.len >= 8 { continue }
 		number := entry[1].u64()
 		if number == 0 || targets.any(it.number == number) { continue }
-		revision := pr_row_version(entry)
+		revision := tracker_entry(entry).revision()
 		stamp := reviews.stamps[url]
 		// Recheck open threads occasionally even if the tracker timestamp
 		// stayed the same, for example when a thread was resolved.
@@ -97,5 +98,33 @@ fn (mut reviews TuiPrReviews) request(api Repository, rows [][]string, visible [
 	if targets.len > 0 {
 		reviews.pending = true
 		spawn load_pr_reviews(api, targets, reviews.results)
+	}
+}
+
+fn review_symbol(status PrReviewStatus) string {
+	return match status {
+		.waiting { status_icon('👀', '[review]') }
+		.approved { status_icon('✅', '[ok]') }
+		.feedback { status_icon('💬', '[reply]') }
+		.changes { status_icon('🛠', '[changes]') }
+		.rereview { status_icon('🔁', '[recheck]') }
+		.draft { status_icon('📝', '[draft]') }
+		.merged { status_icon('🔀', '[merged]') }
+		.closed { status_icon('🔒', '[closed]') }
+		.unknown { '' }
+	}
+}
+
+fn review_hint(status PrReviewStatus) string {
+	return match status {
+		.waiting { 'Awaiting review' }
+		.approved { 'Positive review on current revision' }
+		.feedback { 'Contributor feedback requested' }
+		.changes { 'Reviewer requested changes' }
+		.rereview { 'Ready for another look after contributor activity' }
+		.draft { 'Draft pull request' }
+		.merged { 'Merged pull request' }
+		.closed { 'Closed pull request' }
+		.unknown { '' }
 	}
 }

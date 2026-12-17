@@ -1,55 +1,35 @@
-module main
+module gsadv
 
 import os
 import net.urllib
 import crypto.sha256
 
-enum IssueKind {
+pub enum IssueKind {
 	mixed
 	issues
 	pulls
 }
 
-struct IssueQuery {
+pub struct IssueQuery {
+pub:
 	label string
 	state string
 	kind IssueKind
 }
 
 // Keep the host with the project: identical paths can exist on different forges.
-interface Repository {
+pub struct Repository {
+pub:
 	repo string
-	provider string
-	host string
-	list_advisories(state string, keyword string) ![][]string
-	releases() !map[string]string
-	advisory(id string) !string
-	status(id string) !string
-	list_issues(query IssueQuery) ![][]string
-	issue_page(query IssueQuery, page int) !([][]string, bool)
-	source_text(s Source, with_patch bool) !string
-	source_description(s Source) !string
-	source_comments(s Source) !string
-	source_field(s Source, field SourceField) !string
-	update_source_field(s Source, field SourceField, value string) !
-	pr_diff(ref string) !string
-	pr_head_ref(number string) string
-	pr_chat_details(s Source) !PrChatDetails
-	create_fix_pr(base string, head string, title string, body string) !string
-	comment(s Source, body string) !string
-	create_advisory(a Adv) !string
-	write_advisory(id string, a Adv) !
-	set_state(id string, state string) !
-	request_cve(id string) !string
-	credits(id string) ![]Credit
-	update_credits(id string, credits []Credit) !
+	provider string = 'github'
+	host string = 'github.com'
 }
 
-fn (api Repository) url() string {
+pub fn (api Repository) url() string {
 	return 'https://${api.host}/${api.repo}'
 }
 
-fn (api Repository) checkout_remote(checkout string) ?string {
+pub fn (api Repository) checkout_remote(checkout string) ?string {
 	git := ['git', '-C', checkout]
 	remotes := os.exec([...git, 'remote'])
 	if remotes.exit_code != 0 { return none }
@@ -63,7 +43,7 @@ fn (api Repository) checkout_remote(checkout string) ?string {
 }
 
 // A fetch remote can have separate push URLs, including multiple destinations.
-fn (api Repository) fix_push_remote(checkout string) !string {
+pub fn (api Repository) fix_push_remote(checkout string) !string {
 	remote := api.checkout_remote(checkout) or { return error('No remote for ${api.url()} in ${checkout}') }
 	result := os.exec(['git', '-C', checkout, 'remote', 'get-url', '--push', '--all', '--', remote])
 	urls := result.output.split_into_lines()
@@ -75,7 +55,7 @@ fn (api Repository) fix_push_remote(checkout string) !string {
 	return error('Expected a single push destination matching ${api.url()} for ${remote}')
 }
 
-fn (api Repository) state_path(kind string, id string) string {
+pub fn (api Repository) state_path(kind string, id string) string {
 	configured := os.getenv('XDG_STATE_HOME')
 	base := if configured != '' { configured } else { os.join_path(os.home_dir(), '.local', 'state') }
 	// Preserve the existing GitHub filenames while isolating GitLab records.
@@ -85,7 +65,8 @@ fn (api Repository) state_path(kind string, id string) string {
 	return os.join_path(base, 'ghadv', kind, receipt)
 }
 
-fn repository_location(input string, provider string, host string) !Repository {
+// repository_location validates an explicit repository path or URL without consulting Git or the environment.
+pub fn repository_location(input string, provider string, host string) !Repository {
 	if provider !in ['', 'github', 'gitlab'] { return error('provider must be github or gitlab') }
 	mut name := input.trim_space()
 	mut server := host.to_lower()
@@ -128,8 +109,7 @@ fn repository_location(input string, provider string, host string) !Repository {
 			return error('invalid repository path')
 		}
 	}
-	if forge == 'gitlab' { return GitLab{repo: name, host: server} }
-	return GitHub{repo: name, host: server}
+	return Repository{repo: name, provider: forge, host: server}
 }
 
 // Choose a remote deterministically; never infer a forge from an auth failure.
@@ -154,7 +134,7 @@ fn repository_remote(preferred string) !string {
 	return r.output.trim_space()
 }
 
-fn resolve_repository(input string, provider string, host string, remote string) !Repository {
+pub fn resolve_repository(input string, provider string, host string, remote string) !Repository {
 	if input.contains('://') || input.contains('@') { return repository_location(input, provider, host) }
 	if input != '' && (provider != '' || host != '') { return repository_location(input, provider, host) }
 	url := repository_remote(remote) or {
@@ -165,7 +145,8 @@ fn resolve_repository(input string, provider string, host string, remote string)
 	return if input == '' { location } else { repository_location(input, location.provider, location.host)! }
 }
 
-fn configured_repository(input string) !Repository {
+// configured_repository applies project settings and remote detection, optionally using a source URL.
+pub fn configured_repository(input string) !Repository {
 	repo := setting('REPO') or { '' }
 	mut provider := setting('PROVIDER') or { '' }
 	mut host := setting('HOST') or { '' }
@@ -179,8 +160,14 @@ fn configured_repository(input string) !Repository {
 			selected := repository_location(repo, s.provider, s.host)!
 			if selected.repo.to_lower() != s.repo.to_lower() { return error('source URL does not match selected repository') }
 		}
-		if s.provider == 'gitlab' { return GitLab{repo: s.repo, host: s.host} }
-		return GitHub{repo: s.repo, host: s.host}
+		return Repository{repo: s.repo, provider: s.provider, host: s.host}
 	}
 	return resolve_repository(repo, provider, host, setting('REMOTE') or { '' })
+}
+
+pub struct PrChatDetails {
+pub:
+	title string
+	description string
+	base string
 }

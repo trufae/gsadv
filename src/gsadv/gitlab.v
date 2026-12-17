@@ -1,4 +1,4 @@
-module main
+module gsadv
 
 import os
 import json2
@@ -7,9 +7,7 @@ import regex
 import time
 
 struct GitLab {
-	repo string
-	provider string = 'gitlab'
-	host string = 'gitlab.com'
+	Repository
 }
 
 fn (api GitLab) pr_head_ref(number string) string {
@@ -120,7 +118,7 @@ struct GitLabCreate {
 	labels string
 }
 
-fn gitlab_advisory_label() string {
+pub fn gitlab_advisory_label() string {
 	label := setting('ADVISORY_LABEL') or { '' }
 	return if label != '' { label } else { 'security-advisory' }
 }
@@ -190,27 +188,18 @@ fn gitlab_cves(issue GitLabIssue) string {
 
 // The issue title is authoritative. Metadata is ordinary issue text, not native
 // GitLab security fields. Unstructured labeled reports can be edited losslessly.
-fn gitlab_issue_advisory(issue GitLabIssue) !Adv {
+fn gitlab_issue_advisory(issue GitLabIssue) !Advisory {
 	if !issue.description.starts_with(gitlab_advisory_marker) {
-		return Adv{summary: issue.title, description: issue.description}
+		return Advisory{summary: issue.title, description: issue.description}
 	}
 	text := issue.description[gitlab_advisory_marker.len..]
 	end := text.index('\n```\n\n') or { return error('damaged gsadv metadata in GL-${issue.iid}; repair the issue description') }
-	mut a := parse(text[..end] + '\n---\n' + text[end + 6..])!
+	mut a := parse_advisory(text[..end] + '\n---\n' + text[end + 6..])!
 	a.summary = issue.title
 	return a
 }
 
-fn advisory_text(a Adv) string {
-	mut text := 'summary: ${a.summary}\nseverity: ${a.severity}\ncvss: ${a.cvss_vector_string}\ncwe: ${a.cwe_ids.join(', ')}\ncredits: ' +
-		a.credits.map('${it.login}:${it.typ}').join(', ') + '\n'
-	for v in a.vulnerabilities {
-		text += 'package: ${v.package.name}\necosystem: ${v.package.ecosystem}\naffected: ${v.vulnerable_version_range}\npatched: ${v.patched_versions}\n'
-	}
-	return text + '---\n' + a.description
-}
-
-fn gitlab_description(a Adv) string {
+fn gitlab_description(a Advisory) string {
 	text := advisory_text(a)
 	return gitlab_advisory_marker + text.all_before('\n---\n') + '\n```\n\n' + a.description
 }
@@ -221,10 +210,10 @@ fn (api GitLab) advisory(id string) !string {
 	return '# GL-${issue.iid} ${issue.state} ${visibility} ${gitlab_cves(issue)} ${issue.web_url}\n' + advisory_text(gitlab_issue_advisory(issue)!)
 }
 
-fn (api GitLab) list_advisories(state string, keyword string) ![][]string {
+fn (api GitLab) list_advisories(state string, keyword string) ![]AdvisorySummary {
 	filter := if state in ['', 'all'] { 'all' } else { state }
 	items := api.list[GitLabIssue]('${api.project()}/issues?scope=all&state=${filter}&per_page=100&labels=${urllib.query_escape(gitlab_advisory_label())}')!
-	mut rows := [][]string{}
+	mut rows := []AdvisorySummary{}
 	for item in items {
 		advisory_id := 'GL-${item.iid}'
 		if keyword != '' && ![advisory_id, item.title, item.description].any(it.to_lower().contains(keyword)) { continue }
@@ -238,15 +227,22 @@ fn (api GitLab) list_advisories(state string, keyword string) ![][]string {
 		for token in item.description.fields() {
 			if at := token.index('https://') {
 				url := token[at..].trim_right(').,;]>"')
-				if s := Repository(api).source(url) { urls << s.url }
+				if s := api.Repository.source(url) { urls << s.url }
 			}
 		}
-		rows << [advisory_id, item.state, gitlab_cves(item), a.severity, item.title,
-			references.join(','), urls.join(','),
-			if item.confidential { 'confidential' } else { 'public' },
-			a.vulnerabilities.map(if it.patched_versions.trim_space() == '' { 'unknown' } else { it.patched_versions.trim_space() }).join('; '),
-			a.vulnerabilities.map(it.package.name + ': ' + if it.vulnerable_version_range == '' { 'unknown' } else { it.vulnerable_version_range }).join('; '),
-			item.updated_at]
+		rows << AdvisorySummary{
+			id: advisory_id
+			state: item.state
+			cve: gitlab_cves(item)
+			updated_at: item.updated_at
+			severity: a.severity
+			summary: item.title
+			references: references
+			urls: urls
+			visibility: if item.confidential { 'confidential' } else { 'public' }
+			fixed_in: a.vulnerabilities.map(if it.patched_versions.trim_space() == '' { 'unknown' } else { it.patched_versions.trim_space() }).join('; ')
+			affected: a.vulnerabilities.map(it.package.name + ': ' + if it.vulnerable_version_range == '' { 'unknown' } else { it.vulnerable_version_range }).join('; ')
+		}
 	}
 	return rows
 }
@@ -262,24 +258,35 @@ fn (api GitLab) tracker_path(query IssueQuery) string {
 	return '${api.project()}/${kind}?scope=all&state=${query.state}&per_page=100${filter}'
 }
 
-fn gitlab_tracker_row(item GitLabIssue, kind IssueKind) []string {
-	return [gitlab_web_url(item.web_url), item.iid.str(), if kind == .pulls { 'MR' } else { 'issue' },
-		item.state, item.title, item.user_notes_count.str(), item.updated_at, item.author.username]
+fn gitlab_tracker_item(item GitLabIssue, kind IssueKind) !TrackerItem {
+	if item.iid == 0 || item.web_url == '' { return error('provider returned an invalid issue or PR/MR record') }
+	return TrackerItem{
+		url: gitlab_web_url(item.web_url)
+		number: u64(item.iid)
+		kind: if kind == .pulls { 'mr' } else { 'issue' }
+		state: item.state
+		title: item.title
+		comments: item.user_notes_count
+		updated_at: item.updated_at
+		author: item.author.username
+	}
 }
 
-fn (api GitLab) list_issues(query IssueQuery) ![][]string {
+fn (api GitLab) list_issues(query IssueQuery) ![]TrackerItem {
 	items := api.list[GitLabIssue](api.tracker_path(query))!
-	return items.map(gitlab_tracker_row(it, query.kind))
+	mut rows := []TrackerItem{cap: items.len}
+	for item in items { rows << gitlab_tracker_item(item, query.kind)! }
+	return rows
 }
 
-fn (api GitLab) issue_page(query IssueQuery, page int) !([][]string, bool) {
+fn (api GitLab) issue_page(query IssueQuery, page int) !([]TrackerItem, bool) {
 	out := api.request('${api.tracker_path(query)}&page=${page}',
 		'--output', 'ndjson')!
 	lines := out.split_into_lines().filter(it.trim_space() != '')
-	mut rows := [][]string{cap: lines.len}
+	mut rows := []TrackerItem{cap: lines.len}
 	for line in lines {
 		item := json2.decode[GitLabIssue](line)!
-		rows << gitlab_tracker_row(item, query.kind)
+		rows << gitlab_tracker_item(item, query.kind)!
 	}
 	return rows, rows.len == 100
 }
@@ -356,11 +363,11 @@ fn (api GitLab) diff(path string) !string {
 	return text
 }
 
-fn (api GitLab) create_advisory(a Adv) !string {
+fn (api GitLab) create_advisory(a Advisory) !string {
 	return api.create_disclosure(a, gitlab_advisory_label())
 }
 
-fn (api GitLab) create_disclosure(a Adv, label string) !string {
+fn (api GitLab) create_disclosure(a Advisory, label string) !string {
 	payload := GitLabCreate{title: a.summary, description: gitlab_description(a), labels: label}
 	issue := json2.decode[GitLabIssue](api.send('POST', '${api.project()}/issues', json2.encode(payload))!)!
 	if issue.iid == 0 { return error('GitLab accepted creation but returned no issue IID; check the project before retrying') }
@@ -368,7 +375,7 @@ fn (api GitLab) create_disclosure(a Adv, label string) !string {
 	return 'GL-${issue.iid}'
 }
 
-fn (api GitLab) write_advisory(id string, a Adv) ! {
+fn (api GitLab) write_advisory(id string, a Advisory) ! {
 	iid := gitlab_iid(id)!
 	// Editing content never changes labels, state or confidentiality.
 	api.send('PUT', '${api.project()}/issues/${iid}', json2.encode(GitLabEdit{a.summary, gitlab_description(a)}))!

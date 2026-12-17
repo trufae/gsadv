@@ -1,5 +1,6 @@
 module main
 
+import gsadv
 import os
 
 const help = 'Usage: gsadv [-r namespace/repo|url] [--provider github|gitlab] [--host hostname] [--remote name] [--label label] [--grep regex] [command] [args]
@@ -292,9 +293,9 @@ fn run_cli(cli Cli) ! {
 	}
 	input := if cli.command in ['new', 'review', 'pr-review', 'pr-chat', 'pr-merge', 'comment', 'similar', 'invalid', 'mark', 'unmark',
 		'issue', 'pr', 'issue-fix', 'issue-review', 'issue-related', 'classify'] { id } else { '' }
-	api := configured_repository(input) or {
+	api := gsadv.configured_repository(input) or {
 		if cli.command == 'review' && (!cli.has('batch', 'json') || cli.has('detach')) {
-			if commit := local_commit_source(id) { return cmd_local_review(commit, cli.context(), cli) }
+			if commit := gsadv.local_commit_source(id) { return cmd_local_review(commit, cli.context(), cli) }
 		}
 		return error('cannot select repository: ${err}')
 	}

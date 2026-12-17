@@ -1,5 +1,6 @@
 module main
 
+import gsadv
 import encoding.utf8
 import os
 import rand
@@ -21,7 +22,7 @@ enum DocumentAction {
 fn view_text(text string, vf ViewFormat) ! {
 	if pager := os.getenv_opt('PAGER') {
 		if pager.trim_space() != '' {
-			dir := create_temp_dir('gsadv-view-')!
+			dir := gsadv.create_temp_dir('gsadv-view-')!
 			defer { os.rmdir_all(dir) or {} }
 			path := os.join_path(dir, 'view.md')
 			os.write_file(path, text)!
@@ -344,7 +345,7 @@ fn (mut doc DocumentView) edit(cooked_state string) {
 }
 
 fn edit_document(text string, cooked_state string) !string {
-	dir := create_temp_dir('gsadv-view-')!
+	dir := gsadv.create_temp_dir('gsadv-view-')!
 	defer { os.rmdir_all(dir) or {} }
 	path := os.join_path(dir, 'view.md')
 	os.write_file(path, text)!

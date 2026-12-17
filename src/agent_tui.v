@@ -1,12 +1,13 @@
 module main
 
+import gsadv { AgentRun, Repository }
 import os
 import term
 import time
 
 fn agent_tui_rows(runs []AgentRun) [][]string {
 	return runs.map([it.id, it.state, it.kind, it.target, it.project, it.agent, it.isolation.describe(),
-		it.cwd, it.started.str(), it.finished.str(), agent_draft_id(it), it.recovery, it.isolation.kind, it.source_key])
+		it.cwd, it.started.str(), it.finished.str(), gsadv.agent_draft_id(it), it.recovery, it.isolation.kind, it.source_key])
 }
 
 fn agent_tui_row(entry []string) string {
@@ -32,52 +33,6 @@ fn agent_state_symbol(state string) string {
 		'failed', 'lost' { status_icon('❌', '[error]') }
 		else { '' }
 	}
-}
-
-fn agent_source_key(target string) string {
-	return if os.is_abs_path(target) { target } else { target.to_lower() }
-}
-
-fn agent_source_runs(runs []AgentRun, api Repository, local_project string) map[string]AgentRun {
-	mut linked := map[string]AgentRun{}
-	project := '${api.provider}:${api.host}/${api.repo}'.to_lower()
-	for run in runs {
-		if run.target == '' || (run.project != local_project && run.project.to_lower() != project) { continue }
-		target_id := agent_source_key(if run.source_key == '' { run.target } else { run.source_key })
-		if previous := linked[target_id] {
-			if previous.active() || (!run.active() && (run.kind != 'pr-merge' || previous.kind == 'pr-merge')) { continue }
-		}
-		linked[target_id] = run
-	}
-	return linked
-}
-
-fn (run AgentRun) has_checkout_diff() bool {
-	return run.id != '' && has_local_checkout_diff(run.kind, run.isolation.kind)
-}
-
-fn agent_checkout_diff(run AgentRun) !string {
-	if !run.has_checkout_diff() { return error('No local checkout changes for this run') }
-	git := ['git', '-C', run.cwd]
-	commit := (os.read_file(os.join_path(run.recovery, 'result.commit')) or { '' }).trim_space()
-	result := if is_full_commit_sha(commit) {
-		os.exec([...git, '--no-pager', 'show', '--no-color', commit, '--'])
-	} else {
-		base := if is_full_commit_sha(run.base_commit) { run.base_commit } else { 'HEAD' }
-		os.exec([...git, '--no-pager', 'diff', '--no-color', base, '--'])
-	}
-	if result.exit_code != 0 { return error(result.output.trim_space()) }
-	status := os.exec([...git, 'status', '--short'])
-	return if status.output.trim_space() != '' { status.output + '\n' + result.output } else if result.output == '' {
-		'No tracked edits in the checkout.'
-	} else { result.output }
-}
-
-fn agent_draft_id(run AgentRun) string {
-	if run.active() || run.kind !in ['new', 'review', 'pr-review', 'source-review', 'issue-review'] { return '' }
-	session := read_edit_session(run.recovery) or { return '' }
-	path := review_draft_path(run.recovery, session) or { return '' }
-	return if os.is_file(path) { os.file_name(path).trim_string_right('.json') } else { '' }
 }
 
 fn agent_status_line(entry []string) string {
@@ -109,20 +64,20 @@ fn update_agent_doc(mut doc DocumentView, content string) {
 }
 
 fn agent_preview_text(id string) string {
-	path := agent_run_dir(id) or { return err.msg() }
-	run := agent_status(path) or { return err.msg() }
-	log := agent_log_tail(path, agent_progress) or { return err.msg() }
+	path := gsadv.agent_run_dir(id) or { return err.msg() }
+	run := gsadv.agent_status(path) or { return err.msg() }
+	log := agent_log_tail(path, gsadv.agent_progress) or { return err.msg() }
 	return '${run.kind} | ${run.state} | ${run.target}\n\n' + if log == '' { 'Waiting for output...' } else { log }
 }
 
 // Runs arrive newest first. Show the newest available saved document for this PR/MR.
 fn pr_agent_document(runs []AgentRun, api Repository, target string) ?string {
 	project := '${api.provider}:${api.host}/${api.repo}'.to_lower()
-	target_key := agent_source_key(target)
+	target_key := gsadv.agent_source_key(target)
 	for run in runs {
 		if run.active() || run.recovery == '' || run.project.to_lower() != project { continue }
 		run_target := if run.source_key == '' { run.target } else { run.source_key }
-		if agent_source_key(run_target) != target_key { continue }
+		if gsadv.agent_source_key(run_target) != target_key { continue }
 		for name in ['result.md', 'edit.md', 'proposed.md', 'reply.txt'] {
 			body := os.read_file(os.join_path(run.recovery, name)) or { continue }
 			if body.trim_space() != '' { return '## ${run.kind} · ${run.id}\n\n${body}' }
@@ -132,7 +87,7 @@ fn pr_agent_document(runs []AgentRun, api Repository, target string) ?string {
 }
 
 fn agent_tui_log(id string) ! {
-	path := agent_run_dir(id)!
+	path := gsadv.agent_run_dir(id)!
 	mut screen := TuiScreen{}
 	mut doc := DocumentView{}
 	mut stdout := false
@@ -142,11 +97,11 @@ fn agent_tui_log(id string) ! {
 	for {
 		if time.since(updated) >= time.second {
 			updated = time.now()
-			run := agent_status(path)!
+			run := gsadv.agent_status(path)!
 			caption = '${run.kind} | ${run.state} | ${run.id}'
-			name := if stdout { agent_stdout } else { agent_progress }
+			name := if stdout { gsadv.agent_stdout } else { gsadv.agent_progress }
 			log := agent_log_tail(path, name)!
-			content := run.details() + '\n\n' + if log == '' { 'Waiting for output...' } else { log }
+			content := agent_details(run) + '\n\n' + if log == '' { 'Waiting for output...' } else { log }
 			update_agent_doc(mut doc, content)
 		}
 		w, h := terminal_size()

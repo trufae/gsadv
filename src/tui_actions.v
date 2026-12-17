@@ -1,5 +1,6 @@
 module main
 
+import gsadv { AgentRun, Mark, Repository }
 import os
 import term
 
@@ -37,7 +38,7 @@ struct TuiActionContext {
 fn tui_import_path(view int, entry []string) string {
 	if view == 1 { return entry[3] or { '' } }
 	if view == 4 && entry.len > 0 {
-		path := advisory_path(entry[0])
+		path := gsadv.advisory_path(entry[0])
 		if os.is_file(path) { return path }
 	}
 	return ''
@@ -53,10 +54,10 @@ fn tui_actions(api Repository, ctx TuiActionContext) []TuiAction {
 			4 {
 				path := selected[0]
 				actions << action_rows('View', 'v view REPORT.md')
-				if os.is_file(result_path(path)) { actions << action_rows('View', 'o view RESULT.md') }
-				if os.is_file(advisory_path(path)) { actions << action_rows('View', 'd view ADVISORY.md') }
-				if os.is_file(wip_path(path)) { actions << action_rows('View', 'w view WIP.txt') }
-				if os.is_file(similar_path(path)) { actions << action_rows('View', 's view SIMILAR.md') }
+				if os.is_file(gsadv.result_path(path)) { actions << action_rows('View', 'o view RESULT.md') }
+				if os.is_file(gsadv.advisory_path(path)) { actions << action_rows('View', 'd view ADVISORY.md') }
+				if os.is_file(gsadv.wip_path(path)) { actions << action_rows('View', 'w view WIP.txt') }
+				if os.is_file(gsadv.similar_path(path)) { actions << action_rows('View', 's view SIMILAR.md') }
 				if connected { actions << action_rows('AI', 'f fix with AI and choose commit options', 'F quickfix with AI using the suggested patch', 'b find similar bugs') }
 				actions << action_rows('Edit', 'e edit REPORT.md', 't move to the attic')
 			}
@@ -71,7 +72,7 @@ fn tui_actions(api Repository, ctx TuiActionContext) []TuiAction {
 			}
 			tui_agents {
 				actions << action_rows('View', 'v live log', 'O open source')
-				if has_local_checkout_diff(selected[2], selected[12]) {
+				if gsadv.has_local_checkout_diff(selected[2], selected[12]) {
 					actions << action_rows('View', 'z review checkout changes')
 				}
 				if selected[1] in ['starting', 'running', 'interrupting'] {
@@ -79,7 +80,7 @@ fn tui_actions(api Repository, ctx TuiActionContext) []TuiAction {
 				} else {
 					if selected[10] != '' { actions << action_rows('Run', 'u open saved draft in Unstaged') }
 					if os.is_file(os.join_path(selected[11], 'session.json')) { actions << action_rows('Run', 'r open saved result') }
-					if selected[1] in ['failed', 'interrupted', 'lost'] && selected[5] == agents[0]
+					if selected[1] in ['failed', 'interrupted', 'lost'] && selected[5] == gsadv.agents[0]
 						&& selected[2] != 'pr-merge' && os.is_file(os.join_path(selected[11], 'claude.jsonl')) {
 						actions << action_rows('Run', 'C continue saved conversation')
 					}

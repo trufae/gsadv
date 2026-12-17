@@ -1,5 +1,6 @@
 module main
 
+import gsadv { AdvisoryAction, AdvisorySummary, Commit, CommitTag, Mark, PrDocument, PrDocumentKind, Report, Repository, Seen }
 import os
 import term
 import time
@@ -19,7 +20,7 @@ struct TuiLoad {
 	kind TuiLoadKind
 	text string
 	error string
-	repository Repository = GitHub{}
+	repository Repository = Repository{}
 	rows [][]string
 	tags []CommitTag
 	partial bool
@@ -37,28 +38,32 @@ fn tui_load(api Repository, kind TuiLoadKind, results chan TuiLoad) {
 	mut repository := api
 	match kind {
 		.repository {
-			repository = configured_repository('') or { failure = err.msg(); GitHub{} }
+			repository = gsadv.configured_repository('') or { failure = err.msg(); Repository{} }
 			if repository.repo == '' && failure == '' { failure = 'cannot find repository' }
 		}
-		.advisories { rows = api.advisories_with_releases('') or { failure = err.msg(); [][]string{} } }
-		.commits {
-			text = commit_grep()
-			rows = matching_commits(text) or { failure = err.msg(); [][]string{} }
-			tags = commit_tags(rows, text != '')
+		.advisories {
+			items := api.advisories(with_releases: true) or { failure = err.msg(); []AdvisorySummary{} }
+			rows = items.map(advisory_record(it))
 		}
-		.git_status { text = local_git_status() }
+		.commits {
+			text = gsadv.commit_grep()
+			history := gsadv.matching_commits(text) or { failure = err.msg(); []Commit{} }
+			tags = gsadv.commit_tags(history, text != '')
+			rows = history.map(commit_record(it))
+		}
+		.git_status { text = gsadv.local_git_status() }
 		.reports {
-			text = reports_base()
-			attic := project_setting('attic')
+			text = gsadv.reports_base()
+			attic := gsadv.project_setting('attic')
 			dir := text
-			progress := fn [dir, results] (dirs int, batch [][]string) bool {
-				return results.try_push(TuiLoad{kind: .reports, text: dir, rows: batch, partial: true, dirs: dirs}) == .success
+			progress := fn [dir, results] (dirs int, batch []Report) bool {
+				return results.try_push(TuiLoad{kind: .reports, text: dir, rows: batch.map(report_record(it)), partial: true, dirs: dirs}) == .success
 			}
 			progress(0, [])
-			rows = find_reports(dir, attic, progress: progress)
+			rows = gsadv.find_reports(dir, attic, progress: progress).map(report_record(it))
 		}
-		.follow_ups { rows = find_follow_ups(reports_base(), project_setting('attic')) }
-		.issue_label { text = project_setting('label') }
+		.follow_ups { rows = gsadv.find_follow_ups(gsadv.reports_base(), gsadv.project_setting('attic')).map(follow_up_record(it)) }
+		.issue_label { text = gsadv.project_setting('label') }
 		.report_states { return }
 	}
 	results <- TuiLoad{kind: kind, rows: rows, tags: tags, text: text, error: failure, repository: repository}
@@ -67,8 +72,9 @@ fn tui_load(api Repository, kind TuiLoadKind, results chan TuiLoad) {
 fn tui_load_report_states(rows [][]string, revision int, results chan TuiLoad) {
 	mut updates := map[int][]string{}
 	for i, entry in rows {
-		activity, state, similar := report_activity(entry[0], os.file_last_mod_unix(entry[0]))
-		downloaded := report_offloaded(entry) && !report_file_offloaded(entry[0])
+		activity, state, has_similar := gsadv.report_activity(entry[0], os.file_last_mod_unix(entry[0]))
+		similar := if has_similar { 'similar' } else { '' }
+		downloaded := report_offloaded(entry) && !gsadv.report_file_offloaded(entry[0])
 		if !downloaded && state == entry[9] && similar == entry[10] && activity == entry[8] { continue }
 		mut updated := entry.clone()
 		if downloaded {
@@ -196,7 +202,7 @@ fn preview_cache_key(view int, entry []string, pr_kind ...PrDocumentKind) string
 	if view !in [0, 1, 2, 3] || entry.len == 0 { return '' }
 	if view == 3 {
 		kind := pr_kind[0] or { PrDocumentKind.description }
-		return '${view}:${entry[0]}:${pr_row_version(entry)}:${kind}'
+		return '${view}:${entry[0]}:${tracker_entry(entry).revision()}:${kind}'
 	}
 	updated := if view == 2 { entry[6] or { '' } } else { '' }
 	return '${view}:${entry[0]}:${updated}'
@@ -268,9 +274,9 @@ fn start_preview(view int, entry []string, cache map[string]TuiPreviewResult, pr
 		result <- cached
 	} else {
 		if view == 3 {
-			if cached := read_pr_document(pr_document_path(ref, kind)) {
+			if cached := gsadv.read_pr_document(gsadv.pr_document_path(ref, kind)) {
 				vf := pr_document_format(kind)
-				if cached.version == pr_row_version(entry) {
+				if cached.version == tracker_entry(entry).revision() {
 					result <- TuiPreviewResult{text: cached.text, vf: vf}
 					return preview
 				}
@@ -303,7 +309,7 @@ fn pr_document_format(kind PrDocumentKind) ViewFormat {
 }
 
 fn load_pr_document(api Repository, row []string, kind PrDocumentKind, results chan TuiPreviewResult) {
-	text := api.pr_document(row, kind) or {
+	text := api.pr_document(tracker_entry(row), kind) or {
 		results <- TuiPreviewResult{err: err.msg()}
 		return
 	}
@@ -311,8 +317,8 @@ fn load_pr_document(api Repository, row []string, kind PrDocumentKind, results c
 }
 
 fn tui_pr_diff(api Repository, row []string) !TuiPreviewResult {
-	cached := read_pr_document(pr_document_path(row[0], .diff)) or { PrDocument{} }
-	if cached.version == pr_row_version(row) {
+	cached := gsadv.read_pr_document(gsadv.pr_document_path(row[0], .diff)) or { PrDocument{} }
+	if cached.version == tracker_entry(row).revision() {
 		return TuiPreviewResult{text: cached.text, vf: .diff}
 	}
 	results := chan TuiPreviewResult{cap: 1}
@@ -360,7 +366,7 @@ fn load_preview(api Repository, view int, ref string, result chan TuiPreviewResu
 fn read_preview(api Repository, view int, ref string) !(string, ViewFormat) {
 	match view {
 		0 { return api.advisory(ref)!, .advisory }
-		1 { return local_commit_text(ref)!, .diff }
+		1 { return gsadv.local_commit_text(ref)!, .diff }
 		4 { return os.read_file(ref)!, .markdown }
 		else { return api.source_text(api.source(ref)!, false)!, .markdown }
 	}
@@ -396,7 +402,7 @@ struct TuiRow {
 	selected string
 }
 
-fn (api Repository) tui_states(view int) []string {
+fn tui_states(api Repository, view int) []string {
 	if view == 0 { return api.states() }
 	if view in [1, tui_unstaged] { return ['all'] }
 	if view == 4 { return report_states }
@@ -444,7 +450,7 @@ fn (list TuiList) selected_id(entries [][]string, pos int) string {
 	return tui_entry_id(list.view, entry)
 }
 
-fn (mut list TuiList) rebuild(entries [][]string, advs [][]string, links AdvisoryLinks, view int) {
+fn (mut list TuiList) rebuild(entries [][]string, advs [][]string, links TuiLinks, view int) {
 	list.view = view
 	list.state_column = match view {
 		2, 3 { 3 }
@@ -470,12 +476,12 @@ fn (mut list TuiList) rebuild(entries [][]string, advs [][]string, links Advisor
 
 fn mark_key(entry []string, view int) string {
 	if entry.len == 0 || (view == 4 && report_offloaded(entry)) { return '' }
-	return if view == 4 && entry.len >= 9 { invalid_key('report:' + entry[3]) } else { invalid_key(entry[0]) }
+	return if view == 4 && entry.len >= 9 { gsadv.invalid_key('report:' + entry[3]) } else { gsadv.invalid_key(entry[0]) }
 }
 
 fn (mut list TuiList) mark(entries [][]string, marks map[string]Mark, view int) {
 	for i, entry in entries {
-		mark := mark_for(marks, mark_key(entry, view)) or { Mark{} }
+		mark := gsadv.mark_for(marks, mark_key(entry, view)) or { Mark{} }
 		list.marks[i] = mark
 		if mark.kind != '' { list.search[i] += ' ${mark.kind} ${mark.reason.to_lower()}' }
 	}
@@ -484,7 +490,7 @@ fn (mut list TuiList) mark(entries [][]string, marks map[string]Mark, view int) 
 }
 
 fn (mut list TuiList) mark_unread(entries [][]string, seen map[string]Seen) {
-	list.unread = entries.map(unread(it, seen))
+	list.unread = entries.map(gsadv.unread(tracker_entry(it), seen))
 	list.formatted.clear()
 }
 

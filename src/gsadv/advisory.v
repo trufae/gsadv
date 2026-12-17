@@ -1,10 +1,8 @@
-module main
+module gsadv
 
 const states = ['all', 'triage', 'draft', 'published', 'closed']
 
-const format = $embed_file('prompts/format.txt').to_string().trim_right('\n')
-
-fn advisory_template(name string) string {
+pub fn advisory_template(name string) string {
 	return '# Fill in the fields and sections below, or paste a complete advisory in this format.
 # Save and close to create a draft; leave unchanged or empty the file to cancel.
 # severity: low, medium, high or critical. A CVSS:3.1/... vector overrides severity.
@@ -49,30 +47,33 @@ patched:
 '
 }
 
-struct Pkg {
+pub struct Package {
+pub:
 	ecosystem string
 	name      string
 }
 
-struct Vuln {
-mut:
-	package                  Pkg
+pub struct Vulnerability {
+pub mut:
+	package                  Package
 	vulnerable_version_range string @[omitempty]
 	patched_versions         string @[omitempty]
 }
 
-struct Credit {
+pub struct Credit {
+pub:
 	login string
 	typ   string @[json: 'type']
 }
 
-struct CreditRole {
+pub struct CreditRole {
+pub:
 	typ         string
 	description string
 }
 
 // GitHub repository advisory credit types. Keep their API spellings in one place.
-const credit_roles = [
+pub const credit_roles = [
 	CreditRole{'finder', 'Discovered the vulnerability'},
 	CreditRole{'reporter', 'Reported the vulnerability'},
 	CreditRole{'analyst', 'Analyzed or documented the vulnerability'},
@@ -85,7 +86,7 @@ const credit_roles = [
 	CreditRole{'other', 'Another contribution'},
 ]
 
-fn credit_description(typ string) string {
+pub fn credit_description(typ string) string {
 	for role in credit_roles {
 		if role.typ == typ { return role.description }
 	}
@@ -93,7 +94,7 @@ fn credit_description(typ string) string {
 }
 
 // A person can hold several roles, but each login/role pair must be unique.
-fn change_credit(credits []Credit, index int, input Credit) ![]Credit {
+pub fn change_credit(credits []Credit, index int, input Credit) ![]Credit {
 	login := input.login.trim_space().trim_string_left('@')
 	name := login.trim_string_right('[bot]')
 	if name == '' || !name.bytes().all(it.is_alnum() || it == `-`) {
@@ -116,15 +117,15 @@ fn change_credit(credits []Credit, index int, input Credit) ![]Credit {
 	return result
 }
 
-struct Adv {
-mut:
+pub struct Advisory {
+pub mut:
 	summary            string
 	description        string
 	severity           string @[omitempty]
 	cvss_vector_string string @[omitempty]
 	cwe_ids            []string
 	credits            []Credit
-	vulnerabilities    []Vuln
+	vulnerabilities    []Vulnerability
 }
 
 fn csv(s string) []string {
@@ -132,7 +133,7 @@ fn csv(s string) []string {
 }
 
 // Compare editable values, ignoring the order of sets and GitHub username casing.
-fn advisory_changes(a Adv, b Adv) []string {
+pub fn advisory_changes(a Advisory, b Advisory) []string {
 	mut fields := []string{}
 	if a.summary != b.summary { fields << 'summary' }
 	if a.description != b.description { fields << 'description' }
@@ -149,9 +150,9 @@ fn advisory_changes(a Adv, b Adv) []string {
 	return fields
 }
 
-fn parse(text string) !Adv {
+pub fn parse_advisory(text string) !Advisory {
 	sep := text.index('\n---\n') or { return error('missing --- separator') }
-	mut a := Adv{
+	mut a := Advisory{
 		description: text[sep + 5..].trim_space().trim_string_right('```').trim_space()
 	}
 	for line in text[..sep].split_into_lines() {
@@ -181,8 +182,8 @@ fn parse(text string) !Adv {
 					'finder'
 				}})
 			}
-			'package' { a.vulnerabilities << Vuln{ package: Pkg{'other', v} } }
-			'ecosystem' { last.package = Pkg{v, last.package.name} }
+			'package' { a.vulnerabilities << Vulnerability{ package: Package{'other', v} } }
+			'ecosystem' { last.package = Package{v, last.package.name} }
 			'affected' { last.vulnerable_version_range = v }
 			'patched' { last.patched_versions = v }
 			'functions' {
@@ -205,27 +206,31 @@ fn parse(text string) !Adv {
 
 // URL references link issues/PRs. Commit SHAs take precedence over finding IDs.
 // Build once per advisory snapshot, so list navigation never scans descriptions.
-struct AdvisoryLinks {
+pub struct AdvisoryLinks {
 mut:
 	references map[string][]int
-	commits map[int][]int
-	advisories map[int][]int
-	crash map[int]bool
 }
 
-fn advisory_links(advs [][]string) AdvisoryLinks {
+pub fn advisory_links(items []AdvisorySummary) AdvisoryLinks {
 	mut links := AdvisoryLinks{}
-	for i, a in advs {
-		for ref in [(a[5] or { '' }), (a[6] or { '' }).to_lower()] {
-			for token in ref.split(',') {
-				if token != '' && i !in links.references[token] { links.references[token] << i }
-			}
-		}
+	for i, item in items {
+		links.add(i, item.references, item.urls)
 	}
 	return links
 }
 
-fn (links AdvisoryLinks) matches(input string, finding string) []int {
+pub fn (mut links AdvisoryLinks) add(index int, references []string, urls []string) {
+	for reference in references {
+		if reference != '' && index !in links.references[reference] { links.references[reference] << index }
+	}
+	for url in urls {
+		key := url.to_lower()
+		if key != '' && index !in links.references[key] { links.references[key] << index }
+	}
+}
+
+// matches returns all matching indices, with SHA matches before finding-only matches.
+pub fn (links AdvisoryLinks) matches(input string, finding string) []int {
 	if input.starts_with('https://') { return links.references[input.to_lower()] }
 	mut result := []int{}
 	for end in 1 .. input.len + 1 {
@@ -242,10 +247,15 @@ fn (links AdvisoryLinks) matches(input string, finding string) []int {
 	return result
 }
 
-fn (links AdvisoryLinks) find(input string, findings ...string) int {
+pub fn (links AdvisoryLinks) find(input string, findings ...string) int {
 	return links.matches(input, findings[0] or { '' })[0] or { -1 }
 }
 
-fn adv_of(advs [][]string, input string) int {
-	return advisory_links(advs).find(input)
+pub fn advisory_text(a Advisory) string {
+	mut text := 'summary: ${a.summary}\nseverity: ${a.severity}\ncvss: ${a.cvss_vector_string}\ncwe: ${a.cwe_ids.join(', ')}\ncredits: ' +
+		a.credits.map('${it.login}:${it.typ}').join(', ') + '\n'
+	for v in a.vulnerabilities {
+		text += 'package: ${v.package.name}\necosystem: ${v.package.ecosystem}\naffected: ${v.vulnerable_version_range}\npatched: ${v.patched_versions}\n'
+	}
+	return text + '---\n' + a.description
 }

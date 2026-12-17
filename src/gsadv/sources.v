@@ -1,10 +1,11 @@
-module main
+module gsadv
 
 import os
 import net.urllib
 import time
 
-struct Source {
+pub struct Source {
+pub:
 	repo string
 	kind string // commit, issues, pull or merge_requests
 	ref  string
@@ -13,12 +14,12 @@ struct Source {
 	host string = 'github.com'
 }
 
-enum SourceField {
+pub enum SourceField {
 	title
 	description
 }
 
-fn (s Source) label() string {
+pub fn (s Source) label() string {
 	return if s.url == '' { 'local commit ${s.ref}' } else { s.url }
 }
 
@@ -28,11 +29,11 @@ fn source_comment_heading(author string, created_at string) string {
 }
 
 // Compatibility helper for callers that only supply a GitHub repository path.
-fn source(repo string, input string) !Source {
+pub fn source(repo string, input string) !Source {
 	if repo == '' && input.contains('://') {
 		return source_url(input, 'github', 'github.com')
 	}
-	return Repository(GitHub{repo: repo}).source(input)
+	return Repository{repo: repo}.source(input)
 }
 
 fn source_url(input string, provider string, host string) !Source {
@@ -63,7 +64,7 @@ fn source_url(input string, provider string, host string) !Source {
 		provider: location.provider, host: location.host}
 }
 
-fn (api Repository) source(input string) !Source {
+pub fn (api Repository) source(input string) !Source {
 	if input.contains('://') {
 		s := source_url(input, api.provider, api.host)!
 		if api.repo != '' && s.repo.to_lower() != api.repo.to_lower() {
@@ -77,11 +78,11 @@ fn (api Repository) source(input string) !Source {
 		provider: api.provider, host: api.host}
 }
 
-fn is_full_commit_sha(sha string) bool {
+pub fn is_full_commit_sha(sha string) bool {
 	return sha.len in [40, 64] && sha.bytes().all(it.is_hex_digit())
 }
 
-fn local_commit_sha(ref string) ?string {
+pub fn local_commit_sha(ref string) ?string {
 	resolved := os.exec(['git', 'rev-parse', '--verify', '--end-of-options', '${ref}^{commit}'])
 	if resolved.exit_code != 0 { return none }
 	for line in resolved.output.split_into_lines() {
@@ -90,7 +91,7 @@ fn local_commit_sha(ref string) ?string {
 	return none
 }
 
-fn local_commit_text(sha string) !string {
+pub fn local_commit_text(sha string) !string {
 	show := os.exec(['git', '--no-pager', 'show', '--no-color', '--no-relative',
 		'--diff-merges=first-parent', sha, '--'])
 	if show.exit_code != 0 {
@@ -100,13 +101,13 @@ fn local_commit_text(sha string) !string {
 	return show.output
 }
 
-fn local_commit_source(input string) ?Source {
+pub fn local_commit_source(input string) ?Source {
 	if input == '' || input.contains('://') { return none }
 	sha := local_commit_sha(input) or { return none }
 	return Source{kind: 'commit', ref: sha}
 }
 
-fn local_commit_evidence(sha string) !string {
+pub fn local_commit_evidence(sha string) !string {
 	return diff_evidence(local_commit_text(sha)!)
 }
 
@@ -115,7 +116,7 @@ fn diff_evidence(patch string) string {
 	return patch[..200000] + '\n[Diff truncated by gsadv; inspect the commit locally.]\n'
 }
 
-fn (api Repository) source_with_patch(input string) !(Source, string) {
+pub fn (api Repository) source_with_patch(input string) !(Source, string) {
 	if commit := local_commit_source(input) {
 		return commit, local_commit_evidence(commit.ref)!
 	}
@@ -124,17 +125,25 @@ fn (api Repository) source_with_patch(input string) !(Source, string) {
 }
 
 // Commit subject regex for git log; empty lists all commits.
-fn commit_grep() string {
+pub fn commit_grep() string {
 	return project_setting('grep')
 }
 
-// Matching commits in the cwd checkout: sha, date, subject, local advisory draft path,
-// and the finding ID referenced in the message (ANT-...).
-fn commits() ![][]string {
+pub struct Commit {
+pub:
+	sha string
+	date string
+	subject string
+	advisory_path string
+	finding_id string
+}
+
+// commits uses the configured grep for the current checkout.
+pub fn commits() ![]Commit {
 	return matching_commits(commit_grep())
 }
 
-fn matching_commits(grep string) ![][]string {
+pub fn matching_commits(grep string) ![]Commit {
 	// Frame both ends of each record so diagnostics before a commit stay separate.
 	mut args := ['git', 'log', '-z', '-n', '2000', '--format=%x00%H%x09%as%x09%s%x09%b']
 	if grep != '' { args << ['-E', '--grep=${grep}'] }
@@ -144,7 +153,7 @@ fn matching_commits(grep string) ![][]string {
 	}
 	mut findings := map[string]string{}
 	mut indexed := false
-	mut rows := [][]string{}
+	mut rows := []Commit{}
 	for entry in r.output.split('\x00') {
 		f := entry.trim_left('\n').split_nth('\t', 4)
 		if f.len < 3 || !is_full_commit_sha(f[0]) { continue }
@@ -154,18 +163,19 @@ fn matching_commits(grep string) ![][]string {
 			indexed = true
 		}
 		path := os.join_path(findings[id] or { '' }, 'ADVISORY.md')
-		rows << [f[0], f[1], f[2], if id in findings && os.is_file(path) { path } else { '' }, id]
+		rows << Commit{f[0], f[1], f[2], if id in findings && os.is_file(path) { path } else { '' }, id}
 	}
 	return rows
 }
 
-struct CommitTag {
+pub struct CommitTag {
+pub:
 	before int
 	names string
 }
 
 // Locate tags in the same HEAD walk, including tags on commits hidden by grep.
-fn commit_tags(rows [][]string, filtered bool) []CommitTag {
+pub fn commit_tags(rows []Commit, filtered bool) []CommitTag {
 	if rows.len == 0 { return [] }
 	refs := os.exec(['git', 'show-ref', '--tags', '--dereference'])
 	if refs.exit_code != 0 { return [] }
@@ -181,7 +191,7 @@ fn commit_tags(rows [][]string, filtered bool) []CommitTag {
 		if walk.exit_code != 0 { return [] }
 		walk.output.split_into_lines()
 	} else {
-		rows.map(it[0])
+		rows.map(it.sha)
 	}
 	mut tags := []CommitTag{}
 	mut next := 0
@@ -189,7 +199,7 @@ fn commit_tags(rows [][]string, filtered bool) []CommitTag {
 		if labels := names[sha] {
 			tags << CommitTag{before: next, names: labels.join(', ')}
 		}
-		if sha == rows[next][0] {
+		if sha == rows[next].sha {
 			next++
 			if next == rows.len { return tags }
 		}
@@ -199,7 +209,7 @@ fn commit_tags(rows [][]string, filtered bool) []CommitTag {
 }
 
 // Porcelain -z keeps filenames opaque, including newlines and rename sources.
-fn git_changes(porcelain string) string {
+pub fn git_changes(porcelain string) string {
 	mut staged, unstaged, untracked, conflicted := false, false, false, false
 	mut rename_source := false
 	for entry in porcelain.split('\x00') {
@@ -228,7 +238,7 @@ fn git_changes(porcelain string) string {
 }
 
 // This describes the cwd checkout, which may differ from an explicit -r repo.
-fn local_git_status() string {
+pub fn local_git_status() string {
 	status := os.exec(['git', '--no-optional-locks', 'status', '--porcelain=v1', '-z',
 		'--untracked-files=normal', '--ignore-submodules=none'])
 	if status.exit_code != 0 { return 'unavailable' }
@@ -240,7 +250,7 @@ fn local_git_status() string {
 }
 
 // Rough display-only ratings from tagged fix subjects, strongest match first.
-fn commit_severity(subject string) string {
+pub fn commit_severity(subject string) string {
 	message := subject.to_lower().replace('##crash', '').replace('##security', '')
 		.replace('##vulnerability', '').replace('##vuln', '').replace('##sandbox', '')
 	text := ' ' + message.bytes().map(if it.is_alnum() { it } else { u8(` `) }).bytestr()

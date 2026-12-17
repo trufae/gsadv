@@ -1,26 +1,27 @@
-module main
+module gsadv
 
 import json2
 import os
 
-enum PrDocumentKind {
+pub enum PrDocumentKind {
 	description
 	comments
 	diff
 	agent
 }
 
-struct PrDocument {
+pub struct PrDocument {
+pub:
 	version string
 	text string
 	updated_at string
 }
 
-fn pr_row_version(row []string) string {
-	return [row[6] or { '' }, row[5] or { '' }, row[3] or { '' }].join(':')
+pub fn (item TrackerItem) revision() string {
+	return [item.updated_at, item.comments.str(), item.state].join(':')
 }
 
-fn pr_document_path(url string, kind PrDocumentKind) string {
+pub fn pr_document_path(url string, kind PrDocumentKind) string {
 	if kind == .comments {
 		// Older comment documents have no timestamps.
 		return cache_path('pr-documents-v3', [url, kind.str()])
@@ -28,7 +29,7 @@ fn pr_document_path(url string, kind PrDocumentKind) string {
 	return cache_path('pr-documents-v1', [url, kind.str()])
 }
 
-fn read_pr_document(path string) ?PrDocument {
+pub fn read_pr_document(path string) ?PrDocument {
 	return json2.decode[PrDocument](os.read_file(path) or { return none }) or { return none }
 }
 
@@ -40,27 +41,27 @@ fn invalidate_pr_comments(target Source) {
 	os.rm(path) or {}
 }
 
-fn (api Repository) fetch_pr_document(row []string, kind PrDocumentKind) !string {
+fn (api Repository) fetch_pr_document(item TrackerItem, kind PrDocumentKind) !string {
 	match kind {
-		.description { return api.source_description(api.source(row[0])!) }
+		.description { return api.forge().source_description(api.source(item.url)!) }
 		.comments {
-			comments := api.source_comments(api.source(row[0])!)!
+			comments := api.forge().source_comments(api.source(item.url)!)!
 			return if comments.trim_space() == '' { 'No discussion comments yet.' } else { comments.trim_left('\n') }
 		}
 		.diff {
-			patch := api.pr_diff(row[1])!
+			patch := api.pr_diff(item.number.str())!
 			return if patch.trim_space() == '' { 'No changes in this diff.' } else { patch }
 		}
 		.agent { return error('Agent documents are loaded from local runs') }
 	}
 }
 
-fn (api Repository) pr_document(row []string, kind PrDocumentKind) !string {
-	path := pr_document_path(row[0], kind)
-	revision := pr_row_version(row)
-	updated_at := row[6] or { '' }
+pub fn (api Repository) pr_document(item TrackerItem, kind PrDocumentKind) !string {
+	path := pr_document_path(item.url, kind)
+	revision := item.revision()
+	updated_at := item.updated_at
 	// Serialize fetches for the same document, including across TUI processes.
-	mut guard := acquire_local_guard(path + '.lock') or { return api.fetch_pr_document(row, kind) }
+	mut guard := acquire_local_guard(path + '.lock') or { return api.fetch_pr_document(item, kind) }
 	defer { guard.release() }
 	if cached := read_pr_document(path) {
 		if cached.version == revision { return cached.text }
@@ -69,7 +70,7 @@ fn (api Repository) pr_document(row []string, kind PrDocumentKind) !string {
 			return cached.text
 		}
 	}
-	text := api.fetch_pr_document(row, kind)!
+	text := api.fetch_pr_document(item, kind)!
 	write_private_file(path, json2.encode(PrDocument{revision, text, updated_at})) or {}
 	return text
 }

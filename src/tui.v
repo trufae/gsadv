@@ -1,5 +1,6 @@
 module main
 
+import gsadv { AgentRun, Credit, Mark, PrDocumentKind, PrReviewStatus, Repository, SourceField }
 import os
 import term
 import time
@@ -254,24 +255,20 @@ fn tui_choice(title string, choices []string, current string) ?string {
 }
 
 // Suggested actions depend on the advisory lifecycle, independently of CVE assignment.
-fn advisory_actions(a []string) []string {
-	if a.len < 5 {
-		return []string{}
-	}
+fn advisory_actions(api Repository, a []string) []string {
+	if a.len < 5 { return []string{} }
 	mut actions := []string{}
-	if a[1] in ['draft', 'published'] && a[2] == '-' {
-		actions << 'c request CVE'
+	gitlab := api.provider == 'gitlab'
+	if api.suggests_cve(a[1], a[2]) {
+		actions << if gitlab { 'c CVE request instructions' } else { 'c request CVE' }
 	}
-	if a[1] == 'triage' {
-		actions << 'd accept as draft'
-	} else if a[1] == 'closed' {
-		actions << 'd reopen as draft'
-	}
-	if a[1] == 'draft' {
-		actions << 'p publish'
-	}
-	if a[1] in ['triage', 'draft'] {
-		actions << 'x close'
+	for action in api.suggested_actions(a[1]) {
+		actions << match action {
+			.draft { 'd accept as draft' }
+			.reopen { if gitlab { 'd reopen issue' } else { 'd reopen as draft' } }
+			.publish { 'p publish' }
+			.close { if gitlab { 'x close issue' } else { 'x close' } }
+		}
 	}
 	return actions
 }
@@ -300,7 +297,7 @@ fn tui_workflow(api Repository, agent string, options []string, args ...string) 
 	if terminal.exit_code != 0 { return error('workflow requires an interactive terminal') }
 	previous := os.signal_opt(.int, wait_for_workflow)!
 	defer { os.signal_opt(.int, previous) or {} }
-	dir := create_temp_dir('gsadv-error-')!
+	dir := gsadv.create_temp_dir('gsadv-error-')!
 	defer { os.rmdir_all(dir) or {} }
 	failure := os.join_path(dir, 'error.txt')
 	change_file := os.join_path(dir, 'change')
@@ -355,10 +352,10 @@ fn workflow_pause_options(api Repository, pause bool, initial []string, args ...
 		change := tui_workflow(api, launch.agent, options, ...cmd) or {
 			if err.code() == 130 { return err }
 			resume := resume_dir(err.msg())
-			agent := if launch.agent == '' { project_setting('ai') } else { launch.agent }
+			agent := if launch.agent == '' { gsadv.project_setting('ai') } else { launch.agent }
 			// Continuing replays the saved Claude conversation; other agents start over.
 			saved := if resume == '' { '' } else { claude_session(os.join_path(resume, 'claude.jsonl')) }
-			keep := saved != '' && agent == agents[0] && args[0] != 'pr-merge'
+			keep := saved != '' && agent == gsadv.agents[0] && args[0] != 'pr-merge'
 			match failure_prompt(cmd[0], err.msg(), resume != '', keep) {
 				'r' { continue }
 				'u' { cmd = ['resume', resume]; options = []; continue }
@@ -534,7 +531,7 @@ fn run_tui_action(k string, api Repository, id string, input string, cached TuiP
 				return WorkflowResult{state: .finished}
 			}
 			if !input.starts_with('https://') {
-				view_text(local_commit_text(input)!, .diff)!
+				view_text(gsadv.local_commit_text(input)!, .diff)!
 				return WorkflowResult{state: .finished}
 			}
 			s := api.source(input)!
@@ -724,15 +721,15 @@ fn credit_login(current string) ?string {
 }
 
 fn credit_role_picker(current string) ?string {
-	mut options := []TuiAction{cap: credit_roles.len}
-	for i, role in credit_roles {
+	mut options := []TuiAction{cap: gsadv.credit_roles.len}
+	for i, role in gsadv.credit_roles {
 		digit := if i == 9 { '0' } else { '${i + 1}' }
 		options << TuiAction{key: digit, label: '${role.typ:-23} ${role.description}', detail: role.description}
 	}
-	selected := action_panel('Available credit roles', '', options, credit_roles.map(it.typ).index(current))
+	selected := action_panel('Available credit roles', '', options, gsadv.credit_roles.map(it.typ).index(current))
 	i := options.map(it.key).index(selected)
 	if i < 0 { return none }
-	return credit_roles[i].typ
+	return gsadv.credit_roles[i].typ
 }
 
 fn credits_tui(api Repository, id string) ! {
@@ -772,7 +769,7 @@ fn credits_tui(api Repository, id string) ! {
 		}
 		if credits.len == 0 { body << 'No credits yet. Press a to add a person.' }
 		description := if credits.len > 0 {
-			credit_description(credits[sel].typ)
+			gsadv.credit_description(credits[sel].typ)
 		} else {
 			'One person can have several roles.'
 		}
@@ -808,7 +805,7 @@ fn credits_tui(api Repository, id string) ! {
 				screen.width = 0
 				login := credit_login(old.login) or { continue }
 				typ := credit_role_picker(old.typ) or { continue }
-				credits = change_credit(credits, index, Credit{login, typ}) or {
+				credits = gsadv.change_credit(credits, index, Credit{login, typ}) or {
 					status = err.msg()
 					continue
 				}
@@ -846,7 +843,7 @@ fn credits_tui(api Repository, id string) ! {
 const tui_background_run_hint = '🤖 Started background run | W run · L Agents'
 
 fn tui(label_override ?string) {
-	mut api := Repository(GitHub{})
+	mut api := Repository{}
 	mut label := label_override or { '' }
 	mut label_known := label_override != none
 	saved := os.exec(['stty', '-g']).output.trim_space()
@@ -896,7 +893,7 @@ fn tui(label_override ?string) {
 	loaded[tui_agents] = true
 	mut lists := []TuiList{len: tui_tab_order.len}
 	mut changed := []bool{len: tui_tab_order.len, init: true}
-	mut links := AdvisoryLinks{}
+	mut links := TuiLinks{}
 	mut view := 4 // 0 advisories, 1 git, 2 issues, 3 PRs/MRs, 4 reports
 	mut view_chosen := false
 	mut sel := []int{len: tui_tab_order.len}
@@ -1055,11 +1052,11 @@ fn tui(label_override ?string) {
 			}
 		}
 		if api.repo != '' {
-			if view == 3 { sources.refresh_prs(api, api.issue_query(label, view, state_filters[view])) }
+			if view == 3 { sources.refresh_prs(api, issue_query(api, label, view, state_filters[view])) }
 			failure := sources.poll(api)
 			if failure != '' && status == '' { status = failure }
 			for v in [2, 3] {
-				list := sources.list(api.issue_query(label, v, state_filters[v])) or { continue }
+				list := sources.list(issue_query(api, label, v, state_filters[v])) or { continue }
 				loaded[v] = list.done || list.retain
 				if source_revisions[v - 2] != list.revision {
 					source_revisions[v - 2], changed[v] = list.revision, true
@@ -1086,7 +1083,7 @@ fn tui(label_override ?string) {
 		if api.repo != '' && (view in [3, tui_unstaged] || !loaded[tui_unstaged])
 			&& time.since(drafts_checked) >= time.second {
 			drafts_checked = time.now()
-			fresh := api.review_rows() or {
+			fresh := review_rows(api) or {
 				if status == '' { status = 'review drafts: ${err}' }
 				drafts
 			}
@@ -1096,9 +1093,9 @@ fn tui(label_override ?string) {
 		if time.since(agents_checked) >= time.second {
 			agents_checked = time.now()
 			agents_refreshed = true
-			if runs := agent_runs() {
+			if runs := gsadv.agent_runs() {
 				pr_preview_runs = runs.clone()
-				if local_project == '' && runs.any(os.is_abs_path(it.project)) { local_project = project_root() }
+				if local_project == '' && runs.any(os.is_abs_path(it.project)) { local_project = gsadv.project_root() }
 				fresh := agent_tui_rows(runs)
 				if fresh != agent_rows || linked_project != api.url() {
 					if linked_project == api.url() {
@@ -1117,7 +1114,7 @@ fn tui(label_override ?string) {
 						if refresh_tracker { sources.request(api, label, state_filters, true) }
 					}
 					linked_project = api.url()
-					new_runs := agent_source_runs(runs, api, local_project)
+					new_runs := gsadv.agent_source_runs(runs, api, local_project)
 					for target_url, old in source_runs {
 						if old.active() && !new_runs[target_url].active() {
 							if old.kind in ['fix', 'quickfix', 'similar'] && os.is_abs_path(old.target) {
@@ -1148,7 +1145,7 @@ fn tui(label_override ?string) {
 			states_checked = time.now()
 			loader.request_report_states(reports, report_revision)
 		}
-		filters := api.tui_states(view)
+		filters := tui_states(api, view)
 		w, h := terminal_size()
 		width := line_width(w)
 		list_h := if split { int_min(int_max(1, h / 3), h - 1) } else { h }
@@ -1162,7 +1159,7 @@ fn tui(label_override ?string) {
 				if v in [0, 1, 4] { lists[v].prepare_work(entries, advs, links) }
 				if v in [2, 3] && api.repo != '' { lists[v].mark_unread(entries, api.seen()) }
 			}
-			lists[v].filter(entries, if v == tui_unstaged && draft_source != '' { '' } else { queries[v] }, api.tui_states(v)[state_filters[v]],
+			lists[v].filter(entries, if v == tui_unstaged && draft_source != '' { '' } else { queries[v] }, tui_states(api, v)[state_filters[v]],
 				if v == tui_unstaged { draft_source } else { '' },
 				if v == tui_agents && agent_project_only { '${api.provider}:${api.host}/${api.repo}\n${local_project}' } else { '' },
 				if v == tui_agents { agent_reveal } else { '' })
@@ -1236,16 +1233,16 @@ fn tui(label_override ?string) {
 		follow_up := if view == tui_follow_ups && selected >= 0 { follow_ups[selected] } else { []string{} }
 		follow_up_name := if follow_up.len > 0 { follow_up_title(follow_up) } else { '' }
 		source_id := if report.len > 0 { report[0] } else if follow_up.len > 0 { follow_up[0] } else { target }
-		mut linked_run := source_runs[agent_source_key(source_id)]
+		mut linked_run := source_runs[gsadv.agent_source_key(source_id)]
 		if linked_run.id == '' && follow_up.len > 0 { linked_run = source_runs['${follow_up[1]}#item=${follow_up[4]}'] }
-		if linked_run.id == '' && id != '' { linked_run = source_runs[agent_source_key(id)] }
+		if linked_run.id == '' && id != '' { linked_run = source_runs[gsadv.agent_source_key(id)] }
 		run_badge := if pending_drafts_by_run[linked_run.id] { status_icon('📝', '[draft]') } else { agent_state_symbol(linked_run.state) }
 		mut mark_target := if report.len > 0 { 'report:' + report[3] } else if follow_up.len > 0 { follow_up[0] } else { target }
 		mut mark_name := if report.len > 0 { report[3] } else if follow_up_name != '' { follow_up_name } else { target }
-		mut current := if view == 4 { marks[mark_key(report, 4)] or { Mark{} } } else { marks[invalid_key(mark_target)] or { Mark{} } }
+		mut current := if view == 4 { marks[mark_key(report, 4)] or { Mark{} } } else { marks[gsadv.invalid_key(mark_target)] or { Mark{} } }
 		mut reason := if current.kind == 'invalid' { current.reason } else { '' }
 		lifecycle := if id != '' {
-			api.actions(advs[ai])
+			advisory_actions(api, advs[ai])
 		} else {
 			[]string{}
 		}
@@ -1287,7 +1284,7 @@ fn tui(label_override ?string) {
 		} else if view in [2, 3] && api.repo != '' {
 			if loader.running(.issue_label) && !label_known {
 				loading = 'Reading the issue label (${loader.seconds(.issue_label)}s)'
-			} else if list := sources.list(api.issue_query(label, view, state_filters[view])) {
+			} else if list := sources.list(issue_query(api, label, view, state_filters[view])) {
 				if !list.done {
 					name := if view == 2 { 'issues' } else { prs_title }
 					elapsed := time.since(list.started).milliseconds() / 1000
@@ -1322,10 +1319,10 @@ fn tui(label_override ?string) {
 				body << commit_tag_row(entry.tag, w)
 			} else {
 				agent_badge := if view in [0, 1, 2, 3, 4, tui_follow_ups] {
-					run := source_runs[agent_source_key(active_entries[entry.index][0])]
+					run := source_runs[gsadv.agent_source_key(active_entries[entry.index][0])]
 					if pending_drafts_by_run[run.id] { status_icon('📝', '[draft]') } else { agent_state_symbol(run.state) }
 				} else { '' }
-				review_badge := if view == 3 { pr_reviews.stamps[active_entries[entry.index][0]].status.symbol() } else { '' }
+				review_badge := if view == 3 { review_symbol(pr_reviews.stamps[active_entries[entry.index][0]].status) } else { '' }
 				body << lists[view].line(entry.index, active_entries, advs, view, w, entry.index == selected,
 					TuiRowBadges{task: agent_badge, review: review_badge})
 			}
@@ -1412,8 +1409,8 @@ fn tui(label_override ?string) {
 			entry := active_entries[selected]
 			review := pr_reviews.stamps[entry[0]]
 			if review.status != .unknown {
-				review_hint := if review.revision == pr_row_version(entry) { review.status.hint() } else { 'Last known review status' }
-				status_parts << '${review.status.symbol()} ${review_hint}'
+				hint_text := if review.revision == tracker_entry(entry).revision() { review_hint(review.status) } else { 'Last known review status' }
+				status_parts << '${review_symbol(review.status)} ${hint_text}'
 			}
 		}
 		filter_label := if view == tui_unstaged && draft_source != '' { draft_source } else { queries[view] }
@@ -1451,7 +1448,7 @@ fn tui(label_override ?string) {
 			} else {
 				preview.request(api, view)
 				if preview.poll(mut content_cache) && view == 3 && preview.pr_kind in [.description, .comments] {
-					api.mark_seen(preview.seen_row) or { status = 'seen state: ${err}' }
+					api.mark_seen(tracker_entry(preview.seen_row)) or { status = 'seen state: ${err}' }
 					changed[2], changed[3] = true, true
 					continue
 				}
@@ -1627,7 +1624,7 @@ fn tui(label_override ?string) {
 				}
 				'u' {
 					if entry[10] == '' { status = 'No pending draft for this run'; continue }
-					drafts = api.review_rows() or { status = err.msg(); continue }
+					drafts = review_rows(api) or { status = err.msg(); continue }
 					if !drafts.any(it[3] == entry[10]) { status = 'Draft belongs to another project or has been submitted'; continue }
 					loaded[tui_unstaged], changed[tui_unstaged] = true, true
 					draft_source = entry[3]
@@ -1637,8 +1634,8 @@ fn tui(label_override ?string) {
 					preview = TuiPreview{}
 				}
 				'z' {
-					run := agent_status(agent_run_dir(id_run) or { status = err.msg(); continue }) or { status = err.msg(); continue }
-					diff := agent_checkout_diff(run) or { status = err.msg(); continue }
+					run := gsadv.agent_status(gsadv.agent_run_dir(id_run) or { status = err.msg(); continue }) or { status = err.msg(); continue }
+					diff := gsadv.agent_checkout_diff(run) or { status = err.msg(); continue }
 					cooked()
 					view_text(diff, .diff) or { status = err.msg() }
 					raw()
@@ -1647,19 +1644,19 @@ fn tui(label_override ?string) {
 				'x' {
 					if tui_dialog('Interrupt agent run ${id_run}? [y/N]') == 'y' {
 						status = 'Interrupt requested for ${id_run}'
-						interrupt_agent_run(id_run) or { status = err.msg() }
+						gsadv.interrupt_agent_run(id_run) or { status = err.msg() }
 					}
 				}
 				'd' {
 					if tui_dialog('Delete agent run ${id_run} and its logs and recovery? [y/N]') == 'y' {
 						status = 'Deleted agent run ${id_run}'
-						delete_agent_run(id_run) or { status = err.msg() }
+						gsadv.delete_agent_run(id_run) or { status = err.msg() }
 					}
 				}
 				'r', 'C' {
 					if k == 'C' && !entry_actions.any(it.key == 'C') { status = 'No continuable conversation'; continue }
 					if pending_action != '' { continue }
-					record := agent_status(agent_run_dir(id_run) or { status = err.msg(); continue }) or {
+					record := gsadv.agent_status(gsadv.agent_run_dir(id_run) or { status = err.msg(); continue }) or {
 						status = err.msg()
 						continue
 					}
@@ -1679,7 +1676,7 @@ fn tui(label_override ?string) {
 			continue
 		}
 		if k == 'u' && api.repo != '' && view in [0, 1, 2, 3] && target != '' {
-			drafts = api.review_rows() or { status = err.msg(); continue }
+			drafts = review_rows(api) or { status = err.msg(); continue }
 			loaded[tui_unstaged], changed[tui_unstaged] = true, true
 			drafts_checked = time.now()
 			view = tui_unstaged
@@ -1703,7 +1700,7 @@ fn tui(label_override ?string) {
 			entry := active_entries[selected]
 			screen.width = 0
 			path := api.draft_file(entry[3]) or { status = err.msg(); continue }
-			draft := read_draft_version(path, entry[2].i64()) or { status = err.msg(); continue }
+			draft := gsadv.read_draft_version(path, entry[2].i64()) or { status = err.msg(); continue }
 			advisory := draft.kind in ['new', 'review']
 			match k {
 				'v' {
@@ -1715,7 +1712,7 @@ fn tui(label_override ?string) {
 				'e' {
 					edited := edit_document(draft.body, saved) or { status = err.msg(); continue }
 					if edited != draft.body {
-						edit_review_draft(path, draft, edited) or { status = err.msg(); continue }
+						gsadv.edit_review_draft(path, draft, edited) or { status = err.msg(); continue }
 						status = 'Draft saved in Unstaged'
 						draft_focus = entry[3]
 					}
@@ -1725,8 +1722,9 @@ fn tui(label_override ?string) {
 					verb := if advisory { 'Apply advisory draft' } else { 'Post comment' }
 					submission, _ := review_draft_view(entry) or { status = err.msg(); continue }
 					if tui_dialog('${verb} for ${draft.url}? [y/N]\n\n${submission}') != 'y' { continue }
-					result := api.submit_review_draft(path, draft, true) or { status = err.msg(); continue }
-					status = if advisory { 'Advisory: ${result}' } else { 'Comment posted: ${result}' }
+					outcome := api.submit_review_draft(path, draft, true) or { status = err.msg(); continue }
+					status = if advisory { 'Advisory: ${outcome.result}' } else { 'Comment posted: ${outcome.result}' }
+					if outcome.warnings.len > 0 { tui_dialog(outcome.warnings.join('\n')) }
 					if advisory {
 						loader.request(api, .advisories, true)
 					} else {
@@ -1735,7 +1733,7 @@ fn tui(label_override ?string) {
 				}
 				'd' {
 					if tui_dialog('Discard draft for ${draft.url}? [y/N]') != 'y' { continue }
-					discard_review_draft(path, draft.updated) or { status = err.msg(); continue }
+					gsadv.discard_review_draft(path, draft.updated) or { status = err.msg(); continue }
 					status = 'Discarded draft for ${draft.url}'
 				}
 				else {}
@@ -1749,7 +1747,7 @@ fn tui(label_override ?string) {
 		}
 
 		if k == 'z' && linked_run.has_checkout_diff() {
-			diff := agent_checkout_diff(linked_run) or { status = err.msg(); continue }
+			diff := gsadv.agent_checkout_diff(linked_run) or { status = err.msg(); continue }
 			screen.width = 0
 			cooked()
 			view_text(diff, .diff) or { status = err.msg() }
@@ -1823,7 +1821,7 @@ fn tui(label_override ?string) {
 			screen.width = 0
 			cooked()
 			if follow_up_fix {
-				outcome := workflow_pause(api, true, 'follow-up', follow_up[1], follow_up_digest(follow_up[3])) or { status = err.msg(); WorkflowResult{} }
+				outcome := workflow_pause(api, true, 'follow-up', follow_up[1], gsadv.follow_up_digest(follow_up[3])) or { status = err.msg(); WorkflowResult{} }
 				job_started = outcome.state == .detached
 				if outcome.change == 'git' { loader.request(api, .git_status, true) }
 			} else {
@@ -1842,7 +1840,7 @@ fn tui(label_override ?string) {
 			screen.width = 0
 			if k == 't' {
 				if tui_dialog('Move ${os.dir(path)} to the attic? [y/N] ') == 'y' {
-					dest := move_to_attic(path, reports_dir, project_setting('attic')) or {
+					dest := gsadv.move_to_attic(path, reports_dir, gsadv.project_setting('attic')) or {
 						status = 'error: ${err}'
 						continue
 					}
@@ -1852,19 +1850,19 @@ fn tui(label_override ?string) {
 				}
 				continue
 			}
-			if k == 'o' && !os.exists(result_path(path)) {
+			if k == 'o' && !os.exists(gsadv.result_path(path)) {
 				status = 'no RESULT.md yet; press a, then f or F to run a fix'
 				continue
 			}
-			if k == 'd' && !os.exists(advisory_path(path)) {
+			if k == 'd' && !os.exists(gsadv.advisory_path(path)) {
 				status = 'no ADVISORY.md yet; press a, then f or F to run a fix'
 				continue
 			}
-			if k == 'w' && !os.exists(wip_path(path)) {
+			if k == 'w' && !os.exists(gsadv.wip_path(path)) {
 				status = 'no fix is running for this report'
 				continue
 			}
-			if k == 's' && !os.exists(similar_path(path)) {
+			if k == 's' && !os.exists(gsadv.similar_path(path)) {
 				status = 'no SIMILAR.md yet; press b to search for similar bugs'
 				continue
 			}
@@ -1892,10 +1890,10 @@ fn tui(label_override ?string) {
 				if outcome.change == 'report' { loader.request(api, .reports, true) }
 			} else {
 				shown := match k {
-					'o' { result_path(path) }
-					'w' { wip_path(path) }
-					'd' { advisory_path(path) }
-					's' { similar_path(path) }
+					'o' { gsadv.result_path(path) }
+					'w' { gsadv.wip_path(path) }
+					'd' { gsadv.advisory_path(path) }
+					's' { gsadv.similar_path(path) }
 					else { path }
 				}
 				vf := match k {
@@ -1913,7 +1911,7 @@ fn tui(label_override ?string) {
 			text := if split && (preview.doc.can_save || kind == .agent) {
 				preview.doc.text
 			} else {
-				api.pr_document(active_entries[selected], kind) or { status = err.msg(); continue }
+				api.pr_document(tracker_entry(active_entries[selected]), kind) or { status = err.msg(); continue }
 			}
 			screen.width = 0
 			cooked()
@@ -1958,14 +1956,14 @@ fn tui(label_override ?string) {
 						entry := entries[index]
 						if entry.len < 3 { continue }
 						if (next == 1 && ai in links.advisories[index])
-							|| (next != 1 && ai in links.references[entry[0].to_lower()]) {
+							|| (next != 1 && ai in links.matches(entry[0], '')) {
 							sel[next] = c
 							break
 						}
 					}
 				}
 				if next == tui_unstaged && api.repo != '' {
-					drafts = api.review_rows() or { status = err.msg(); drafts }
+					drafts = review_rows(api) or { status = err.msg(); drafts }
 					loaded[next], changed[next] = true, true
 					drafts_checked = time.now()
 				}
@@ -2003,9 +2001,9 @@ fn tui(label_override ?string) {
 			}
 			',' {
 				screen.width = 0
-				if !loaded[1] { grep = commit_grep() }
+				if !loaded[1] { grep = gsadv.commit_grep() }
 				if !label_known {
-					label, label_known = project_setting('label'), true
+					label, label_known = gsadv.project_setting('label'), true
 				}
 				mut live := {
 					'grep':  grep
@@ -2048,7 +2046,7 @@ fn tui(label_override ?string) {
 				loader.request(api, .reports, false)
 				loader.request(api, .follow_ups, true)
 				if api.repo != '' {
-					drafts = api.review_rows() or { status = err.msg(); drafts }
+					drafts = review_rows(api) or { status = err.msg(); drafts }
 					loaded[tui_unstaged], changed[tui_unstaged] = true, true
 					drafts_checked = time.now()
 					marks = api.marks() or { status = 'local marks: ${err}'; marks.clone() }
@@ -2124,7 +2122,7 @@ fn tui(label_override ?string) {
 					action_help := entry_actions.map(it.hint()).join('\n')
 					review_help := if view == 3 && api.provider == 'github' {
 						'\n\n' + [PrReviewStatus.waiting, .feedback, .changes, .rereview, .approved, .draft, .merged, .closed]
-							.map(it.symbol() + ' ' + it.hint()).join('\n')
+							.map(review_symbol(it) + ' ' + review_hint(it)).join('\n')
 					} else { '' }
 					state_help := if filters.len > 1 { ' · f/F cycle states in the list' } else { '' }
 					preview_up := if view == tui_unstaged { '' } else { ' · p scrolls up' }
@@ -2133,7 +2131,7 @@ fn tui(label_override ?string) {
 						'Enter opens a preview · / filters the list${state_help}\n' +
 						'In a preview, Enter/n scroll down${preview_up}.\n' +
 						if view == 3 { 'Inside a PR/MR preview, Tab/Shift-Tab cycle Description, Comments, Diff and Agent.\n' } else { '' } +
-						'a actions · q back or quit\n\nAgent: ${project_setting('ai')}${review_help}')
+						'a actions · q back or quit\n\nAgent: ${gsadv.project_setting('ai')}${review_help}')
 					continue
 				}
 				if k in ['n', '+'] {
@@ -2189,7 +2187,7 @@ fn tui(label_override ?string) {
 				job_started = outcome.state == .detached
 				raw()
 				if viewed {
-					api.mark_seen(active_entries[selected]) or { status = 'seen state: ${err}' }
+					api.mark_seen(tracker_entry(active_entries[selected])) or { status = 'seen state: ${err}' }
 					changed[2], changed[3] = true, true
 				}
 				match outcome.change {

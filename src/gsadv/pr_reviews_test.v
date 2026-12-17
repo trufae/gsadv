@@ -1,4 +1,4 @@
-module main
+module gsadv
 
 fn review_fixture(notes []PrReviewNote) PrReview {
 	return PrReview{

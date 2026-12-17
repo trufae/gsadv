@@ -1,5 +1,6 @@
 module main
 
+import gsadv { AdvisoryAction, AdvisorySummary, IssueKind, IssueQuery, Mark, Repository, TrackerEvent }
 import json2
 import os
 
@@ -23,11 +24,12 @@ fn dispatch_cli(cli Cli, api Repository) ! {
 		'ls', 'search-advisories' { return cli_advisories(api, id, cli.options['keyword'].trim_space(), as_json) }
 		'log' {
 			marks := api.marks()!
-			advs := api.advisories('')!
-			links := advisory_links(advs)
-			for c in commits()! {
-				adv := advs[links.find(c[0], c[4] or { '' })] or { []string{} }
-				println(marked_row(commit_row(c, adv, 999), mark_symbol(marks[invalid_key(c[0])].kind), 999))
+			advs := api.advisories()!
+			links := gsadv.advisory_links(advs)
+			for commit in gsadv.commits()! {
+				index := links.find(commit.sha, commit.finding_id)
+				adv := if index >= 0 { advisory_record(advs[index]) } else { []string{} }
+				println(marked_row(commit_row(commit_record(commit), adv, 999), mark_symbol(marks[gsadv.invalid_key(commit.sha)].kind), 999))
 			}
 		}
 		'issues', 'prs', 'watch' { return cli_tracker_list(cli, api) }
@@ -43,7 +45,7 @@ fn dispatch_cli(cli Cli, api Repository) ! {
 		'invalid', 'mark', 'marks', 'unmark' { return cli_mark(cli, api) }
 		'new', 'edit' {
 			if file := cli.options['file'] {
-				a := parse(cli_read(file)!)!
+				a := gsadv.parse_advisory(cli_read(file)!)!
 				if cli.command == 'new' {
 					result := api.create_advisory(a)!
 					if as_json { return cli_json({'id': result}) }
@@ -141,30 +143,31 @@ fn cli_tracker_list(cli Cli, api Repository) ! {
 		'pr', 'mr' { IssueKind.pulls }
 		else { return error('invalid tracker kind: ${kind_name}; use all, issue, or pr') }
 	}
-	label := if cli.args.len > 0 { cli.args[0] } else { project_setting('label') }
+	label := if cli.args.len > 0 { cli.args[0] } else { gsadv.project_setting('label') }
 	state := api.tracker_state(cli.options['state'], kind)!
 	query := IssueQuery{label, state, kind}
 	if cli.command == 'watch' {
 		name := cli.options['name'] or { 'default' }
 		if name.trim_space() == '' { return error('--name requires a nonempty checkpoint name') }
-		return api.watch_tracker(query, name, cli.has('include-existing'), cli.has('new-only'), cli.has('json'))
+		as_json := cli.has('json')
+		return api.watch_tracker(query, name, cli.has('include-existing'), cli.has('new-only'),
+			fn [as_json] (events []TrackerEvent) ! {
+				write_tracker_events(events, as_json)!
+			})
 	}
-	mark := canonical_mark_kind(cli.options['mark'])
-	if mark != '' && mark !in mark_kinds { return error('unknown mark: ${mark}') }
+	mark := gsadv.canonical_mark_kind(cli.options['mark'])
+	if mark != '' && mark !in gsadv.mark_kinds { return error('unknown mark: ${mark}') }
 	as_json := cli.has('json')
-	marks := api.marks()!
-	advs := if as_json { [][]string{} } else { api.advisories('')! }
-	mut rows := api.tracker_rows(query)!
-	if mark != '' {
-		rows = rows.filter((mark_for(marks, it[0]) or { Mark{} }).kind == mark)
-	}
-	if as_json { return cli_json(tracker_items(rows, marks)!) }
-	links := advisory_links(advs)
-	for row in rows {
-		name := (mark_for(marks, row[0]) or { Mark{} }).kind
-		index := links.find(row[0])
-		adv := advs[index] or { []string{} }
-		println(marked_row(issue_row(row, adv, 999, 0, true), mark_symbol(name), 999))
+	advs := if as_json { []AdvisorySummary{} } else { api.advisories()! }
+	mut items := api.tracker(query)!
+	if mark != '' { items = items.filter((it.mark or { Mark{} }).kind == mark) }
+	if as_json { return cli_json(items) }
+	links := gsadv.advisory_links(advs)
+	for item in items {
+		name := (item.mark or { Mark{} }).kind
+		index := links.find(item.url)
+		adv := if index >= 0 { advisory_record(advs[index]) } else { []string{} }
+		println(marked_row(issue_row(tracker_record(item), adv, 999, 0, true), mark_symbol(name), 999))
 	}
 }
 
@@ -189,7 +192,7 @@ fn cli_mark(cli Cli, api Repository) ! {
 	}
 	ctx := cli.context().trim_space()
 	legacy := cli.command == 'invalid'
-	kind := if legacy { 'invalid' } else { canonical_mark_kind(cli.args[1] or { '' }) }
+	kind := if legacy { 'invalid' } else { gsadv.canonical_mark_kind(cli.args[1] or { '' }) }
 	note := if legacy { ctx } else { cli.args#[2..].join(' ') }
 	set := if legacy { ctx != '' } else { cli.args.len > 1 }
 	mark := if set {
@@ -217,59 +220,27 @@ fn cli_mark(cli Cli, api Repository) ! {
 	}
 }
 
-struct CliReport {
-	id string
-	title string
-	path string
-	severity string
-	kind string
-	location string
-	cwe string
-	group string
-	state string
-}
-
 fn cli_search_reports(keyword string, include_attic bool, as_json bool) ! {
-	needle := keyword.trim_space().to_lower()
-	attic := if include_attic { '' } else { project_setting('attic') }
-	rows := find_reports(reports_base(), attic, read_offloaded: true).filter(it.join(' ').to_lower().contains(needle))
-	if as_json {
-		return cli_json(rows.map(CliReport{it[3], it[4], it[0], it[1], it[2], it[5], it[6], it[7], it[9]}))
-	}
+	attic := if include_attic { '' } else { gsadv.project_setting('attic') }
+	items := gsadv.find_reports(gsadv.reports_base(), attic, keyword: keyword, read_offloaded: true)
+	if as_json { return cli_json(items) }
 	println(report_columns(999))
-	for row in rows {
-		println(report_row(row, 999, false))
-	}
-}
-
-struct CliAdvisory {
-	id string
-	state string
-	cve string
-	severity string
-	summary string
-	visibility string
-	fixed_in string
-	affected string
-	release string
-	release_detail string
-	mark ?Mark
+	for item in items { println(report_row(report_record(item), 999, false)) }
 }
 
 fn cli_advisories(api Repository, state string, keyword string, as_json bool) ! {
-	marks := api.marks()!
-	rows := api.advisories_with_releases(state, keyword)!
-	if as_json {
-		mut items := []CliAdvisory{cap: rows.len}
-		for row in rows {
-			if row.len < 12 { return error('provider returned an invalid advisory record') }
-			items << CliAdvisory{row[0], row[1], row[2], row[3], row[4], row[7], row[8], row[9],
-				row[10], row[11], mark_for(marks, row[0])}
-		}
-		return cli_json(items)
-	}
+	items := api.advisories(state: state, keyword: keyword, with_releases: true, with_marks: true)!
+	if as_json { return cli_json(items) }
 	println(marked_row(advisory_columns(999), '', 999))
-	for r in rows {
-		println(marked_row(row(r, 999), mark_symbol((mark_for(marks, r[0]) or { Mark{} }).kind), 999))
+	for item in items {
+		println(marked_row(row(advisory_record(item), 999), mark_symbol((item.mark or { Mark{} }).kind), 999))
+	}
+}
+
+fn write_tracker_events(events []TrackerEvent, as_json bool) ! {
+	if as_json {
+		write_cli_output(json2.encode(events) + '\n')!
+	} else if events.len > 0 {
+		write_cli_output(events.map('${it.event}\t${it.item.kind}\t${it.item.url}\t${it.item.title.replace_each(["\t", " ", "\r", " ", "\n", " "])}').join('\n') + '\n')!
 	}
 }

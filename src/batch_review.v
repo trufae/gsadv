@@ -1,5 +1,6 @@
 module main
 
+import gsadv { EditSession, ReviewDraft }
 import json2
 import os
 import os.filelock
@@ -59,10 +60,10 @@ fn finish_batch_review(dir string, session EditSession, run_ai bool) !BatchRevie
 		prepare_advisory_edit(dir, session, original, run_ai, '')!
 		proposed := os.join_path(dir, 'proposed.md')
 		body := os.read_file(proposed)!
-		changes := advisory_changes(parse(original)!, parse(body)!)
-		path := review_draft_path(dir, session)!
-		if changes.len > 0 && !os.is_file(path + '.receipt') && edited_review_draft(path) == none {
-			store_review_draft(path, ReviewDraft{
+		changes := gsadv.advisory_changes(gsadv.parse_advisory(original)!, gsadv.parse_advisory(body)!)
+		path := gsadv.review_draft_path(dir, session)!
+		if changes.len > 0 && !os.is_file(path + '.receipt') && gsadv.edited_review_draft(path) == none {
+			gsadv.store_review_draft(path, ReviewDraft{
 				url: session.id, body: body, kind: 'review', original: original, advisory_label: session.advisory_label
 			})!
 		}
@@ -91,38 +92,24 @@ fn cli_apply_review(dir string, as_json bool) ! {
 	if session.kind != 'review' || session.id == '' || session.repo == '' {
 		return error('apply-review requires an advisory review session')
 	}
-	api := repository_location(session.repo, session.provider, session.host)!
-	path := review_draft_path(dir, session)!
+	api := gsadv.repository_location(session.repo, session.provider, session.host)!
+	path := gsadv.review_draft_path(dir, session)!
 	original := os.read_file(os.join_path(dir, 'original.md'))!
 	proposal := os.read_file(os.join_path(dir, 'proposed.md'))!
-	pending := edited_review_draft(path)
+	pending := gsadv.edited_review_draft(path)
 	draft := pending or { ReviewDraft{
 		url: session.id, body: proposal, original: original, kind: 'review', advisory_label: session.advisory_label
 	} }
-	result := api.submit_review_draft(path, draft, pending != none)!
+	result := submission_result(api.submit_review_draft(path, draft, pending != none)!)
 	if as_json { return cli_json({'id': session.id, 'result': result}) }
 	println(if result == 'saved' { 'Saved changes to ${session.id}.' } else { '${session.id} already matches the proposal.' })
-}
-
-fn apply_review_proposal(api Repository, id string, original_text string, proposal_text string) !string {
-	api.check_advisory_id(id)!
-	lock_id := if api.provider == 'gitlab' { gitlab_iid(id)!.u64().str() } else { id }
-	mut advisory_guard := acquire_local_guard(api.state_path('advisory-write-v1', lock_id) + '.lock')!
-	defer { advisory_guard.release() }
-	original := parse(original_text)!
-	proposal := parse(proposal_text)!
-	current := parse(api.advisory(id)!)!
-	if advisory_changes(current, proposal).len == 0 { return 'unchanged' }
-	if advisory_changes(original, current).len > 0 { return error('advisory changed since review; rerun the review for ${id}') }
-	api.update_advisory(id, proposal)!
-	return 'saved'
 }
 
 fn cli_post_review(dir string, as_json bool) ! {
 	mut guard := filelock.new_file(os.join_path(dir, 'session.json'))
 	guard.acquire()!
 	defer { guard.release() }
-	url := post_review_comment(dir, read_edit_session(dir)!)!
+	url := post_review_comment(dir, gsadv.read_edit_session(dir)!)!
 	if as_json { return cli_json({'url': url}) }
 	println('Comment posted: ${url}')
 }
@@ -131,10 +118,10 @@ fn post_review_comment(dir string, session EditSession) !string {
 	if session.kind !in ['pr-review', 'issue-review', 'source-review'] {
 		return error('post-review requires a saved issue or PR/MR review')
 	}
-	api := repository_location(session.repo, session.provider, session.host)!
+	api := gsadv.repository_location(session.repo, session.provider, session.host)!
 	target := api.discussion_source(session.id, .mixed)!
-	draft := review_draft_path(dir, session)!
-	pending := edited_review_draft(draft)
+	draft := gsadv.review_draft_path(dir, session)!
+	pending := gsadv.edited_review_draft(draft)
 	body := if edited := pending { edited.body.trim_space() } else { os.read_file(os.join_path(dir, 'edit.md'))!.trim_space() }
 	if body == '' { return error('review draft is empty') }
 	return post_saved_comment(api, target, dir, draft, body, pending)

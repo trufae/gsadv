@@ -1,5 +1,6 @@
 module main
 
+import gsadv { AgentRun, EditSession }
 import os
 
 fn has_fix_tag(subject string) bool {
@@ -28,7 +29,7 @@ fn fix_message_fallback(reply string, id string) string {
 // A confirmed finding can still have unverified edits. Keep the report and a
 // retryable failure in that case, without starting publication.
 fn finish_fix_pr(session EditSession, run AgentRun, reply string) !(string, string) {
-	head := local_commit_sha('HEAD') or { '' }
+	head := gsadv.local_commit_sha('HEAD') or { '' }
 	if head != '' && head == run.base_commit {
 		mut status := 'The agent left no new fix commit in ${run.cwd}. gsadv skipped publication.'
 		if run.permission_denials > 0 {
@@ -59,7 +60,7 @@ fn finish_fix_pr(session EditSession, run AgentRun, reply string) !(string, stri
 // even when the agent could not verify or commit the change.
 fn fix_commit(session EditSession, run AgentRun, head string) !(string, string) {
 	if head == '' { return error('No fix commit in ${run.cwd}') }
-	if !is_full_commit_sha(run.base_commit)
+	if !gsadv.is_full_commit_sha(run.base_commit)
 		|| pr_merge_git('rev-list', '--parents', '-1', head)! != '${head} ${run.base_commit}' {
 		return error('Expected one fix commit on top of the starting revision in ${run.cwd}')
 	}
@@ -71,7 +72,7 @@ fn fix_commit(session EditSession, run AgentRun, head string) !(string, string) 
 	if !has_fix_tag(lines[0]) {
 		return error('Missing fix tag in the subject of commit ${head}')
 	}
-	root := os.dir(settings_path()) + os.path_separator
+	root := os.dir(gsadv.settings_path()) + os.path_separator
 	finding := os.dir(session.id) + os.path_separator
 	files := pr_merge_git('diff', '--name-only', '--no-relative', '--no-renames', '-z', run.base_commit, head, '--')!
 	if files == '' { return error('The fix commit is empty') }
@@ -100,11 +101,11 @@ fn fix_pr_base(remote string, branch string, start string) !string {
 			tip = line.all_before('\t')
 		}
 	}
-	if base == '' || !is_full_commit_sha(tip) || base == branch {
+	if base == '' || !gsadv.is_full_commit_sha(tip) || base == branch {
 		return error('Could not determine the default branch on ${remote}')
 	}
 	if tip != start {
-		if local_commit_sha(tip) == none { pr_merge_git(...pr_fetch_args(remote, tip))! }
+		if gsadv.local_commit_sha(tip) == none { pr_merge_git(...pr_fetch_args(remote, tip))! }
 		if os.exec(['git', 'merge-base', '--is-ancestor', start, tip]).exit_code != 0 {
 			return error('The starting revision contains commits outside ${remote}/${base}. The fix remains local.')
 		}
@@ -113,17 +114,17 @@ fn fix_pr_base(remote string, branch string, start string) !string {
 }
 
 fn open_fix_pr(session EditSession, run AgentRun, head string) !string {
-	api := repository_location(session.repo, session.provider, session.host)!
+	api := gsadv.repository_location(session.repo, session.provider, session.host)!
 	title, body := fix_commit(session, run, head)!
 	remote := api.fix_push_remote(run.cwd)!
 	branch := 'gsadv/fix-${session.pr_report_id.to_lower()}'
 	base := fix_pr_base(remote, branch, run.base_commit)!
-	if run.detached && run.stop_requested(agent_run_dir(run.id)!) {
+	if run.detached && stop_requested(run, gsadv.agent_run_dir(run.id)!) {
 		return error_with_code('Fix interrupted before pushing', 130)
 	}
 	// Push the checked SHA to a dedicated ref, never the current branch or tags.
 	pr_merge_git('push', '--no-follow-tags', '--recurse-submodules=no', '--', remote, '${head}:refs/heads/${branch}')!
-	if run.detached && run.stop_requested(agent_run_dir(run.id)!) {
+	if run.detached && stop_requested(run, gsadv.agent_run_dir(run.id)!) {
 		return error_with_code('Fix interrupted after pushing ${branch} to ${remote}', 130)
 	}
 	url := api.create_fix_pr(base, branch, title, body) or {
@@ -133,7 +134,7 @@ fn open_fix_pr(session EditSession, run AgentRun, head string) !string {
 		return error('Pushed ${branch} to ${remote}, but the forge returned no valid PR/MR URL. Check ${api.url()}.')
 	}
 	if run.detached {
-		write_private_file(os.join_path(run.recovery, 'posted.txt'), request.url) or {
+		gsadv.write_private_file(os.join_path(run.recovery, 'posted.txt'), request.url) or {
 			eprintln('Could not save PR/MR receipt: ${err}')
 		}
 	} else {

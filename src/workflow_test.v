@@ -1,44 +1,45 @@
 module main
 
+import gsadv { AgentIsolation, AgentRun, EditSession, Repository }
 import os
 import json2
 
 fn test_review_diff_choices() ! {
 	orig := 'summary: Old\nseverity: high\n---\nBefore\n'
 	proposed := 'summary: New\nseverity: high\n---\nAfter\n'
-	diff := udiff('Review notes', orig, proposed)!
-	assert apply(orig, diff)! == proposed
-	assert apply(orig, diff.replace('+summary: New\n', ''))!.starts_with('severity: high\n')
-	assert apply(orig, diff.replace('-summary: Old\n', ''))!.starts_with('summary: Old\nsummary: New\n')
-	assert apply(orig, diff.replace(' severity: high', ' severity: low'))!.contains('severity: low\n')
-	assert apply(orig, diff.replace('+After', '+Reworded'))!.ends_with('Reworded\n')
+	diff := gsadv.review_diff('Review notes', orig, proposed)!
+	assert gsadv.apply_review_diff(orig, diff)! == proposed
+	assert gsadv.apply_review_diff(orig, diff.replace('+summary: New\n', ''))!.starts_with('severity: high\n')
+	assert gsadv.apply_review_diff(orig, diff.replace('-summary: Old\n', ''))!.starts_with('summary: Old\nsummary: New\n')
+	assert gsadv.apply_review_diff(orig, diff.replace(' severity: high', ' severity: low'))!.contains('severity: low\n')
+	assert gsadv.apply_review_diff(orig, diff.replace('+After', '+Reworded'))!.ends_with('Reworded\n')
 	// Removing both sides rejects the replacement without consuming the next line.
-	assert apply(orig, diff.replace('-summary: Old\n+summary: New\n', ''))!.starts_with('summary: Old\nseverity: high\n')
+	assert gsadv.apply_review_diff(orig, diff.replace('-summary: Old\n+summary: New\n', ''))!.starts_with('summary: Old\nseverity: high\n')
 }
 
 fn test_review_diff_rejects_damage() ! {
 	orig := 'summary: Old\n---\nBefore\n'
-	diff := udiff('', orig, 'summary: New\n---\nAfter\n')!
+	diff := gsadv.review_diff('', orig, 'summary: New\n---\nAfter\n')!
 	for damaged in [diff.all_before('@@'), diff + 'broken\n',
 		diff.replace('-Before', '-not in original'), diff.replace('@@ -1,3', '@@ -2,3'),
 		diff + ' extra context\n', diff + '@@ -1,3 +1,3 @@\n'] {
-		if result := apply(orig, damaged) {
+		if result := gsadv.apply_review_diff(orig, damaged) {
 			assert false, 'accepted damaged diff: ${result}'
 		}
 	}
 }
 
 fn test_review_diff_empty_and_single_line() ! {
-	assert udiff('No changes', 'same\n', 'same\n')! == ''
-	assert apply('old\n', udiff('', 'old\n', 'new\n')!)! == 'new\n'
-	assert apply('', udiff('', '', 'new\n')!)! == 'new\n'
-	assert apply('old', udiff('', 'old', 'new')!)! == 'new\n'
+	assert gsadv.review_diff('No changes', 'same\n', 'same\n')! == ''
+	assert gsadv.apply_review_diff('old\n', gsadv.review_diff('', 'old\n', 'new\n')!)! == 'new\n'
+	assert gsadv.apply_review_diff('', gsadv.review_diff('', '', 'new\n')!)! == 'new\n'
+	assert gsadv.apply_review_diff('old', gsadv.review_diff('', 'old', 'new')!)! == 'new\n'
 }
 
 fn test_saved_ai_reply() ! {
 	notes, text := ai_reply('Review notes\n\nsummary: Revised\n---\nDetails\n')!
 	assert notes == 'Review notes'
-	assert parse(text)!.summary == 'Revised'
+	assert gsadv.parse_advisory(text)!.summary == 'Revised'
 	bare_notes, bare_text := ai_reply('summary: Revised\n---\nDetails\n')!
 	assert bare_notes == ''
 	assert bare_text == text
@@ -48,9 +49,9 @@ fn test_saved_ai_reply() ! {
 }
 
 fn test_recovery_sessions_do_not_overwrite_previous_work() ! {
-	api := Repository(GitHub{ repo: 'owner/repo' })
-	a := start_edit(api, 'GHSA-test', 'review', 'original', 'prompt')!
-	b := start_edit(api, 'GHSA-test', 'review', 'other original', 'other prompt')!
+	api := Repository{ repo: 'owner/repo' }
+	a := gsadv.start_edit(api, 'GHSA-test', 'review', 'original', 'prompt')!
+	b := gsadv.start_edit(api, 'GHSA-test', 'review', 'other original', 'other prompt')!
 	defer {
 		os.rmdir_all(a) or {}
 		os.rmdir_all(b) or {}
@@ -62,7 +63,7 @@ fn test_recovery_sessions_do_not_overwrite_previous_work() ! {
 }
 
 fn test_claude_progress_keeps_text_separate_from_events() ! {
-	dir := start_edit(GitHub{repo: 'owner/repo'}, 'GHSA-test', 'review', '', '')!
+	dir := gsadv.start_edit(Repository{repo: 'owner/repo'}, 'GHSA-test', 'review', '', '')!
 	defer { os.rmdir_all(dir) or {} }
 	path := os.join_path(dir, 'reply.txt')
 	os.write_file(path, '')!
@@ -84,7 +85,7 @@ fn test_claude_progress_keeps_text_separate_from_events() ! {
 }
 
 fn test_claude_completed_reply_survives_background_results() ! {
-	dir := start_edit(GitHub{repo: 'owner/repo'}, 'GHSA-test', 'review', '', '')!
+	dir := gsadv.start_edit(Repository{repo: 'owner/repo'}, 'GHSA-test', 'review', '', '')!
 	defer { os.rmdir_all(dir) or {} }
 	path := os.join_path(dir, 'reply.txt')
 	os.write_file(path, 'Checking the fix\n')!
@@ -109,11 +110,11 @@ fn test_claude_completed_reply_survives_background_results() ! {
 	assert os.read_file(path)! == final
 	notes, text := ai_reply(os.read_file(path)!)!
 	assert notes == 'Review notes'
-	assert parse(text)!.summary == 'Final'
+	assert gsadv.parse_advisory(text)!.summary == 'Final'
 }
 
 fn test_claude_permission_denials_belong_to_the_completed_turn() ! {
-	dir := start_edit(GitHub{repo: 'owner/repo'}, 'report', 'fix', '', '')!
+	dir := gsadv.start_edit(Repository{repo: 'owner/repo'}, 'report', 'fix', '', '')!
 	defer { os.rmdir_all(dir) or {} }
 	path := os.join_path(dir, 'reply.txt')
 	mut stream := ClaudeStream{}
@@ -137,7 +138,7 @@ fn test_fix_message_fallback_preserves_complete_message_and_omits_private_detail
 }
 
 fn test_claude_waiting_result_does_not_hide_completed_advisory() ! {
-	dir := start_edit(GitHub{repo: 'owner/repo'}, '', 'new', '', '')!
+	dir := gsadv.start_edit(Repository{repo: 'owner/repo'}, '', 'new', '', '')!
 	defer { os.rmdir_all(dir) or {} }
 	path := os.join_path(dir, 'reply.txt')
 	mut stream := ClaudeStream{advisory: true}
@@ -156,7 +157,7 @@ fn test_claude_waiting_result_does_not_hide_completed_advisory() ! {
 }
 
 fn test_saved_reply_automatically_recovers_completed_advisory() ! {
-	dir := start_edit(GitHub{repo: 'owner/repo'}, '', 'new', '', '')!
+	dir := gsadv.start_edit(Repository{repo: 'owner/repo'}, '', 'new', '', '')!
 	defer { os.rmdir_all(dir) or {} }
 	path := os.join_path(dir, 'reply.txt')
 	final := 'Verified with ASAN\nsummary: Final\nseverity: low\n---\nReproduced and fixed\n'
@@ -175,7 +176,7 @@ fn test_saved_reply_automatically_recovers_completed_advisory() ! {
 		if i > 0 { os.write_file(path, if i == 1 { '' } else { 'Waiting for build' })! }
 		notes, text := saved_ai_reply(dir)!
 		assert notes == 'Verified with ASAN'
-		assert parse(text)!.summary == 'Final'
+		assert gsadv.parse_advisory(text)!.summary == 'Final'
 		assert os.read_file(path)! == final
 	}
 	// Keep an existing user-repaired reply instead of replacing it from the log.
@@ -187,7 +188,7 @@ fn test_saved_reply_automatically_recovers_completed_advisory() ! {
 }
 
 fn test_resume_error_includes_command_and_preserves_partial_evidence() ! {
-	dir := start_edit(GitHub{repo: 'owner/repo'}, '', 'new', '', '')!
+	dir := gsadv.start_edit(Repository{repo: 'owner/repo'}, '', 'new', '', '')!
 	defer { os.rmdir_all(dir) or {} }
 	path := os.join_path(dir, 'reply.txt')
 	os.write_file(path, 'Waiting for build')!
@@ -207,7 +208,7 @@ fn test_resume_error_includes_command_and_preserves_partial_evidence() ! {
 }
 
 fn test_claude_errors_retain_partial_reply() ! {
-	dir := start_edit(GitHub{repo: 'owner/repo'}, 'GHSA-test', 'review', '', '')!
+	dir := gsadv.start_edit(Repository{repo: 'owner/repo'}, 'GHSA-test', 'review', '', '')!
 	defer { os.rmdir_all(dir) or {} }
 	path := os.join_path(dir, 'reply.txt')
 	os.write_file(path, 'partial review')!
@@ -225,7 +226,7 @@ fn test_claude_errors_retain_partial_reply() ! {
 }
 
 fn test_claude_session_takes_the_newest_run() ! {
-	dir := start_edit(GitHub{repo: 'owner/repo'}, 'GHSA-test', 'review', '', '')!
+	dir := gsadv.start_edit(Repository{repo: 'owner/repo'}, 'GHSA-test', 'review', '', '')!
 	defer { os.rmdir_all(dir) or {} }
 	log := os.join_path(dir, 'claude.jsonl')
 	assert claude_session(log) == ''
@@ -240,19 +241,19 @@ fn test_claude_session_takes_the_newest_run() ! {
 
 fn test_agent_command_resumes_a_saved_conversation() {
 	invocation := AgentInvocation{edits: true, add_dir: '/tmp/report', resume: 'abc123'}
-	resumed := AgentRun{agent: agents[0], kind: 'fix'}.agent_command(invocation)
+	resumed := invocation.agent_command(AgentRun{agent: gsadv.agents[0], kind: 'fix'})
 	assert resumed.contains('--resume "\$4"')
 	assert resumed.contains('--permission-mode auto')
-	sandbox := AgentRun{agent: agents[0], kind: 'fix', isolation: AgentIsolation{kind: 'claude-bash'}}
-	assert sandbox.agent_command(invocation).contains('--permission-mode acceptEdits')
-	assert !sandbox.agent_command(invocation).contains('--add-dir')
-	assert AgentRun{agent: agents[0], kind: 'quickfix'}.agent_command(invocation).contains('--permission-mode acceptEdits')
-	assert !AgentRun{agent: agents[1]}.agent_command(invocation).contains('--resume')
-	assert AgentRun{agent: 'claude -p --model custom', kind: 'fix'}.agent_command(invocation) == 'claude -p --model custom'
+	sandbox := AgentRun{agent: gsadv.agents[0], kind: 'fix', isolation: AgentIsolation{kind: 'claude-bash'}}
+	assert invocation.agent_command(sandbox).contains('--permission-mode acceptEdits')
+	assert !invocation.agent_command(sandbox).contains('--add-dir')
+	assert invocation.agent_command(AgentRun{agent: gsadv.agents[0], kind: 'quickfix'}).contains('--permission-mode acceptEdits')
+	assert !invocation.agent_command(AgentRun{agent: gsadv.agents[1]}).contains('--resume')
+	assert invocation.agent_command(AgentRun{agent: 'claude -p --model custom', kind: 'fix'}) == 'claude -p --model custom'
 }
 
 fn test_continue_needs_a_saved_conversation() ! {
-	dir := start_edit(GitHub{repo: 'owner/repo'}, 'GHSA-test', 'review', '', '')!
+	dir := gsadv.start_edit(Repository{repo: 'owner/repo'}, 'GHSA-test', 'review', '', '')!
 	defer { os.rmdir_all(dir) or {} }
 	if _ := cmd_continue(dir) {
 		assert false, 'continued without a saved conversation'
@@ -277,7 +278,7 @@ fn test_claude_tool_progress_quotes_controls_and_bounds_unicode() ! {
 }
 
 fn test_recovered_transcript_keeps_partial_text() ! {
-	dir := start_edit(GitHub{repo: 'owner/repo'}, 'GHSA-test', 'review', '', '')!
+	dir := gsadv.start_edit(Repository{repo: 'owner/repo'}, 'GHSA-test', 'review', '', '')!
 	defer { os.rmdir_all(dir) or {} }
 	log := os.join_path(dir, 'claude.jsonl')
 	quota := "You've hit your individual spend limit"
@@ -310,7 +311,7 @@ fn test_recovered_transcript_keeps_partial_text() ! {
 }
 
 fn test_recovered_last_run_without_failure_is_not_a_stop() ! {
-	dir := start_edit(GitHub{repo: 'owner/repo'}, 'GHSA-test', 'review', '', '')!
+	dir := gsadv.start_edit(Repository{repo: 'owner/repo'}, 'GHSA-test', 'review', '', '')!
 	defer { os.rmdir_all(dir) or {} }
 	log := os.join_path(dir, 'claude.jsonl')
 	lines := [
@@ -329,7 +330,7 @@ fn test_recovered_last_run_without_failure_is_not_a_stop() ! {
 }
 
 fn test_recovered_transcript_survives_damaged_log() ! {
-	dir := start_edit(GitHub{repo: 'owner/repo'}, 'GHSA-test', 'review', '', '')!
+	dir := gsadv.start_edit(Repository{repo: 'owner/repo'}, 'GHSA-test', 'review', '', '')!
 	defer { os.rmdir_all(dir) or {} }
 	log := os.join_path(dir, 'claude.jsonl')
 	os.write_file(log, '{"type":"assistant","message":{"content":[{"type":"text","text":"kept"}]}}\n{"type":\n')!
@@ -342,7 +343,7 @@ fn test_recovered_transcript_survives_damaged_log() ! {
 }
 
 fn test_cli_accepts_recovery_directory() ! {
-	dir := start_edit(GitHub{repo: 'owner/repo'}, 'GHSA-test', 'review', '', '')!
+	dir := gsadv.start_edit(Repository{repo: 'owner/repo'}, 'GHSA-test', 'review', '', '')!
 	defer { os.rmdir_all(dir) or {} }
 	os.write_file(os.join_path(dir, 'claude.jsonl'), '{"type":"assistant","message":{"content":[{"type":"text","text":"partial"}]}}\n')!
 	out := os.join_path(dir, 'out.md')
@@ -363,22 +364,22 @@ fn test_render_prompts() {
 	for template in [prompt_new, prompt_review, prompt_source_review, prompt_similar, prompt_pr_review] {
 		assert template.contains('{{repo}}') && template.contains('{{ctx}}')
 	}
-	api := Repository(GitLab{provider: 'gitlab'})
-	reply := api.reply_instructions()
+	api := Repository{host: 'gitlab.com', provider: 'gitlab'}
+	reply := reply_instructions(api)
 	assert reply.contains('summary: <one line title') && !reply.contains('{{') && reply.ends_with(prompt_gitlab)
 }
 
 fn test_pr_review_commands() {
-	gh := Repository(GitHub{repo: 'o/r'})
+	gh := Repository{repo: 'o/r'}
 	assert gh.pr_commands('12') == 'gh pr view 12 -R o/r --comments\ngh pr diff 12 -R o/r'
-	ghe := Repository(GitHub{repo: 'o/r', host: 'git.example.com'})
+	ghe := Repository{repo: 'o/r', host: 'git.example.com'}
 	assert ghe.pr_commands('12').starts_with('gh pr view 12 -R git.example.com/o/r ')
-	gl := Repository(GitLab{repo: 'g/sub/p', provider: 'gitlab'})
+	gl := Repository{host: 'gitlab.com', repo: 'g/sub/p', provider: 'gitlab'}
 	assert gl.pr_commands('3') == 'glab mr view 3 -R g/sub/p --comments\nglab mr diff 3 -R g/sub/p'
 }
 
 fn verdict_of(reply string) []string {
-	verdict, reason := fix_verdict(reply)
+	verdict, reason := gsadv.fix_verdict(reply)
 	return [verdict, reason]
 }
 
@@ -401,7 +402,7 @@ fn test_fix_outcome_marks_false_positives_invalid() ! {
 	os.mkdir_all(os.dir(path))!
 	os.write_file(path, '```\nANT-2026-TEST  [high]  CWE-416  memory-safety\nUse after free\n```\n')!
 	session := EditSession{repo: 'owner/repo', id: path, kind: 'fix', provider: 'github', host: 'github.com'}
-	api := Repository(GitHub{repo: 'owner/repo', host: 'github.com'})
+	api := Repository{repo: 'owner/repo', host: 'github.com'}
 	assert fix_outcome(session, 'Verdict: confirmed\nReason: ASan reports a use after free') == 'Verdict for ANT-2026-TEST: confirmed: ASan reports a use after free'
 	assert api.marks()!.len == 0
 	assert fix_outcome(session, 'no verdict').contains('no Verdict line')
