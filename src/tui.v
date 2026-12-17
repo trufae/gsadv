@@ -1468,10 +1468,21 @@ fn tui(label_override ?string) {
 			}
 			frame << preview.doc.frame(w, h - frame.len, true)
 		}
-		if progress.active {
+		mut progress_wait := ''
+		if progress.active && view != 4 {
+			progress_wait = if api.repo == '' && !repo_pending {
+				'Repository unavailable. Press Ctrl+R to retry.'
+			} else if !loaded[0] || !loaded[1] {
+				'Loading commits and advisories...'
+			} else if (advs.len > 0 && advs[0].len < 5) || (cms.len > 0 && cms[0].len < 3) {
+				'Link counts unavailable. Press Ctrl+R to retry.'
+			} else { '' }
+		}
+		if progress_wait != '' {
+			frame = [progress_wait, 'Esc back']
+		} else if progress.active {
 			if refresh_progress { progress.update(active_entries, lists[view]) }
-			waiting := if view != 4 && (!loaded[0] || !loaded[1]) { 'Loading commits and advisories...' } else { loading }
-			frame = progress.frame(w, h, lists[view], waiting)
+			frame = progress.frame(w, h, lists[view], loading)
 		}
 		screen.draw(frame, w, h)
 		if split && !progress.active { preview.doc.cursor(w, h) }
@@ -1484,7 +1495,8 @@ fn tui(label_override ?string) {
 		}
 		if k == '' || (!split && k in ['\x1b[C', '\x1b[D', '\x1bOC', '\x1bOD']) { continue }
 		view_chosen = true
-		if progress.active {
+		if progress.active && k != '\x12' {
+			if progress_wait != '' && k !in ['q', 'P', '\x1b', '\x03', '\x04'] { continue }
 			if query := progress.handle(k) {
 				queries[view] = query
 				sel[view], top[view] = 0, 0

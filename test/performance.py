@@ -139,7 +139,13 @@ def background(binary, root):
         ui.send('k')
         selected(ui, 0)
         assert calls(root, 'advisories') == 1 and calls(root, 'issues') == 1
+        ui.send('P')
+        waiting = ui.expect('Loading commits and advisories...')
+        assert 'No link' not in waiting
         (root / 'hold-advisories').unlink()
+        ui.expect('Links and CVEs')
+        ui.send('q')
+        ui.expect('[commits 2000]')
         ui.send('H\t\t\t')
         ui.expect('advisories 500 (all)')
         (root / 'hold-issues').unlink()
