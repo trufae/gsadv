@@ -10,6 +10,9 @@ disclosures, written in [V](https://vlang.io).
 - Request CVEs and publish advisories on GitHub; manage confidential disclosure
   issues on GitLab.
 
+Both frontends use the [gsadv V module](#using-gsadv-from-v). Other programs can
+import it directly to work with advisories, tracker items and local review data.
+
 ## Batch use
 
 Use the same CLI in cron or from an agent. The examples below use GitHub; pass a
@@ -511,3 +514,34 @@ tracked branch and rebuild with `make`. Git, Make, and V must be on your `PATH`.
 Rerun `make install` from the checkout to replace an older copied installation
 with the symlink. For a downloaded release executable, install a fresh archive
 to upgrade.
+
+## Using gsadv from V
+
+Import `gsadv` from the checkout's `src` directory. This read-only example
+returns the titles of open pull or merge requests for an explicit repository.
+
+```v
+module main
+
+import gsadv
+
+fn open_requests(url string) ![]string {
+    repo := gsadv.repository_location(url, '', '')!
+    items := repo.tracker(gsadv.IssueQuery{kind: .pulls, state: 'open'})!
+    return items.map(it.title)
+}
+
+fn main() {
+    println(open_requests('https://github.com/owner/repo')!)
+}
+```
+
+Save the example as `requests.v`, replace the URL with a repository you can
+access, and build it from the gsadv checkout with
+`v -path "$PWD/src|@vlib|@vmodules" -o requests requests.v`.
+Provider calls use the same authenticated `gh` or `glab` as the CLI.
+
+Use `gsadv.configured_repository('')` to follow the current project's settings
+and Git remotes. See [the module guide](doc/how-it-works.md#v-module) for
+advisory editing, local state and polling, and [the standalone test](test/api_test.v)
+for an offline example with a stub provider.

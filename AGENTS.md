@@ -5,21 +5,24 @@ GitLab disclosures stored as confidential labeled issues.
 
 - `src/gsadv.v` contains the CLI entry point. `src/cli.v` parses arguments and
   handles help. `src/cli_actions.v` dispatches repository commands.
-- `src/tracker.v` handles issue and PR/MR queries, and `src/tracker_watch.v`
+- `src/gsadv/` is the reusable `gsadv` module. Keep it independent of the
+  terminal application. Return typed values and errors to callers.
+- `src/gsadv/tracker.v` handles issue and PR/MR queries, and `src/gsadv/tracker_watch.v`
   records batch polling checkpoints.
-- `src/repository.v` owns provider/host/project identity and remote detection;
-  `src/provider.v` dispatches repository operations and exposes supported actions.
-- `src/github.v` owns GitHub endpoints and all `gh` requests; `src/gitlab.v` owns
+- `src/gsadv/repository.v` owns provider/host/project identity and remote detection;
+  `src/gsadv/provider.v` dispatches repository operations and exposes supported actions.
+- `src/gsadv/github.v` owns GitHub endpoints and all `gh` requests; `src/gsadv/gitlab.v` owns
   GitLab endpoints, disclosure serialization and all `glab` requests.
 - `src/tui.v` contains terminal views, navigation and action prompts.
-  `src/rows.v` formats rows for both CLI and TUI.
-- `src/workflow.v` handles AI, editor and advisory review workflows; `src/advisory.v`
+  `src/records.v` adapts typed API results and `src/rows.v` formats rows for both CLI and TUI.
+- `src/workflow.v` handles AI, editor and advisory review workflows; `src/gsadv/advisory.v`
   defines the advisory types, editable format parser and source linking.
 - `src/prompts/*.txt` hold the AI prompts, embedded with `$embed_file` and filled by
   `render()` in `src/workflow.v` (`{{name}}` placeholders).
-- `src/sources.v` parses commit/issue/PR inputs and discovers local fix commits.
-- `src/settings.v` reads and writes the per-project `.gsadv.ini` and draws the settings
-  screen; `src/reports.v` finds, classifies and formats `REPORT.md` files for the Reports tab.
+- `src/gsadv/sources.v` parses commit/issue/PR inputs and discovers local fix commits.
+- `src/gsadv/settings.v` handles project settings and `src/settings.v` draws
+  the settings screen. `src/gsadv/reports.v` finds and classifies `REPORT.md`
+  files and `src/reports.v` formats them for the terminal.
 - `README.md` documents usage and includes design notes. Check the source for
   current behavior; design notes may describe ideas that are not implemented.
 - The CLI name and default Makefile binary are `gsadv`; `BIN` is overridable.
@@ -51,6 +54,8 @@ v -o "$build_dir/gsadv" src
 "$build_dir/gsadv" --help
 ```
 
+Check the API as an independent consumer with
+`v -path "src|@vlib|@vmodules" test test/api_test.v`.
 Run the focused source parsing and linking tests with `v test src/gsadv_test.v`.
 For behavior changes, use focused checks or tests covering the affected logic.
 Use a stub `gh` executable on `PATH`

@@ -4,17 +4,50 @@
 GitHub requests use `gh api`; GitLab requests use `glab api`. API arguments are arrays,
 and each request receives the resolved host explicitly.
 
-`src/gsadv.v` parses arguments and dispatches commands. `src/repository.v` resolves provider,
-host and project identity from options, source URLs and Git remotes. `src/provider.v`
-exposes shared repository operations and supported states/actions. `src/github.v` and
-`src/gitlab.v` own their respective endpoints, payloads and response handling.
-`src/workflow.v` handles AI/editor review and recovery, `src/advisory.v` handles the editable
-format, `src/sources.v` handles source URLs and local commits, and `src/triage.v` persists
-local annotations. `src/tui.v` and `src/tui_data.v` use the same operations as the CLI.
+## V module
 
-The common list rows retain native state and identifiers. GitLab disclosure rows add a
-separate visibility field; CVE values are extracted references. No issue is promoted to
-a published advisory by normalizing its state.
+The dependency runs from the terminal application in `src/*.v` to the importable
+`gsadv` module in `src/gsadv/`. A caller needs only that module and the V standard
+library to compile. See the [build example](../README.md#using-gsadv-from-v).
+
+`gsadv.repository_location(input, provider, host)` validates a URL or project path
+without reading the current checkout. Supply `github` or `gitlab` for custom hosts.
+`gsadv.configured_repository(source_url)` also uses project settings and remote
+detection. Pass an empty string when there is no source URL. Both return a
+`gsadv.Repository` with the provider, host and project path.
+
+| Task | API |
+| --- | --- |
+| List advisories | `repo.advisories(keyword: 'parser', with_releases: true, with_marks: true)` returns `[]AdvisorySummary`. Both extra lookups are optional. |
+| Link sources | Build `gsadv.advisory_links(items)` once per snapshot. Its `find(url)` or `find(sha, finding_id)` returns the item index or `-1`. |
+| Read or edit | `repo.advisory(id)` returns editable fields. `repo.advisory_document(id)` keeps the original text and provider comments. Use `gsadv.parse_advisory(text)` and `gsadv.advisory_text(value)` to convert. |
+| Review and save | `repo.apply_review_proposal(id, original, proposal)` checks for concurrent changes. `repo.update_advisory(id, value)` writes directly and verifies the reloaded fields. |
+| Change state | `repo.suggested_actions(state)` returns lifecycle actions. After confirmation call `repo.advisory_action(action, id)`. GitLab visibility is independent of state. |
+| Browse discussions | `repo.tracker(query)` returns all matching items with marks. `repo.tracker_page(query, page)` loads one page without marks. Start at 1 and continue while the returned boolean is true. |
+| Manage saved drafts | Use the `id` and `updated` values from `repo.review_drafts()` with `review_draft`, `edit_draft`, `discard_draft` and `submit_draft`. Reload the list after an edit. |
+| Read local data | `gsadv.commits()`, `gsadv.find_reports(base, attic)`, `gsadv.find_follow_ups(base, attic)` and `gsadv.agent_runs()` return typed records. |
+
+Calls are synchronous. The frontend handles scheduling, cancellation, confirmation
+and display. For polling, `repo.watch_tracker` delivers a batch of `TrackerEvent`
+values to a callback under the checkpoint lock. Return an error if delivery fails
+so the next poll can retry. A successful draft submission can carry local cleanup
+warnings. Show these to the user without repeating the remote write.
+
+The current working directory determines the checkout for Git history and project
+settings. Selecting a remote repository does not switch checkouts. Provider
+credentials, cache and state directories belong to the running process.
+
+## Where to make changes
+
+- `src/gsadv/repository.v` and `provider.v` resolve identity and dispatch operations.
+  Private adapters in `github.v` and `gitlab.v` handle requests and responses.
+- `src/gsadv/advisory.v`, `advisories.v`, `tracker.v` and `sources.v` define the
+  shared records and queries. Keep presentation and user input outside this module.
+- `src/gsadv.v`, `src/cli.v` and `src/cli_actions.v` handle command dispatch.
+  `src/tui.v` and `src/tui_data.v` manage terminal interaction and background
+  loading. `src/records.v` converts typed data for the terminal lists.
+- `src/workflow.v` drives editors and AI processes. The reusable module owns
+  session metadata, draft version checks, review diffs and submission receipts.
 
 ## GitHub endpoints
 
