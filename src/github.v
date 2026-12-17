@@ -57,7 +57,8 @@ const jq_advisory_row = '[
   ([.vulnerabilities[]? | (.patched_versions // "" | gsub("^\\\\s+|\\\\s+$"; "")) |
     if . == "" then "unknown" else . end] | unique | join("; ")),
   ([.vulnerabilities[]? | (.package.name // "package") + ": " +
-    (if (.vulnerable_version_range // "") == "" then "unknown" else .vulnerable_version_range end)] | join("; "))
+    (if (.vulnerable_version_range // "") == "" then "unknown" else .vulnerable_version_range end)] | join("; ")),
+  .updated_at // ""
 ] | @tsv'
 
 fn (api GitHub) source_text(s Source, with_patch bool) !string {
@@ -303,8 +304,12 @@ fn (api GitHub) list_advisories(state string, keyword string) ![][]string {
 		'.[] | ' + filter + jq_advisory_row.replace('https://github[.]com/', 'https://' + api.host.replace('.', '[.]') + '/'))!
 	mut rows := out.split_into_lines().filter(it != '').map(it.split('\t'))
 	for mut row in rows {
-		if row.len >= 5 && row[2] == '-' && api.cve_requested_at(row[0]) != '' {
+		if row.len >= 5 && row[2] == '-' {
+			requested := api.cve_requested_at(row[0])
+			if requested == '' { continue }
 			row[2] = 'requested*'
+			for row.len < 11 { row << '' }
+			row << requested
 		}
 	}
 	return rows
@@ -329,11 +334,19 @@ fn (api GitHub) status(id string) !string {
 	text := api.request('repos/${api.repo}/security-advisories/${id}', '--jq', jq_status)!
 	requested_at := api.cve_requested_at(id)
 	cve := if requested_at != '' {
-		'requested* (no CVE assigned)\nrequest accepted: ${requested_at} (recorded locally; current GitHub request status unavailable)'
+		'requested* (no CVE assigned)\nrequest accepted: ${requested_at} (recorded locally; current GitHub request status unavailable)\n' +
+			if cve_follow_up(requested_at, time.now().unix()) {
+				'At least 72h since acceptance. Check the advisory on GitHub for updates before retrying.'
+			} else { 'GitHub usually reviews requests within 72 hours.' }
 	} else {
 		'unassigned (request status unknown; GitHub REST does not expose it)'
 	}
 	return text.replace_once('\ncve: unassigned\n', '\ncve: ${cve}\n')
+}
+
+fn cve_follow_up(stamp string, now i64) bool {
+	requested := time.parse_rfc3339(stamp) or { return false }
+	return now - requested.unix() >= 72 * 3600
 }
 
 // GitHub exposes assigned IDs, but no pending-request status. Keep a receipt of
@@ -360,7 +373,14 @@ fn (api GitHub) request_cve(id string) !string {
 	if cve != '' {
 		return 'CVE already assigned: ${cve}'
 	}
-	api.request('--method', 'POST', 'repos/${api.repo}/security-advisories/${id}/cve')!
+	api.request('--method', 'POST', 'repos/${api.repo}/security-advisories/${id}/cve') or {
+		hint := match true {
+			err.msg().contains('HTTP 403') { 'Check repository advisory write permissions and repository visibility.' }
+			err.msg().contains('HTTP 422') { 'Check the advisory on GitHub before retrying. Validation or rate limits can cause this response.' }
+			else { 'Check the advisory on GitHub before retrying.' }
+		}
+		return error('CVE request for ${id} was not confirmed. ${hint} ${err}')
+	}
 	api.save_cve_request(id) or {
 		return 'CVE request accepted, but could not save the local request receipt: ${err}. Check with gsadv status ${id}'
 	}

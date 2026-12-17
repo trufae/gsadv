@@ -96,6 +96,15 @@ tab supports state filters. Both work from the list and split preview. A commit
 linked to a draft GitHub advisory offers `p publish` in Actions. Select it to
 open the publish confirmation. Use `V` to open an advisory linked to a source
 and `Y` to review it with AI.
+
+On a GitHub draft or published advisory, `c` asks for confirmation before
+requesting a CVE. A successful request saves a local receipt (`requested*`).
+Only a CVE ID confirms assignment. A dash means no ID and no local receipt.
+Use Ctrl+R to refresh and `s` for the receipt time and GitHub link. After
+[GitHub's usual 72-hour review window](https://docs.github.com/en/code-security/concepts/vulnerability-reporting-and-management/repository-security-advisories#cve-identification-numbers),
+check the advisory for updates before retrying. GitHub can reserve IDs for
+eligible drafts before publication. GitLab shows CVE references and instructions.
+
 Panels use colors for action groups and state, and document views support `[` and
 `]` to jump between sections or diff hunks. Set `GSADV_ICONS=text` for text badges.
 In Issues and PRs/MRs, choose `t` to change the title or `E` to edit the

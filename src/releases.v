@@ -1,7 +1,8 @@
 module main
 
 // Advisory row fields: id, state, CVE, severity, summary, commits, URLs,
-// visibility, patched versions, affected ranges, release state, release detail.
+// visibility, patched versions, affected ranges, release state, release detail,
+// updated timestamp and optional local CVE request receipt.
 // Match recorded versions to repository releases, never infer a fix from an
 // arbitrary commit hash in the description or from a local tag alone.
 fn fixed_release_state(patched string, releases map[string]string, available bool) string {

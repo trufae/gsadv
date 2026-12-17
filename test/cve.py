@@ -90,7 +90,7 @@ def checks(binary, root):
         ui.send('c')
         ui.expect('request a CVE for GHSA-test?')
         ui.send('n')
-        ui.expect('/ text')
+        ui.expect('/ filter')
         assert not requests() and not state.exists()
         ui.send('c')
         ui.expect('request a CVE for GHSA-test?')
@@ -110,6 +110,9 @@ def checks(binary, root):
     assert re.fullmatch(r'\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z', stamp), stamp
     status = run('status')
     assert stamp in status and 'recorded locally' in status and 'no CVE assigned' in status
+    assert 'within 72 hours' in status
+    receipts[0].write_text('2020-01-01T00:00:00Z\n')
+    assert 'At least 72h' in run('status')
     listing = run('ls')
     assert 'requested*' in next(line for line in listing.splitlines() if 'GHSA-test' in line)
     assert 'requested*' not in next(line for line in listing.splitlines() if 'GHSA-other' in line)
@@ -154,7 +157,8 @@ def checks(binary, root):
 
     # Neither failed POSTs nor failed preflight GETs create successful receipts.
     (root / 'reject').touch()
-    assert 'HTTP 422' in run('cve', 'GHSA-failed', ok=False)
+    failure = run('cve', 'GHSA-failed', ok=False)
+    assert 'HTTP 422' in failure and 'before retrying' in failure
     assert 'request status unknown' in run('status', 'GHSA-failed')
     (root / 'reject').unlink()
     (root / 'offline').touch()

@@ -90,8 +90,8 @@ fn (api Repository) advisories_with_releases(state string, keywords ...string) !
 		if row[8] == '' { row[8] = 'unknown' }
 		if row[9] == '' { row[9] = 'unknown' }
 		released, detail := fixed_release_summary(row[8], releases, failure)
-		row << released
-		row << detail
+		row.insert(10, released)
+		row.insert(11, detail)
 	}
 	return rows
 }

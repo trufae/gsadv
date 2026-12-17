@@ -245,7 +245,8 @@ fn (api GitLab) list_advisories(state string, keyword string) ![][]string {
 			references.join(','), urls.join(','),
 			if item.confidential { 'confidential' } else { 'public' },
 			a.vulnerabilities.map(if it.patched_versions.trim_space() == '' { 'unknown' } else { it.patched_versions.trim_space() }).join('; '),
-			a.vulnerabilities.map(it.package.name + ': ' + if it.vulnerable_version_range == '' { 'unknown' } else { it.vulnerable_version_range }).join('; ')]
+			a.vulnerabilities.map(it.package.name + ': ' + if it.vulnerable_version_range == '' { 'unknown' } else { it.vulnerable_version_range }).join('; '),
+			item.updated_at]
 	}
 	return rows
 }
