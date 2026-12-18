@@ -95,6 +95,12 @@ def stub():
         sys.exit('403 Forbidden: fixture denied access')
     if client == 'gh':
         assert host in ['github.com', 'code.example']
+        if method == 'PATCH' and path in ['repos/owner/repo/issues/17', 'repos/owner/repo/pulls/42']:
+            assert payload == {'state': 'closed'}
+            if os.environ.get('FAIL_CLOSE'):
+                sys.exit('fixture refused to close')
+            print(path.split('/')[-1])
+            return
         if path.split('?')[0] == 'repos/owner/repo/issues/42/comments':
             if method == 'POST':
                 assert set(payload) == {'body'} and payload['body'].strip()
@@ -190,11 +196,16 @@ def stub():
         if mr_path.exists():
             mr = json.loads(mr_path.read_text())
         if method == 'PUT':
-            assert endpoint == 'merge_requests/42' and set(payload) in ({'title'}, {'description'}), payload
-            mr.update(payload)
+            assert endpoint == 'merge_requests/42'
+            if payload == {'state_event': 'close'}:
+                assert mr['state'] == 'opened'
+                mr['state'] = 'closed'
+            else:
+                assert set(payload) in ({'title'}, {'description'}), payload
+                mr.update(payload)
             mr_path.write_text(json.dumps(mr))
         if endpoint == 'merge_requests':
-            result = [mr] if (query['state'][0] in ['all', 'merged']
+            result = [mr] if (query['state'][0] in ['all', mr['state']]
                               and ('labels' not in query or query['labels'][0] == 'cve')) else []
         else:
             result = mr
@@ -710,6 +721,41 @@ def batch_checks(binary, root, env, calls):
         assert calls()[i:] == [] and len(js('review-drafts')) == count
     assert 'url' in js('comment', pull, '--file', '-', '--yes', stdin='Standalone comment\n')
     assert calls()[-1]['payload'] == {'body': 'Standalone comment'}
+
+    i = len(calls())
+    text = 'Thanks for the "fix".\nAlready resolved in #12.'
+    preview = batch('close', pull, text, stdin='n\n')
+    assert pull in preview.stdout and text in preview.stdout
+    batch('close', pull, '--batch', expected=1)
+    batch('close', pull, '--json', expected=1)
+    batch('close', pull, '--kind', 'issue', '--yes', expected=1)
+    batch('close', 'GL-42', text, '--yes', expected=1)
+    batch('close', 'https://github.com/owner/repo/commit/abcd', '--yes', expected=1)
+    batch('-r', 'https://github.com/other/repo', 'close', pull, '--yes', expected=1)
+    assert calls()[i:] == []
+    batch('close', pull, text, '--yes', overrides={'FAIL_API': '1'}, expected=1)
+    assert [c['method'] for c in calls()[i:]] == ['POST']
+    failed = batch('close', pull, text, '--yes', overrides={'FAIL_CLOSE': '1'}, expected=1)
+    assert 'Comment posted' in failed.stderr and 'fixture refused to close' in failed.stderr
+    i = len(calls())
+    assert js('close', pull, text, '--yes') == {'url': pull, 'state': 'closed'}
+    assert issue['url'] in batch(*github, 'close', '--kind', 'issue', '17', '  ', stdin='y\n').stdout
+    assert [(c['method'], c['path'], c['payload']) for c in calls()[i:]] == [
+        ('POST', 'repos/owner/repo/issues/42/comments', {'body': text}),
+        ('PATCH', 'repos/owner/repo/pulls/42', {'state': 'closed'}),
+        ('PATCH', 'repos/owner/repo/issues/17', {'state': 'closed'})]
+
+    mr_path = root / 'merge-request.json'
+    mr_path.write_text(json.dumps(dict(iid=42, state='opened', web_url=merge_request['url'])))
+    i = len(calls())
+    assert js('close', '--kind', 'pr', '42', '--yes')['url'] == merge_request['url']
+    url = 'https://gitlab.com/group/sub/repo/-/issues/42'
+    assert js('close', url, text, '--yes')['state'] == 'closed'
+    assert [(c['method'], c['path'].split('/', 2)[2], c['payload']) for c in calls()[i:]] == [
+        ('PUT', 'merge_requests/42', {'state_event': 'close'}),
+        ('POST', 'issues/42/notes', {'body': text}),
+        ('PUT', 'issues/42', {'state_event': 'close'})]
+    assert json.loads((root / 'issues.json').read_text())['42']['confidential'] is True
 
 
 def tui_smoke(binary, root, env):

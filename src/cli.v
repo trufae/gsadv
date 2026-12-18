@@ -18,6 +18,8 @@ const help = 'Usage: gsadv [-r namespace/repo|url] [--provider github|gitlab] [-
   prs [--state all|open|closed|merged] [--mark kind] list pull/merge requests
   issue <URL|number>       print issue and discussion
   pr <URL|number> [--diff] print pull/merge request discussion or raw diff
+  close <issue|PR/MR URL> [text] close with an optional discussion comment
+  close --kind issue|pr <number> [text] close by number in the selected repository
   watch [--kind all|issue|pr] [--name name] [--include-existing] [--new-only]
                            poll for tracker changes and advance a local checkpoint
   new                     write a draft by hand in \$EDITOR from a template
@@ -133,7 +135,8 @@ fn cli_options(command string) []string {
 		'pr' { ['json', 'batch', 'diff'] }
 		'mark', 'marks', 'unmark', 'ls', 'show', 'review-drafts' { ['json', 'batch'] }
 		'status', 'log', 'invalid', 'cve', 'approve' { ['batch'] }
-		'draft', 'publish', 'close', 'reopen' { ['json', 'batch', 'yes'] }
+		'close' { ['json', 'batch', 'yes', 'kind'] }
+		'draft', 'publish', 'reopen' { ['json', 'batch', 'yes'] }
 		'review', 'issue-review' { ['json', 'batch', 'worktree', 'detach', 'sandbox', 'box'] }
 		'pr-review' { ['json', 'batch', 'worktree', 'detach', 'sandbox', 'box', 'quick', 'yes'] }
 		'pr-merge' { ['json', 'batch', 'worktree', 'detach', 'sandbox', 'follow-up-commit'] }
@@ -198,8 +201,9 @@ fn parse_cli(args []string) !Cli {
 		'tui', 'ls', 'search-advisories', 'issues' { 0, 1 }
 		'log', 'prs', 'watch', 'marks', 'review-drafts', 'agents', 'search-reports', 'update' { 0, 0 }
 		'issue', 'pr', 'show', 'status', 'credits', 'edit', 'import', 'continue', 'resume',
-		'apply-review', 'post-review', 'unmark', 'cve', 'approve', 'draft', 'publish', 'close', 'reopen',
+		'apply-review', 'post-review', 'unmark', 'cve', 'approve', 'draft', 'publish', 'reopen',
 		'agent-show', 'agent-log', 'agent-stop', 'agent-delete' { 1, 1 }
+		'close' { 1, if cli.closes_tracker() { -1 } else { 1 } }
 		'mark', 'invalid', 'comment', 'review', 'pr-review', 'pr-chat', 'pr-merge', 'issue-fix', 'issue-review', 'issue-related',
 		'classify', 'similar', 'fix', 'quickfix' { 1, -1 }
 		'follow-up' { 2, -1 }
@@ -257,6 +261,10 @@ fn (cli Cli) context() string {
 	return cli.args#[1..].join(' ')
 }
 
+fn (cli Cli) closes_tracker() bool {
+	return cli.command == 'close' && (cli.has('kind') || cli.target().contains('://'))
+}
+
 fn run_cli(cli Cli) ! {
 	for name, value in cli.env {
 		os.setenv(name, value, true)
@@ -292,7 +300,7 @@ fn run_cli(cli Cli) ! {
 		}
 		else {}
 	}
-	input := if cli.command in ['new', 'review', 'pr-review', 'pr-chat', 'pr-merge', 'comment', 'similar', 'invalid', 'mark', 'unmark',
+	input := if cli.command in ['new', 'review', 'pr-review', 'pr-chat', 'pr-merge', 'comment', 'close', 'similar', 'invalid', 'mark', 'unmark',
 		'issue', 'pr', 'issue-fix', 'issue-review', 'issue-related', 'classify'] { id } else { '' }
 	api := gsadv.configured_repository(input) or {
 		if cli.command == 'review' && (!cli.has('batch', 'json') || cli.has('detach')) {

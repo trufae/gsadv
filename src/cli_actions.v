@@ -102,6 +102,7 @@ fn dispatch_cli(cli Cli, api Repository) ! {
 		'fix', 'quickfix' { return cmd_fix(api, id, ctx, cli.command == 'quickfix', cli) }
 		'cve', 'approve' { println(api.request_cve(id)!) }
 		'draft', 'publish', 'close', 'reopen' {
+			if cli.closes_tracker() { return cli_close_tracker(cli, api) }
 			action := match cli.command {
 				'draft' { AdvisoryAction.draft }
 				'publish' { AdvisoryAction.publish }
@@ -135,15 +136,31 @@ fn cli_read(path string) !string {
 	return body.bytestr()
 }
 
-fn cli_tracker_list(cli Cli, api Repository) ! {
-	default_kind := if cli.command == 'prs' { 'pr' } else { 'all' }
-	kind_name := cli.options['kind'] or { default_kind }
-	kind := match kind_name {
+fn cli_tracker_kind(kind_name string) !IssueKind {
+	return match kind_name {
 		'all' { IssueKind.mixed }
 		'issue' { IssueKind.issues }
 		'pr', 'mr' { IssueKind.pulls }
 		else { return error('invalid tracker kind: ${kind_name}; use all, issue, or pr') }
 	}
+}
+
+fn cli_close_tracker(cli Cli, api Repository) ! {
+	kind := cli_tracker_kind(cli.options['kind'] or { 'all' })!
+	target := api.discussion_source(cli.target(), kind)!
+	text := cli.context().trim_space()
+	if !cli.has('yes') {
+		if text != '' { println('Comment to post before closing:\n\n${text}\n') }
+		if os.input('Close ${target.url}? [y/N] ') != 'y' { return }
+	}
+	api.close_tracker(target, text)!
+	if cli.has('json') { return cli_json({'url': target.url, 'state': 'closed'}) }
+	println('Closed ${target.url}')
+}
+
+fn cli_tracker_list(cli Cli, api Repository) ! {
+	default_kind := if cli.command == 'prs' { 'pr' } else { 'all' }
+	kind := cli_tracker_kind(cli.options['kind'] or { default_kind })!
 	label := if cli.args.len > 0 { cli.args[0] } else { gsadv.project_setting('label') }
 	state := api.tracker_state(cli.options['state'], kind)!
 	query := IssueQuery{label, state, kind}

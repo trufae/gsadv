@@ -37,6 +37,12 @@ as Markdown in the terminal. Rendered views hide standalone HTML comments and
 comments inline with Markdown text. Redirected output, `--batch` and `--json`
 keep the source Markdown.
 
+Use `gsadv close https://github.com/owner/repo/pull/42 "Superseded by #53"`
+to post a comment and close a PR. Issue and GitLab MR URLs work too. In a
+checkout, use `gsadv close --kind issue 17` or `gsadv close --kind pr 42`.
+Omit the text to close without commenting. Review the target and comment at
+the confirmation prompt, or pass `--yes` in scripts.
+
 From a checkout, use `gsadv search-reports --keyword RPRJ --json` to search
 local ANTFIND report metadata, including titles, IDs and paths. The search
 ignores case and uses the Reports tab's directory settings. Add

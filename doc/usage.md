@@ -36,6 +36,8 @@ gsadv [-r namespace/repo|url] [--provider github|gitlab] [--host hostname] [--re
   draft <id>              accept a report or reopen as a draft
   publish <id> [--yes]    publish the advisory
   close <id>               close the advisory/disclosure
+  close <issue|PR/MR URL> [text] close with an optional discussion comment
+  close --kind issue|pr <number> [text] close by number
   reopen <id>              reopen a closed advisory/disclosure
   invalid <id|commit|url> [reason] show its local tag, or mark invalid with a reason
   unmark <id|commit|url>  remove a local mark
@@ -350,6 +352,20 @@ and prevents posting a saved comment twice after a successful recorded post.
 `gsadv comment <issue|PR/MR URL> [text]` opens `$EDITOR` with optional initial text, previews
 the result and asks before posting. It uses the same saved-text and resume workflow as source
 reviews, without running an AI agent. Press `M` on an issue/PR/MR in the TUI for this action.
+
+### Close an issue or PR/MR
+
+```sh
+gsadv close https://github.com/owner/repo/issues/17 "Fixed in #32"
+gsadv -r owner/repo close --kind pr 42 --yes --json
+gsadv close https://gitlab.com/group/repo/-/merge_requests/8
+```
+
+Use the URL or specify `--kind issue` or `--kind pr` with a number. The latter
+also accepts `mr` for GitLab. An empty comment skips posting. Confirm with
+`y` or supply `--yes`, which is required for `--batch` and `--json`. JSON
+returns the target `url` and `state`. Posting runs first. If posting fails,
+gsadv stops. If closing fails after posting, retry without the comment.
 
 ### similar
 
