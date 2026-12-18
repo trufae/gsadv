@@ -220,6 +220,14 @@ checkout and isolation independently, and press `e` to add instructions. Press
 `a` or `A` to choose an agent for this run, or `,` to open Settings and edit defaults
 for future launches. Enter starts the run with the displayed choices. Background
 runs keep the current tab and selection.
+
+After a foreground AI failure, press `r` to retry, `a` to change the agent,
+`e` to revise the context or `T` for all launch options. Edited retries wait
+for Enter. Esc returns to the failure screen. For a merge, `o` changes the
+commit mode and `v` in the launch panel shows the PR/MR diff. If a squash is
+unfinished, the retry panel shows a new worktree and separate branch. The
+original staged and unstaged changes stay in their checkout.
+
 The **Agents** tab lists the local start date (`YYYY-MM-DD`) first.
 Preview progress with Enter or open the live log with `v`. Press `o`
 in the log to switch to stdout. Press `x` to interrupt, `d` to delete a stopped

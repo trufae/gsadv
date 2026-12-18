@@ -292,7 +292,9 @@ fn key_hints(items []string, width int) string {
 // handler resets on exec, so the child and its AI/editor still receive Ctrl+C.
 fn wait_for_workflow(_ os.Signal) {}
 
-fn tui_workflow(api Repository, launch WorkflowLaunch, options []string, args ...string) !string {
+fn tui_workflow(api Repository, launch WorkflowLaunch) !string {
+	args := launch.args
+	options := [...launch.initial, ...launch.settings.options()]
 	terminal := os.exec(['stty', '-g'])
 	if terminal.exit_code != 0 { return error('workflow requires an interactive terminal') }
 	previous := os.signal_opt(.int, wait_for_workflow)!
@@ -346,32 +348,28 @@ fn workflow_pause(api Repository, pause bool, args ...string) !WorkflowResult {
 }
 
 fn workflow_pause_options(api Repository, pause bool, initial []string, args ...string) !WorkflowResult {
-	launch := workflow_launch(api, args, initial) or { return WorkflowResult{} }
-	mut cmd := launch.args.clone()
-	mut options := launch.options.clone()
+	launch := workflow_launch(api, WorkflowLaunch{args: args, initial: initial}, '') or { return WorkflowResult{} }
+	return run_workflow_launch(api, launch, pause)
+}
+
+fn run_workflow_launch(api Repository, first WorkflowLaunch, pause bool) !WorkflowResult {
+	mut launch := first
 	for {
-		change := tui_workflow(api, launch, options, ...cmd) or {
+		name := launch.args[0]
+		change := tui_workflow(api, launch) or {
 			if err.code() == 130 { return err }
-			resume := resume_dir(err.msg())
-			agent := if launch.agent == '' { gsadv.project_setting('ai') } else { launch.agent }
-			// Continuing replays the saved Claude conversation; other agents start over.
-			saved := if resume == '' { '' } else { claude_session(os.join_path(resume, 'claude.jsonl')) }
-			keep := saved != '' && agent == gsadv.agents[0] && args[0] != 'pr-merge'
-			match failure_prompt(cmd[0], err.msg(), resume != '', keep, cmd[0] == 'pr-merge' && '--worktree' !in options) {
-				'r' { continue }
-				'w' { options << '--worktree'; continue }
-				'u' { cmd = ['resume', resume]; options = []; continue }
-				'c' { cmd = ['continue', resume]; options = []; continue }
-				else {}
+			msg := err.msg()
+			resume := resume_dir(msg)
+			saved := resume != '' && (gsadv.agent_runs() or { []AgentRun{} }).any(it.recovery == resume && it.state in tui_failed_states)
+			if retry := retry_workflow(api, launch, msg, resume, saved) {
+				launch = retry
+				continue
 			}
-			summary := err.msg().split_into_lines()[0] or { '' }
-			mut hint := ''
-			if resume != '' { hint += ' | u: gsadv resume ${os.quoted_path(resume)}' }
-			if keep { hint += ' | c: gsadv continue ${os.quoted_path(resume)}' }
-			return error_with_code('${cmd[0]} failed: ${summary}${hint}', shown_failure)
+			hint := if saved { 'L Failed · r resume | ' } else if resume != '' { 'gsadv resume ${os.quoted_path(resume)} | ' } else { '' }
+			return error_with_code('${hint}${name} failed: ${msg.all_before('\n')}', shown_failure)
 		}
-		if '--detach' in options { return WorkflowResult{state: .detached} }
-		if pause { pause_key(term.green('${cmd[0]} done.') + ' Press Enter to return: ') }
+		if launch.settings.background { return WorkflowResult{state: .detached} }
+		if pause { pause_key(term.green('${name} done.') + ' Press Enter to return: ') }
 		return WorkflowResult{state: .finished, change: change}
 	}
 	return WorkflowResult{}
@@ -390,28 +388,59 @@ fn resume_dir(msg string) string {
 	return ''
 }
 
-// Highlight a failure below the action output; Enter or Esc returns.
-fn failure_prompt(name string, msg string, can_resume bool, can_continue bool, can_worktree bool) string {
-	w, _ := terminal_size()
+// Keep the failed launch intact until the user confirms a new attempt.
+fn retry_workflow(api Repository, launch WorkflowLaunch, msg string, resume string, saved bool) ?WorkflowLaunch {
+	name := launch.args[0]
+	merge := name == 'pr-merge'
+	agent := if launch.agent == '' { gsadv.project_setting('ai') } else { launch.agent }
+	keep := !merge && resume != '' && agent == gsadv.agents[0]
+		&& claude_session(os.join_path(resume, 'claude.jsonl')) != ''
+	separate := merge && !launch.settings.worktree
+	unfinished := separate && unfinished_squash()
+	mut hints := ['r retry']
+	if unfinished { hints[0] = 'r retry after reviewing the destination' }
+	if separate { hints << 'w retry in new worktree (separate branch)' }
+	if resume != '' { hints << if merge { 'u inspect squash' } else { 'u resume without AI' } }
+	if keep { hints << 'c continue with the AI' }
+	if launch.configurable() {
+		hints << 'T retry options'
+		if launch.settings.isolation != 'box' { hints << 'a change agent' }
+		hints << 'e edit context'
+		if merge { hints << if launch.settings.follow_up_commit { 'o switch to one squash commit' } else { 'o select a separate follow-up commit' } }
+	}
+	for {
+		pressed := failure_prompt(name, msg, hints, saved)
+		match pressed {
+			'r', 'T', 'a', 'e', 'o' {
+				if pressed == 'r' && !unfinished { return launch }
+				if changed := workflow_launch(api, launch, pressed) { return changed }
+			}
+			'w' { return WorkflowLaunch{...launch, settings: LaunchSettings{...launch.settings, worktree: true}} }
+			'u', 'c' {
+				recovery := WorkflowLaunch{args: [if pressed == 'u' { 'resume' } else { 'continue' }, resume], agent: launch.agent}
+				if !merge { return recovery }
+				tui_workflow(api, recovery) or { println(err.msg()) }
+				pause_key('Press Enter to return to retry options: ')
+			}
+			else { return none }
+		}
+	}
+	return none
+}
+
+// Keep each shortcut visible even if the terminal cannot fit them on one line.
+fn failure_prompt(name string, msg string, hints []string, saved bool) string {
 	println('')
 	println(term.bold(term.red('✗ ${name} failed')))
-	for i, line in msg.split_into_lines() {
-		println(if i == 0 {
-			term.red(line)
-		} else if line.starts_with('Resume without AI:') {
-			term.cyan(line)
-		} else {
-			line
-		})
+	for line in msg.split_into_lines() {
+		if !saved || !line.starts_with('Resume without AI:') { println(line) }
 	}
-	mut hints := ['r retry']
-	if can_worktree { hints << 'w retry in new worktree (separate branch)' }
-	if can_resume { hints << if name == 'pr-merge' { 'u inspect squash' } else { 'u resume without AI' } }
-	if can_continue { hints << 'c continue with the AI' }
-	keys := hints.map(it.all_before(' '))
-	hints << 'Enter return'
-	println(key_hints(hints, line_width(w)))
-	return pause_key('> ', ...keys)
+	if saved { println(term.cyan('Later: L opens Failed · r resume or inspect · T retry')) }
+	for hint in hints {
+		println(term.bold(term.cyan(hint.all_before(' '))) + ' ' + hint.all_after_first(' '))
+	}
+	println('Enter return')
+	return pause_key('> ', ...hints.map(it.all_before(' ')))
 }
 
 // Read one key; Enter, Esc and Ctrl+C return an empty string.

@@ -5,10 +5,11 @@ import os
 import term
 
 struct WorkflowLaunch {
-	options []string
+	initial []string
 	args []string
 	agent string
 	branch string
+	settings LaunchSettings
 }
 
 enum FixMode {
@@ -68,15 +69,38 @@ fn (launch LaunchSettings) options() []string {
 	return options
 }
 
-fn workflow_launch(api gsadv.Repository, args []string, initial []string) ?WorkflowLaunch {
+fn (run WorkflowLaunch) configurable() bool {
+	command := run.args[0]
+	return command in ['review', 'pr-review', 'pr-merge', 'issue-review', 'issue-fix', 'issue-related', 'classify', 'similar',
+		'fix', 'quickfix', 'follow-up'] || (command == 'new' && run.args.len > 1)
+}
+
+fn choose_run_agent(current string) ?string {
+	choice := tui_choice('Choose agent for this run', setting_choices('ai'), current) or { return none }
+	selected := if choice == 'custom…' {
+		tui_input('Custom agent for this run', 'Command: ', current, false) or { return none }
+	} else { choice }
+	if selected.trim_space() == '' { return none }
+	return selected.trim_space()
+}
+
+fn unfinished_squash() bool {
+	git_dir := pr_merge_git('rev-parse', '--absolute-git-dir') or { return false }
+	return os.is_file(os.join_path(git_dir, 'SQUASH_MSG'))
+}
+
+fn workflow_launch(api gsadv.Repository, run WorkflowLaunch, retry_key string) ?WorkflowLaunch {
+	if !run.configurable() { return run }
+	args := run.args
 	command := args[0]
-	if command !in ['review', 'pr-review', 'pr-merge', 'issue-review', 'issue-fix', 'issue-related', 'classify', 'similar',
-		'fix', 'quickfix', 'follow-up'] && !(command == 'new' && args.len > 1) {
-		return WorkflowLaunch{args: args, options: initial}
-	}
-	mut launch := launch_settings()
-	if '--quick' in initial && gsadv.project_setting('ai_quick_launch') == 'direct' {
-		return WorkflowLaunch{args: args, options: [...initial, ...launch.options()]}
+	mut launch := run.settings
+	unfinished := command == 'pr-merge' && retry_key != '' && unfinished_squash()
+	if unfinished { launch.worktree = true }
+	if retry_key == '' {
+		launch = launch_settings()
+		if '--quick' in run.initial && gsadv.project_setting('ai_quick_launch') == 'direct' {
+			return WorkflowLaunch{...run, settings: launch}
+		}
 	}
 	ctx_index := if command == 'follow-up' { 3 } else { 2 }
 	mut ctx := args#[ctx_index..].join(' ')
@@ -91,18 +115,18 @@ fn workflow_launch(api gsadv.Repository, args []string, initial []string) ?Workf
 	mut screen := TuiScreen{}
 	mut review_ref := ''
 	mut review_diff := ''
-	if command in ['pr-review', 'review'] && args.len > 1 && args[1].contains('://') {
+	if command in ['pr-review', 'review', 'pr-merge'] && args.len > 1 && args[1].contains('://') {
 		if source := api.discussion_source(args[1], .pulls) { review_ref = source.ref }
 	}
 	mut default_agent := gsadv.project_setting('ai')
-	mut agent_override := ''
+	mut agent_override := run.agent
 	report_fix := command in ['fix', 'quickfix']
 	ant_fix := command == 'fix' && is_ant_report(gsadv.report_id(args[1]))
 	branch_lookup := os.exec(['git', 'branch', '--show-current'])
 	branch := if branch_lookup.exit_code == 0 { branch_lookup.output.trim_space() } else { '' }
 	title := match command {
 		'pr-merge' { 'Merge with AI locally' }
-		'pr-review' { if '--quick' in initial { 'Quick review from description and diff' } else { 'Review the PR/MR for its contributor with AI' } }
+		'pr-review' { if '--quick' in run.initial { 'Quick review from description and diff' } else { 'Review the PR/MR for its contributor with AI' } }
 		'issue-review' { 'Investigate this issue and draft a comment' }
 		'issue-fix' { 'Implement the issue locally' }
 		'issue-related' { 'Find related issues and draft cross-references' }
@@ -116,6 +140,7 @@ fn workflow_launch(api gsadv.Repository, args []string, initial []string) ?Workf
 		else { command }
 	}
 	mut top := 0
+	mut shortcut := retry_key
 	for {
 		agent := if launch.isolation == 'box' { gsadv.agents[2] } else if agent_override == '' { default_agent } else { agent_override }
 		w, h := terminal_size()
@@ -135,7 +160,8 @@ fn workflow_launch(api gsadv.Repository, args []string, initial []string) ?Workf
 			where += ' (${branch})'
 		}
 		agent_line := if launch.isolation == 'box' { '   Agent        Pmai (box)' } else { 'a  Agent        ${agent}' }
-		mut lines := ['f  Execution    ${mode}', 'c  Checkout     ${where}',
+		checkout_key := if unfinished { ' ' } else { 'c' }
+		mut lines := ['f  Execution    ${mode}', '${checkout_key}  Checkout     ${where}',
 			's  Isolation    ${launch.isolation}', agent_line,
 			'e  Context      ${if ctx == '' { 'optional' } else { ctx }}']
 		if review_ref != '' { lines << 'v  View diff    q returns to this panel' }
@@ -151,7 +177,9 @@ fn workflow_launch(api gsadv.Repository, args []string, initial []string) ?Workf
 		if command != 'pr-merge' {
 			lines << if boxed { 'p  Pmai box     ${launch.box}' } else { 'p  Select box   Pmai project path or box ID' }
 		}
-		lines << 'w worktree foreground   d current background   b worktree background'
+		lines << if unfinished { 'w worktree foreground   b worktree background' } else {
+			'w worktree foreground   d current background   b worktree background'
+		}
 		if report_fix {
 			action := if launch.fix_mode == .edits { 'Leave changes uncommitted' }
 				else if boxed { 'Commit in box only' }
@@ -160,14 +188,16 @@ fn workflow_launch(api gsadv.Repository, args []string, initial []string) ?Workf
 			lines.insert(2, 'o  Commit       ${action}')
 		}
 		if box_merge { lines.insert(0, 'Choose local isolation with s to merge.') }
+		if unfinished { lines.insert(0, 'Unfinished squash in current checkout. Retry in a new worktree to preserve it.') }
 		top = int_min(int_max(0, top), int_max(0, lines.len - layout.page))
 		screen.draw(list_frame(layout, [term.bold('AI run [${title}]'), args[1] or { '' }],
 			lines[top..int_min(lines.len, top + layout.page)], [key_hints(['Enter start', 'Esc cancel', ', settings', 'j/k scroll'], width)]), w, h)
-		pressed := key(w, h)
+		pressed := if shortcut in ['a', 'e', 'o'] { shortcut } else { key(w, h) }
+		shortcut = ''
 		match pressed {
 			'\n', '\r' {
-				if box_merge { continue }
-				return WorkflowLaunch{args: [...args[..int_min(ctx_index, args.len)], ctx], options: [...initial, ...launch.options()],
+				if box_merge || (unfinished && !launch.worktree) { continue }
+				return WorkflowLaunch{...run, args: [...args[..int_min(ctx_index, args.len)], ctx], settings: launch,
 					agent: agent_override, branch: branch}
 			}
 			'\x1b', '\x03', '\x04', 'q' { return none }
@@ -188,13 +218,14 @@ fn workflow_launch(api gsadv.Repository, args []string, initial []string) ?Workf
 				view_review_diff(review_diff, terminal.output.trim_space()) or { tui_dialog('Could not view diff.\n\n${err}') }
 			}
 			'f' { launch.background = !launch.background }
-			'c' { launch.worktree = !launch.worktree }
+			'c' { if !unfinished { launch.worktree = !launch.worktree } }
 			'o' {
 				if background_review { launch.post_review = !launch.post_review }
 				if command == 'pr-merge' { launch.follow_up_commit = !launch.follow_up_commit }
 				if report_fix { launch.fix_mode = launch.fix_mode.next(ant_fix && !boxed) }
 			}
 			'w', 'd', 'b' {
+				if unfinished && pressed == 'd' { continue }
 				// These keys select the original combined modes in one step.
 				launch.background = pressed != 'w'
 				launch.worktree = pressed != 'd'
@@ -221,18 +252,13 @@ fn workflow_launch(api gsadv.Repository, args []string, initial []string) ?Workf
 			'a', 'A' {
 				if launch.isolation == 'box' { continue }
 				screen.width = 0
-				choice := tui_choice('Choose agent for this run', setting_choices('ai'), agent) or { continue }
-				selected := if choice == 'custom…' {
-					tui_input('Custom agent for this run', 'Command: ', agent, false) or { continue }
-				} else { choice }
-				if selected.trim_space() == '' { continue }
-				agent_override = selected.trim_space()
+				if selected := choose_run_agent(agent) { agent_override = selected }
 			}
 			',' {
 				screen.width = 0
 				mut live := map[string]string{}
 				updated := settings_tui(mut live, 'ai')
-				if 'ai' in updated { default_agent = gsadv.project_setting('ai') }
+				if 'ai' in updated { default_agent, agent_override = gsadv.project_setting('ai'), '' }
 				if 'ai_execution' in updated { launch.background = gsadv.project_setting('ai_execution') == 'background' }
 				if 'ai_checkout' in updated { launch.worktree = gsadv.project_setting('ai_checkout') == 'worktree' }
 				if 'ai_isolation' in updated { launch.isolation = launch_isolation() }

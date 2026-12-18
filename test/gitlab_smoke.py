@@ -1327,7 +1327,13 @@ if path.name == 'view.md':
         until('AI run [')
         os.write(master, b'\r')
         failure = re.sub(r'\x1b\[[0-9;]*m', '', until('\r\n> '))
-        assert '✗ quickfix failed' in failure and 'r retry u resume without AI Enter return' in failure, failure
+        assert '✗ quickfix failed' in failure and 'r retry' in failure and 'u resume without AI' in failure, failure
+        assert 'e edit context' in failure and 'a change agent' in failure and 'T retry options' in failure, failure
+        os.write(master, b'T')
+        retry = until('Check the guard')
+        assert 'Commit locally only' in retry and default_agent in retry, retry
+        os.write(master, b'\x1b')
+        until('Enter return')
         os.write(master, b'r')
         until('<path> save')
         os.write(master, b'q')

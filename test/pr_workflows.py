@@ -306,7 +306,8 @@ def check(binary, root):
         ui.send(TOPIC + '\n')
         ui.expect('AI run [')
         ui.send('\n')
-        failure = ui.expect('w retry in new worktree')
+        failure = ui.expect('Enter return')
+        assert 'w retry in new worktree' in failure
         assert 'u inspect squash' in failure and failed['id'] in failure, failure
         ui.send('xxw')
         result = ui.expect('Press Enter to return')
@@ -352,6 +353,54 @@ def check(binary, root):
 
     assert git('rev-parse', 'HEAD') == base and git('write-tree') == staged
     assert parser.read_text() == 'unverified cleanup\n' and marker.read_bytes() == squash_message
+    git('reset', '--hard', base)
+
+    # A single-commit refusal must offer a useful retry without resetting the squash.
+    blocked = 'Blocked: Select the follow-up commit option (o or --follow-up-commit).'
+    retry_env = env | {'GSADV_AI_EXECUTION': 'foreground', 'GSADV_AI': 'echo ' + shlex.quote(blocked)}
+    with Terminal(binary, repo, 'tui', retry_env, size=(72, 24), controlling=True) as ui:
+        ui.expect('Reports')
+        ui.send('H\t\t')
+        ui.expect('[PRs 1 (open)]')
+        ui.send('M')
+        ui.expect('One squash commit')
+        ui.send('e')
+        ui.expect('Extra context:')
+        ui.send(TOPIC + '\n')
+        ui.expect(TOPIC)
+        ui.send('\n')
+        failure = ui.expect('Enter return')
+        assert 'One squash commit was selected' in failure and 'L opens Failed' in failure
+        assert 'a change agent' in failure and 'e edit context' in failure and 'o select a separate' in failure
+        assert git('write-tree') == staged
+        ui.send('u')
+        ui.expect('Saved agent reply:')
+        ui.expect('Press Enter to return to retry options')
+        ui.send('\n')
+        ui.expect('Enter return')
+        ui.send('a')
+        ui.expect('Choose agent for this run')
+        ui.send('5')
+        ui.expect('Custom agent for this run')
+        ui.send('\x15' + env['GSADV_AI'] + '\n')
+        ui.expect('New worktree, separate branch')
+        ui.send('e')
+        ui.expect('Extra context: ' + TOPIC)
+        ui.send(' and add a test\n')
+        ui.expect('and add a test')
+        ui.send('o')
+        ui.expect('Squash + follow-up as local author')
+        ui.send('\n')
+        result = ui.expect('Press Enter to return')
+        assert 'Follow-up commit:' in result and 'Separate worktree' in result, result
+        ui.send('\n')
+        ui.expect('[PRs 1 (open)]')
+        ui.send('q')
+        ui.finish()
+    retried = json.loads(run('agents', '--json'))[0]
+    assert retried['agent'] == env['GSADV_AI'] and retried['worktree']
+    assert TOPIC + ' and add a test' in (Path(retried['recovery']) / 'prompt.txt').read_text()
+    assert git('write-tree') == staged and git('rev-parse', 'HEAD') == base and marker.exists()
     git('reset', '--hard', base)
 
     # Do not silently adopt a different branch, even at the same commit.

@@ -134,6 +134,14 @@ For a background PR/MR review, press `o` in the launch panel to authorize postin
 the final reply automatically. The default saves a draft for confirmation.
 See [protected environments](ai-agent.md#protected-environments).
 
+On failure, `r` repeats the run. Use `a` to choose a different agent, `e` to
+edit the previous context, or `T` to review all settings before retrying.
+Enter starts the edited run. Esc cancels the edit and returns to recovery
+options. On a merge failure, `o` toggles the commit mode and opens the panel.
+An unfinished squash makes the current checkout unavailable. Review the
+new worktree destination before starting. Use `u` to inspect the saved
+squash and return to the retry screen.
+
 For `M` in PRs/MRs, check the destination shown beside `c`. **Current checkout**
 puts all commits on the displayed branch. **New worktree** creates a separate
 branch and leaves the displayed source branch unchanged. Press `c` to switch
