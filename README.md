@@ -189,10 +189,11 @@ Requested fixes go into that squash by default. To split them out, press `e`
 and write “Add the missing test in a second commit as Alex Chen <alex@example.com>”
 or “Add the missing test in a separate commit as me”. Check the commit mode
 and author in the panel before pressing Enter.
-Press `c` to choose where to commit. **Current checkout** commits directly to the
-displayed branch, such as `master`. **New worktree** commits only to a separate
-`gsadv/…` branch from `HEAD` and leaves the original branch unchanged. The choice
-applies to foreground and background runs, including any follow-up commit.
+Press `c` to open **Choose merge destination**. Press `1` to commit directly to
+the checked-out branch, such as `master`, in the same worktree. Press `2` to
+create a new worktree and a separate `gsadv/…` branch from `HEAD`. Check the
+branch and path in the panel, then press Enter to start. Use `f` to change
+foreground/background independently. Both commits go to the same destination.
 The agent writes a commit message from the staged squash. gsadv
 keeps the first source commit's author and credits additional contributors with
 `Co-authored-by` trailers. To keep review fixes separate, press `o` in the launch
@@ -239,9 +240,10 @@ runs keep the current tab and selection.
 After a foreground AI failure, press `r` to retry, `a` to change the agent,
 `e` to revise the context or `T` for all launch options. Edited retries wait
 for Enter. Esc returns to the failure screen. For a merge, `o` changes the
-commit mode and `v` in the launch panel shows the PR/MR diff. If a squash is
-unfinished, the retry panel shows a new worktree and separate branch. The
-original staged and unstaged changes stay in their checkout.
+commit mode and `v` in the launch panel shows the PR/MR diff. Press `c` on
+the failure screen to choose a destination. If a squash is unfinished,
+`1` continues it after verification and `2` leaves it intact and starts
+from `HEAD` in a new worktree.
 
 The **Agents** tab lists the local start date (`YYYY-MM-DD`) first.
 Preview progress with Enter or open the live log with `v`. Press `o`

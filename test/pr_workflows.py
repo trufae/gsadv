@@ -253,13 +253,23 @@ def check(binary, root):
         ui.send('M')
         ui.expect('AI run [Merge with AI')
         ui.expect('Execution    Background')
-        ui.expect('Current checkout, commit directly to main')
+        ui.expect('Commit directly to main in this worktree')
         ui.send('e')
         ui.expect('Extra context:')
         ui.send(TOPIC + '\n')
         ui.expect('AI run [')
         ui.send('c')
+        choices = ui.expect('2 Create a new worktree')
+        assert 'Choose merge destination' in choices and '1 Commit directly to main' in choices
+        ui.send('q')
+        panel = ui.expect(TOPIC)
+        assert 'Commit directly to main' in panel and 'Execution    Background' in panel
+        assert 'b worktree background' not in panel
+        ui.send('c')
+        ui.expect('Choose merge destination')
+        ui.send('j\n')
         ui.expect('New worktree, separate branch (main stays unchanged)')
+        ui.expect('Execution    Background')
         ui.send('\n')
         screen = ui.expect('Started background run')
         assert '[PRs 1 (open)]' in screen, screen
@@ -343,9 +353,14 @@ def check(binary, root):
         ui.send(TOPIC + '\n')
         ui.expect('AI run [')
         ui.send('\n')
+        ui.expect('1 Continue the staged squash directly on main')
+        ui.send('1')
+        ui.expect('Continue staged squash directly on main')
+        ui.send('\n')
         failure = ui.expect('Enter return')
         assert 'w retry in new worktree' in failure
-        assert 'u inspect squash' in failure and failed['id'] in failure, failure
+        assert 'u inspect squash' in failure and 'unstaged edits' in failure, failure
+        assert 'c choose merge destination' in failure
         ui.send('xxw')
         result = ui.expect('Press Enter to return')
         assert 'Follow-up commit:' in result and result.count('\r\n> ') <= 1, result
@@ -448,6 +463,10 @@ def check(binary, root):
         ui.send('5')
         ui.expect('Custom agent for this run')
         ui.send('\x15' + env['GSADV_AI'] + '\n')
+        ui.expect('Unfinished squash on main')
+        ui.send('c')
+        ui.expect('Choose merge destination')
+        ui.send('2')
         ui.expect('New worktree, separate branch')
         ui.send('e')
         ui.expect('Extra context: ' + TOPIC)
@@ -507,6 +526,10 @@ def check(binary, root):
         ui.send('T')
         launch = ui.expect('One squash commit')
         assert str(repo.resolve()) in launch and TOPIC in launch and 'Background' in launch, launch
+        ui.expect('Unfinished squash on main')
+        ui.send('c')
+        ui.expect('1 Continue the staged squash directly on main')
+        ui.send('2')
         ui.expect('New worktree, separate branch')
         ui.send('fo')
         ui.expect('Squash + follow-up as local author')
@@ -546,7 +569,7 @@ def check(binary, root):
         ui.send('H\t\t')
         ui.expect('Compatible parser')
         ui.send('M')
-        ui.expect('commit directly to main')
+        ui.expect('Commit directly to main')
         git('switch', '-qc', 'master')
         ui.send('\n')
         assert 'branch changed since the merge panel opened' in ui.expect('Enter return')
@@ -572,7 +595,12 @@ def check(binary, root):
         ui.expect('Compatible parser')
         ui.send('M')
         ui.expect('New worktree, separate branch (master stays unchanged)')
-        ui.send('ce')
+        ui.send('c')
+        ui.expect('1 Commit directly to master in this worktree')
+        ui.send('1')
+        panel = ui.expect('Commit directly to master')
+        assert 'Execution    Foreground' in panel
+        ui.send('e')
         ui.expect('Extra context:')
         ui.send(TOPIC + ' in a separate commit as @alex\n')
         ui.expect('u  Author       @alex')
@@ -583,12 +611,12 @@ def check(binary, root):
         ui.send('\x15' + OTHER_AUTHOR + '\n')
         ui.expect('Squash + follow-up')
         ui.expect('u  Author       ' + OTHER_AUTHOR)
-        ui.expect('Current checkout, commit directly to master')
+        ui.expect('Commit directly to master in this worktree')
         ui.send('e')
         ui.expect('Extra context:')
         ui.send(' and run tests\n')
         ui.expect('u  Author       ' + OTHER_AUTHOR)
-        ui.expect('commit directly to master')
+        ui.expect('Commit directly to master')
         ui.send('\n')
         result = ui.expect('Press Enter to return')
         assert ' on master' in result and f'Current checkout: {repo.resolve()}' in result, result
@@ -605,6 +633,48 @@ def check(binary, root):
     assert git('status', '--porcelain') == ''
     after = git('worktree', 'list', '--porcelain').splitlines()
     assert [s for s in before if s.startswith('worktree ')] == [s for s in after if s.startswith('worktree ')]
+
+    # A refused merge can also be retried on master from the failure screen.
+    # Selecting the destination must leave the agent and context editable.
+    git('reset', '--hard', base)
+    with Terminal(binary, repo, 'tui', retry_env, size=(100, 24), controlling=True) as ui:
+        ui.expect('Reports')
+        ui.send('H\t\t')
+        ui.expect('Compatible parser')
+        ui.send('M')
+        ui.expect('Commit directly to master')
+        ui.send('e')
+        ui.expect('Extra context:')
+        ui.send(TOPIC + '\n')
+        ui.expect('AI run [')
+        ui.send('\n')
+        ui.expect('Enter return')
+        assert git('write-tree') == staged and marker.exists()
+        ui.send('c')
+        ui.expect('1 Continue the staged squash directly on master')
+        ui.send('1')
+        ui.expect('Continue staged squash directly on master')
+        ui.expect(TOPIC)
+        ui.send('a')
+        ui.expect('Choose agent for this run')
+        ui.send('5')
+        ui.expect('Custom agent for this run')
+        ui.send('\x15' + env['GSADV_AI'] + '\n')
+        ui.expect('Continue staged squash directly on master')
+        ui.send('o')
+        ui.expect('Squash + follow-up as local author')
+        ui.send('\n')
+        result = ui.expect('Press Enter to return')
+        assert ' on master' in result and 'Follow-up commit:' in result, result
+        ui.send('\n')
+        ui.expect('[PRs 1 (open)]')
+        ui.send('q')
+        ui.finish()
+    assert git('rev-parse', 'master~2') == base and git('rev-parse', 'master~1^{tree}') == staged
+    assert git('status', '--porcelain') == '' and not marker.exists()
+    assert git('log', '-1', '--format=%an <%ae>') == 'Fixture <fixture@example.invalid>'
+    assert [s for s in git('worktree', 'list', '--porcelain').splitlines() if s.startswith('worktree ')] == [
+        s for s in before if s.startswith('worktree ')]
     git('switch', '-q', 'main')
 
     parser.write_text('local behavior\n')

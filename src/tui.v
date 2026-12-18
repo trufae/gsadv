@@ -406,6 +406,7 @@ fn retry_workflow(api Repository, launch WorkflowLaunch, msg string, resume stri
 	if keep { hints << 'c continue with the AI' }
 	if !committed && launch.configurable() {
 		hints << 'T retry options'
+		if merge { hints << 'c choose merge destination' }
 		if launch.settings.isolation != 'box' { hints << 'a change agent' }
 		hints << 'e edit context'
 		if merge { hints << if launch.settings.follow_up_commit { 'o switch to one squash commit' } else { 'o select a separate follow-up commit' } }
@@ -419,6 +420,10 @@ fn retry_workflow(api Repository, launch WorkflowLaunch, msg string, resume stri
 			}
 			'w' { return WorkflowLaunch{...launch, settings: LaunchSettings{...launch.settings, worktree: true}} }
 			'u', 'c' {
+				if merge && pressed == 'c' {
+					if changed := workflow_launch(api, launch, 'c') { return changed }
+					continue
+				}
 				recovery := WorkflowLaunch{args: [if pressed == 'u' { 'resume' } else { 'continue' }, resume], agent: launch.agent}
 				if !merge { return recovery }
 				tui_workflow(api, recovery) or { println(err.msg()) }

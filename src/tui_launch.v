@@ -31,6 +31,7 @@ struct LaunchSettings {
 mut:
 	background bool
 	worktree bool
+	reuse_squash bool
 	post_review bool
 	follow_up_commit bool
 	follow_up_author string
@@ -60,6 +61,7 @@ fn (launch LaunchSettings) options() []string {
 		if launch.post_review { options << '--yes' }
 	}
 	if launch.worktree { options << '--worktree' }
+	if launch.reuse_squash && !launch.worktree { options << '--reuse-squash' }
 	if launch.follow_up_commit {
 		if launch.follow_up_author == '' { options << '--follow-up-commit' }
 		else { options << ['--follow-up-author', launch.follow_up_author] }
@@ -105,6 +107,27 @@ fn choose_run_agent(current string) ?string {
 	return selected.trim_space()
 }
 
+fn choose_merge_destination(checkout string, branch string, worktree bool, unfinished bool) ?bool {
+	mut choices := []TuiAction{}
+	if branch != '' {
+		choices << TuiAction{
+			key: '1'
+			label: if unfinished { 'Continue the staged squash directly on ${branch}' } else { 'Commit directly to ${branch} in this worktree' }
+			detail: if unfinished { 'Checks that the staged changes match the PR/MR before continuing.' }
+				else { 'Updates ${branch} here. No new branch or worktree.' }
+		}
+	}
+	choices << TuiAction{
+		key: '2'
+		label: 'Create a new worktree and a separate branch from HEAD'
+		detail: if branch == '' { 'Detached HEAD. Direct commits require a checked-out branch.' }
+			else { 'Leaves ${branch} and your files in this worktree unchanged.' }
+	}
+	choice := action_panel('Choose merge destination', checkout, choices, if worktree { choices.len - 1 } else { 0 })
+	if choice == '' { return none }
+	return choice == '2'
+}
+
 fn (run WorkflowLaunch) checkout() string {
 	return if run.cwd == '' { os.getwd() } else { run.cwd }
 }
@@ -148,8 +171,8 @@ fn workflow_launch(api gsadv.Repository, run WorkflowLaunch, retry_key string) ?
 	args := run.args
 	command := args[0]
 	mut launch := run.settings
-	unfinished := command == 'pr-merge' && retry_key != '' && run.unfinished_squash()
-	if unfinished { launch.worktree = true }
+	merge := command == 'pr-merge'
+	unfinished := merge && run.unfinished_squash()
 	if retry_key == '' {
 		launch = launch_settings()
 		if '--quick' in run.initial && gsadv.project_setting('ai_quick_launch') == 'direct' {
@@ -159,7 +182,7 @@ fn workflow_launch(api gsadv.Repository, run WorkflowLaunch, retry_key string) ?
 	ctx_index := if command == 'follow-up' { 3 } else { 2 }
 	mut ctx := args#[ctx_index..].join(' ')
 	// Older failed merges may have a two-commit request in the saved context.
-	if command == 'pr-merge' && !launch.follow_up_commit && run.cwd != '' {
+	if merge && !launch.follow_up_commit && run.cwd != '' {
 		launch.merge_context('', ctx)
 	}
 	terminal := os.exec(['stty', '-g'])
@@ -180,8 +203,14 @@ fn workflow_launch(api gsadv.Repository, run WorkflowLaunch, retry_key string) ?
 	mut agent_override := run.agent
 	report_fix := command in ['fix', 'quickfix']
 	ant_fix := command == 'fix' && is_ant_report(gsadv.report_id(args[1]))
-	branch_lookup := os.exec(['git', '-C', run.checkout(), 'branch', '--show-current'])
+	checkout := if merge { pr_merge_git('-C', run.checkout(), 'rev-parse', '--show-toplevel') or { run.checkout() } }
+		else { run.checkout() }
+	branch_lookup := os.exec(['git', '-C', checkout, 'branch', '--show-current'])
 	branch := if branch_lookup.exit_code == 0 { branch_lookup.output.trim_space() } else { '' }
+	if merge {
+		if branch == '' { launch.worktree = true }
+		launch.reuse_squash = false
+	}
 	title := match command {
 		'pr-merge' { 'Merge with AI locally' }
 		'pr-review' { if '--quick' in run.initial { 'Quick review from description and diff' } else { 'Review the PR/MR for its contributor with AI' } }
@@ -206,20 +235,21 @@ fn workflow_launch(api gsadv.Repository, run WorkflowLaunch, retry_key string) ?
 		width := line_width(w)
 		mode := if launch.background { 'Background' } else { 'Foreground' }
 		mut where := if launch.worktree { 'New worktree from HEAD' } else { 'Current checkout' }
-		if command == 'pr-merge' {
+		if merge {
 			where = if launch.worktree {
-				'New worktree, separate branch' + if branch == '' { '' } else { ' (${branch} stays unchanged)' }
-			} else if branch == '' {
-				'Current checkout (no branch checked out)'
+				'New worktree, separate branch' + if branch == '' { ' (detached HEAD)' } else { ' (${branch} stays unchanged)' }
+			} else if launch.reuse_squash {
+				'Continue staged squash directly on ${branch}'
+			} else if unfinished {
+				'Unfinished squash on ${branch} · choose destination'
 			} else {
-				'Current checkout, commit directly to ${branch}'
+				'Commit directly to ${branch} in this worktree'
 			}
 		} else if branch != '' {
 			where += ' (${branch})'
 		}
 		agent_line := if launch.isolation == 'box' { '   Agent        Pmai (box)' } else { 'a  Agent        ${agent}' }
-		checkout_key := if unfinished { ' ' } else { 'c' }
-		mut lines := ['f  Execution    ${mode}', '${checkout_key}  Checkout     ${where}',
+		mut lines := ['f  Execution    ${mode}', if merge { 'c  Destination  ${where}' } else { 'c  Checkout     ${where}' },
 			's  Isolation    ${launch.isolation}', agent_line,
 			'e  Context      ${if ctx == '' { 'optional' } else { ctx }}']
 		if review_ref != '' { lines << 'v  View diff    q returns to this panel' }
@@ -227,7 +257,7 @@ fn workflow_launch(api gsadv.Repository, run WorkflowLaunch, retry_key string) ?
 		if background_review {
 			lines.insert(2, 'o  Posting      ' + if launch.post_review { 'Post final reply automatically' } else { 'Save draft for confirmation' })
 		}
-		if command == 'pr-merge' {
+		if merge {
 			commits := if !launch.follow_up_commit { 'One squash commit' }
 				else if launch.follow_up_author == '' { 'Squash + follow-up as local author' }
 				else { 'Squash + follow-up' }
@@ -235,14 +265,13 @@ fn workflow_launch(api gsadv.Repository, run WorkflowLaunch, retry_key string) ?
 			author := if launch.follow_up_commit && launch.follow_up_author != '' { launch.follow_up_author }
 				else { 'Set follow-up author (Name <email>)' }
 			lines.insert(3, 'u  Author       ${author}')
+			lines.insert(2, if launch.worktree { '   Start from   ${checkout}' } else { '   Worktree     ${checkout}' })
 		}
 		boxed := launch.isolation == 'box' || (launch.isolation == 'sandbox' && pmai_sandbox(agent))
-		box_merge := command == 'pr-merge' && boxed
-		if command != 'pr-merge' {
+		box_merge := merge && boxed
+		if !merge {
 			lines << if boxed { 'p  Pmai box     ${launch.box}' } else { 'p  Select box   Pmai project path or box ID' }
-		}
-		lines << if unfinished { 'w worktree foreground   b worktree background' } else {
-			'w worktree foreground   d current background   b worktree background'
+			lines << 'w worktree foreground   d current background   b worktree background'
 		}
 		if report_fix {
 			action := if launch.fix_mode == .edits { 'Leave changes uncommitted' }
@@ -252,16 +281,20 @@ fn workflow_launch(api gsadv.Repository, run WorkflowLaunch, retry_key string) ?
 			lines.insert(2, 'o  Commit       ${action}')
 		}
 		if box_merge { lines.insert(0, 'Choose local isolation with s to merge.') }
-		if unfinished { lines.insert(0, 'Unfinished squash in current checkout. Retry in a new worktree to preserve it.') }
-		if run.cwd != '' { lines.insert(0, '   Repository   ${run.cwd}') }
 		top = int_min(int_max(0, top), int_max(0, lines.len - layout.page))
+		needs_destination := unfinished && !launch.worktree && !launch.reuse_squash
+		enter := if needs_destination { 'Enter choose destination' } else { 'Enter start' }
 		screen.draw(list_frame(layout, [term.bold('AI run [${title}]'), args[1] or { '' }],
-			lines[top..int_min(lines.len, top + layout.page)], [key_hints(['Enter start', 'Esc cancel', ', settings', 'j/k scroll'], width)]), w, h)
-		pressed := if shortcut in ['a', 'e', 'o', 'u'] { shortcut } else { key(w, h) }
+			lines[top..int_min(lines.len, top + layout.page)], [key_hints([enter, 'Esc cancel', ', settings', 'j/k scroll'], width)]), w, h)
+		pressed := if shortcut in ['a', 'c', 'e', 'o', 'u'] { shortcut } else { key(w, h) }
 		shortcut = ''
 		match pressed {
 			'\n', '\r' {
-				if box_merge || (unfinished && !launch.worktree) { continue }
+				if box_merge { continue }
+				if needs_destination {
+					shortcut = 'c'
+					continue
+				}
 				if launch.follow_up_commit && launch.follow_up_author != '' {
 					follow_up_identity(launch.follow_up_author) or {
 						screen.width = 0
@@ -290,14 +323,24 @@ fn workflow_launch(api gsadv.Repository, run WorkflowLaunch, retry_key string) ?
 				view_review_diff(review_diff, terminal.output.trim_space()) or { tui_dialog('Could not view diff.\n\n${err}') }
 			}
 			'f' { launch.background = !launch.background }
-			'c' { if !unfinished { launch.worktree = !launch.worktree } }
+			'c' {
+				if !merge {
+					launch.worktree = !launch.worktree
+					continue
+				}
+				screen.width = 0
+				if worktree := choose_merge_destination(checkout, branch, launch.worktree, unfinished) {
+					launch.worktree = worktree
+					launch.reuse_squash = unfinished && !worktree
+				}
+			}
 			'o' {
 				if background_review { launch.post_review = !launch.post_review }
-				if command == 'pr-merge' { launch.follow_up_commit = !launch.follow_up_commit }
+				if merge { launch.follow_up_commit = !launch.follow_up_commit }
 				if report_fix { launch.fix_mode = launch.fix_mode.next(ant_fix && !boxed) }
 			}
 			'u' {
-				if command != 'pr-merge' { continue }
+				if !merge { continue }
 				screen.width = 0
 				if value := tui_input('Follow-up author, Name <email>. Blank uses your Git identity.',
 					'Author: ', launch.follow_up_author, false) {
@@ -311,7 +354,7 @@ fn workflow_launch(api gsadv.Repository, run WorkflowLaunch, retry_key string) ?
 				}
 			}
 			'w', 'd', 'b' {
-				if unfinished && pressed == 'd' { continue }
+				if merge { continue }
 				// These keys select the original combined modes in one step.
 				launch.background = pressed != 'w'
 				launch.worktree = pressed != 'd'
@@ -319,12 +362,12 @@ fn workflow_launch(api gsadv.Repository, run WorkflowLaunch, retry_key string) ?
 			's' {
 				launch.isolation = match launch.isolation {
 					'default' { 'sandbox' }
-					'sandbox' { if command == 'pr-merge' { 'default' } else { 'box' } }
+					'sandbox' { if merge { 'default' } else { 'box' } }
 					else { 'default' }
 				}
 			}
 			'p' {
-				if command == 'pr-merge' { continue }
+				if merge { continue }
 				screen.width = 0
 				if box := tui_input('Pmai project path or box ID', 'Box: ', launch.box, false) {
 					launch.box = if box.trim_space() == '' { default_pmai_box() } else { box.trim_space() }
@@ -334,7 +377,7 @@ fn workflow_launch(api gsadv.Repository, run WorkflowLaunch, retry_key string) ?
 			'e' {
 				screen.width = 0
 				if text := tui_input('Optional context for ${title}', 'Extra context: ', ctx, false) {
-					if command == 'pr-merge' { launch.merge_context(ctx, text) }
+					if merge { launch.merge_context(ctx, text) }
 					ctx = text
 				}
 			}
@@ -349,7 +392,10 @@ fn workflow_launch(api gsadv.Repository, run WorkflowLaunch, retry_key string) ?
 				updated := settings_tui(mut live, 'ai')
 				if 'ai' in updated { default_agent, agent_override = gsadv.project_setting('ai'), '' }
 				if 'ai_execution' in updated { launch.background = gsadv.project_setting('ai_execution') == 'background' }
-				if 'ai_checkout' in updated { launch.worktree = gsadv.project_setting('ai_checkout') == 'worktree' }
+				if 'ai_checkout' in updated {
+					launch.worktree = (merge && branch == '') || gsadv.project_setting('ai_checkout') == 'worktree'
+					launch.reuse_squash = false
+				}
 				if 'ai_isolation' in updated { launch.isolation = launch_isolation() }
 				if 'pmai_box' in updated { launch.box = default_pmai_box() }
 			}

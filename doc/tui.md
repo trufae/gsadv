@@ -127,10 +127,11 @@ your review context. Reopening the diff in that panel reuses the first
 successful fetch. A configured `PAGER` takes precedence over `less`. If
 neither is available, gsadv uses its built-in viewer.
 
-Use `f` to toggle foreground/background, `c` to toggle current checkout/worktree,
-`s` to cycle isolation, `p` to select a pmai box and `e` to edit optional context.
-The `w`, `d`, and `b` keys select worktree foreground, current background, and
-worktree background respectively. Enter starts the run and Escape cancels it.
+Use `f` to toggle foreground/background, `c` to choose the checkout,
+`s` to cycle isolation and `e` to edit optional context. Enter starts the run
+and Escape cancels it. Outside the merge panel, `c` toggles the checkout,
+`p` selects a pmai box, and `w`, `d`, and `b` select worktree foreground,
+current background, and worktree background respectively.
 Open AI settings with `,` to save defaults, including `worktree_dir`.
 Set `ai_execution (global)` to choose foreground or background across projects.
 `ai_execution` sets an override for the current project.
@@ -142,14 +143,24 @@ On failure, `r` repeats the run. Use `a` to choose a different agent, `e` to
 edit the previous context, or `T` to review all settings before retrying.
 Enter starts the edited run. Esc cancels the edit and returns to recovery
 options. On a merge failure, `o` toggles the commit mode and opens the panel.
-An unfinished squash makes the current checkout unavailable. Review the
-new worktree destination before starting. Use `u` to inspect the saved
-squash and return to the retry screen.
+Press `u` to inspect the saved squash and return to the retry screen.
+Press `c` to choose the merge destination directly from the failure screen.
 
-For `M` in PRs/MRs, check the destination shown beside `c`. **Current checkout**
-puts all commits on the displayed branch. **New worktree** creates a separate
-branch and leaves the displayed source branch unchanged. Press `c` to switch
-destinations. Use `s` for an optional local agent sandbox. Press `o` to keep the original
+For `M` in PRs/MRs, press `c` to open **Choose merge destination**.
+
+- `1` commits directly to the checked-out branch in this worktree. For
+  example, on `master` this updates `master`. With an unfinished squash,
+  this continues only if the staged tree matches the latest PR/MR squash
+  and there are no conflicts or unstaged tracked edits.
+- `2` creates a new worktree and a separate branch from `HEAD`. Changes
+  in the original worktree stay there. This is the available option when
+  HEAD is detached.
+
+Use the arrow keys and Enter or press a number. Escape or `q` keeps your
+previous choice. Review the destination, path and execution mode in the
+launch panel before pressing Enter to start.
+
+Use `s` for an optional local agent sandbox. Press `o` to keep the original
 squash intact and commit review fixes separately as the local Git author.
 To credit another author, press `u` in the merge panel and enter
 `Name <email>`. This enables the second commit. Clear the field with
