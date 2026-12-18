@@ -105,8 +105,9 @@ tab supports state filters. Use `f` and `F` to cycle states in lists, split
 previews and Actions. `Ctrl+F` starts a fix in Issues, Reports and Follow-ups.
 Use `Q` for quickfix in Reports or quick review in PRs/MRs. A commit
 linked to a draft GitHub advisory offers `p publish` in Actions. Select it to
-open the publish confirmation. Use `V` to open an advisory linked to a source
-and `Y` to review it with AI.
+open the publish confirmation. Linked actions show the advisory or disclosure
+ID. Use `V` to view it, `e` to edit it or `Y` to review it with AI. In a split
+preview, `?` shows which actions require opening the menu with `a` first.
 
 Press `P` in Commits or Advisories to see link and CVE counts. Press `t` in
 the panel to switch between all tags and `##crash`. Enter replaces the text
@@ -142,8 +143,7 @@ In Issues, `Ctrl+F` asks the agent to implement the issue in the
 local checkout, `R` investigates requirements against `AGENTS.md` and drafts a
 recommendation, and `B` searches for related issues and drafts useful cross-references.
 The agent leaves edits in the working tree. Press `D` in the Issues or PRs/MRs list or
-split preview to write a comment in `$EDITOR`, then confirm posting. In Issues,
-`M` also opens the comment editor.
+split preview to write a comment in `$EDITOR`, then confirm posting.
 In the PRs/MRs tab, `R` asks the AI to review the selected pull/merge request for its
 contributor: merge blockers, logic bugs and similar bugs nearby, questions about the
 approach and follow-ups, written as a short comment. In the foreground, edit it in
@@ -409,12 +409,12 @@ refreshes each second and shows every applicable icon.
 - 🤖 Agent running or 🛑 run stopped. Press `w` to read `WIP.txt`.
 - 👍 Confirmed, ❌ marked invalid or false positive, 🔧 already fixed,
   ❓ inconclusive, or ✅ finished without a verdict. Press `o` to read `RESULT.md`.
-- 📝 Advisory draft exists. Press `d` to read `ADVISORY.md`.
+- 📝 Advisory draft exists. Press `V` to read `ADVISORY.md`.
 - 🔍 Similar bugs were searched. Press `s` to read `SIMILAR.md`.
 
 Both fix prompts point the agent at the report's directory and list its supporting
 files. After committing a confirmed fix, the agent writes `ADVISORY.md` next to
-the report. Press `d` to read it. If the agent leaves the draft in the checkout,
+the report. Press `V` to read it. If the agent leaves the draft in the checkout,
 gsadv moves it next to the report. The full fix prompt includes the `antfind`
 directory so the agent can check other findings for duplicates and variants.
 When you later draft an advisory from the fix commit (`n`

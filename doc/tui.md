@@ -68,7 +68,7 @@ Keys:
 | `N` | write a draft manually in `$EDITOR` from a template; no AI or source selection needed |
 | `e` | edit the linked advisory |
 | `r` | AI-review the selected advisory or source, including sources without a linked advisory |
-| `M` | squash the selected PR/MR locally with AI, or compose a comment in Issues |
+| `M` | squash and commit the selected PR/MR locally with AI |
 | `D` | compose an issue or PR/MR comment in `$EDITOR` from the list or split preview, then confirm posting |
 | `X` | close the selected open issue or PR/MR. Type an optional comment, press Enter and confirm with `y`. Esc cancels. |
 | `Q` | draft a quick PR/MR review, or quickfix the selected report using its suggested patch |
@@ -86,7 +86,7 @@ Keys:
 | `C` | manage credited people and roles for the linked advisory |
 | `a` | open the actions panel, including from split preview and empty tabs |
 | `m` | mark the selected item with `*` important, `w` work in progress, `p` pin, `-` ignore or `i` invalid. Use `u` to remove a mark. |
-| `V` / `Y` | view / AI-review the advisory linked to the selected source |
+| `V` / `Y` | view / AI-review the advisory linked to the selected source. In Reports, `V` opens `ADVISORY.md`. |
 | `+` | import the available local advisory draft for a report or commit |
 | `z` | inspect the local checkout changes associated with the source |
 | `i` | mark the selected advisory, commit or issue/PR invalid locally, or edit its reason |
@@ -151,7 +151,7 @@ Use `/` to find a task and `f`/`F` to cycle through states.
 | `d` | confirm deletion of the stopped run and its saved logs |
 | `r` | open a stopped run's available recovery session |
 | `O` / `u` | open the source or a pending draft linked to the run |
-| `D` | inspect local checkout changes |
+| `z` | inspect local checkout changes |
 | `T` / `C` | retry a saved task or continue a saved conversation when available |
 | `P` | toggle the current-project filter |
 
@@ -235,6 +235,9 @@ editable fields; verification failures retain the recovery files.
 
 The list footer has one shortcut row for Actions, navigation, filters and help.
 The status line above it shows selection details or the result of the last action.
+The Actions panel and `?` show the same groups. Linked actions include the
+advisory or disclosure ID. In split previews, `?` prefixes menu shortcuts
+with `a then` when their usual keys scroll the preview.
 Press `a` to find item actions, settings and reload, or `?` for navigation and
 other shortcuts. The Actions menu includes lifecycle and CVE commands appropriate
 to the selected advisory, including a linked advisory in Commits, Issues or PRs.

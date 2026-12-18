@@ -14,7 +14,42 @@ fn test_close_only_open_tracker_items_even_with_a_linked_advisory() {
 				selected: ['url', '42', kind, state, 'Example'], lifecycle: ['x close']}
 			actions := tui_actions(api, context)
 			assert actions.any(it.key == 'X') == (state in ['open', 'opened'])
-			assert actions.any(it.key == 'x')
+			assert actions.any(it.key == 'x' && it.label == 'close (GHSA-test)')
+			assert actions.any(it.key == 'e' && it.label == 'edit GHSA-test')
+			assert actions.any(it.key == 'E' && it.label.starts_with('edit description'))
+			assert actions.any(it.key == 'M') == (view == 3)
+			assert actions.any(it.key == 'D')
+		}
+	}
+}
+
+fn test_tab_actions_have_unique_keys_and_match_help() {
+	for provider in ['github', 'gitlab'] {
+		api := Repository{repo: 'org/project', provider: provider}
+		for view in tui_tab_order {
+			has_advisory := view in [0, 1, 2, 3]
+			row := ['example', '42', 'issue', 'open', 'example', '', '', '', '', '', '', '', '', '']
+			context := TuiActionContext{
+				view: view
+				selected: row
+				input: if view in [1, 2, 3] { row[0] } else { '' }
+				id: if has_advisory { 'GHSA-test' } else { '' }
+				lifecycle: ['p publish', 'x close', 'c request CVE']
+				state_count: tui_states(api, view).len
+				mark: gsadv.Mark{kind: 'invalid'}
+			}
+			actions := tui_actions(api, context)
+			help_text := tui_action_help(actions, view, true)
+			for action in actions {
+				assert actions.filter(it.accepts(action.key)).len == 1, action.hint()
+				assert action.key.len == 1 && action.key !in ['q', 'a', 'j', 'k', 'J', 'K', 'g', 'G', 'h', 'l', 'H', 'L']
+				assert help_text.contains(action.hint())
+			}
+			assert actions.any(it.accepts('f')) == (context.state_count > 1)
+			assert actions.any(it.accepts('F')) == (context.state_count > 1)
+			assert actions.any(it.hint().starts_with('Ctrl+F ')) == (view in [2, 4, tui_follow_ups])
+			assert help_text.contains('a then p publish') == has_advisory
+			assert !help_text.contains('a then p post comment')
 		}
 	}
 }

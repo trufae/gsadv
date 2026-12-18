@@ -40,6 +40,7 @@ fn (action TuiAction) accepts(k string) bool {
 
 struct TuiActionContext {
 	view int
+	split bool
 	input string
 	id string
 	lifecycle []string
@@ -70,7 +71,7 @@ fn tui_actions(api Repository, ctx TuiActionContext) []TuiAction {
 				path := selected[0]
 				actions << action_rows('View', 'v view REPORT.md')
 				if os.is_file(gsadv.result_path(path)) { actions << action_rows('View', 'o view RESULT.md') }
-				if os.is_file(gsadv.advisory_path(path)) { actions << action_rows('View', 'd view ADVISORY.md') }
+				if os.is_file(gsadv.advisory_path(path)) { actions << action_rows('View', 'V view ADVISORY.md') }
 				if os.is_file(gsadv.wip_path(path)) { actions << action_rows('View', 'w view WIP.txt') }
 				if os.is_file(gsadv.similar_path(path)) { actions << action_rows('View', 's view SIMILAR.md') }
 				if connected { actions << action_rows('AI', 'Ctrl+F fix with AI and choose commit options', 'Q quickfix with AI using the suggested patch', 'b find similar bugs') }
@@ -88,7 +89,7 @@ fn tui_actions(api Repository, ctx TuiActionContext) []TuiAction {
 			tui_agents {
 				actions << action_rows('View', 'v live log', 'O open source')
 				if gsadv.has_local_checkout_diff(selected[2], selected[12]) {
-					actions << action_rows('View', 'z review checkout changes')
+					actions << action_rows('View', 'z view checkout diff')
 				}
 				if selected[1] in ['starting', 'running', 'interrupting'] {
 					actions << action_rows('Run', 'x interrupt')
@@ -108,31 +109,35 @@ fn tui_actions(api Repository, ctx TuiActionContext) []TuiAction {
 			else {
 				if view in [1, 3] { actions << action_rows('View', 'v view diff') }
 				if view == 2 { actions << action_rows('View', 'v view conversation') }
-				if view == 3 { actions << action_rows('View', 'o open preview full screen') }
-				if connected && (input != '' || id != '') { actions << action_rows('View', 'u open drafts for this item') }
-				if id != '' {
-					actions << action_rows('View', if input == '' { 'v view advisory' } else { 'V view linked advisory' }, 's status details')
-					actions << action_rows('Advisory lifecycle', ...ctx.lifecycle)
+				if view == 3 {
+					actions << action_rows('View', if ctx.split { 'o open current preview full screen' } else { 'o open description full screen' })
 				}
+				if connected && (input != '' || id != '') { actions << action_rows('View', 'u open drafts for this item') }
 				if view in [2, 3] {
-					actions << action_rows('Post', 'D post a discussion comment')
+					actions << action_rows('Discussion', 'D write a discussion comment')
 					if connected && input != '' && (selected[3] or { '' }) in ['open', 'opened'] {
-						actions << action_rows('Post', 'X close ${selected[2]} with optional comment')
+						actions << action_rows('Discussion', 'X close ${selected[2]} with optional comment')
 					}
+					actions << action_rows('Edit', 't change title', 'E edit description in \$EDITOR')
 				}
 				if view == 2 {
 					actions << action_rows('AI', 'Ctrl+F implement the issue locally with AI', 'R investigate requirements and draft a comment', 'B find related issues and draft cross-references')
 				}
 				if view == 3 {
-					actions << action_rows('AI', 'M merge with AI locally', 'Q quick review from description and diff', 'R review for the contributor', 'A open AI chat in a PR/MR worktree')
+					actions << action_rows('AI', 'R draft a review for the contributor', 'Q quick review from description and diff', 'A open AI chat in a PR/MR worktree', 'M squash and commit locally with AI')
 				}
-				if view in [2, 3] { actions << action_rows('Edit', 't change title', 'E edit description in \$EDITOR') }
 				if view in [2, 3] && api.provider == 'github' { actions << action_rows('AI', 'T classify with AI and apply labels') }
-				if input != '' { actions << action_rows('AI', 'r review source with AI') }
+				if input != '' { actions << action_rows('AI', 'r review source for correctness and security') }
 				if connected && input != '' { actions << action_rows('AI', 'b find similar bugs') }
-				if id != '' {
-					actions << action_rows('AI', if input == '' { 'r review advisory with AI' } else { 'Y review linked advisory with AI' })
-					if input == '' { actions << action_rows('AI', 'b find similar bugs') }
+				if id != '' && input != '' {
+					group := if api.provider == 'gitlab' { 'Linked disclosure' } else { 'Linked advisory' }
+					actions << action_rows(group, 'V view ${id}', 's status of ${id}', 'e edit ${id}', 'Y review ${id} with AI')
+					if api.provider == 'github' { actions << action_rows(group, 'C manage credits for ${id}') }
+					actions << action_rows(group, ...ctx.lifecycle.map('${it} (${id})'))
+				} else if id != '' {
+					actions << action_rows('View', 'v view advisory', 's status details')
+					actions << action_rows('Advisory lifecycle', ...ctx.lifecycle)
+					actions << action_rows('AI', 'r review advisory with AI', 'b find similar bugs')
 					actions << action_rows('Edit', 'e edit advisory')
 					if api.provider == 'github' { actions << action_rows('Edit', 'C manage credits') }
 				}
@@ -140,7 +145,7 @@ fn tui_actions(api Repository, ctx TuiActionContext) []TuiAction {
 		}
 		if view in [0, 1, 4] { actions << action_rows('View', 'O linked reports, commits and advisories') }
 		if ctx.linked_run.id != '' { actions << action_rows('View', 'W open run in Agents') }
-		if ctx.linked_run.has_checkout_diff() { actions << action_rows('View', 'z review checkout changes') }
+		if ctx.linked_run.has_checkout_diff() { actions << action_rows('View', 'z view checkout diff') }
 		if connected && tui_import_path(view, selected) != '' { actions << action_rows('Advisory drafts', '+ import existing ADVISORY.md') }
 		if connected && view !in [tui_unstaged, tui_agents] {
 			actions << action_rows('Edit', 'm mark')
@@ -166,15 +171,38 @@ fn tui_actions(api Repository, ctx TuiActionContext) []TuiAction {
 	return actions
 }
 
-fn action_panel(title string, detail string, actions []TuiAction, initial ...int) string {
-	if actions.len == 0 { return '' }
-	mut screen := TuiScreen{}
+fn grouped_actions(actions []TuiAction) []TuiAction {
 	mut ordered := []TuiAction{}
 	mut groups := []string{}
 	for action in actions {
 		if action.group !in groups { groups << action.group }
 	}
 	for group in groups { ordered << actions.filter(it.group == group) }
+	return ordered
+}
+
+fn scrolls_preview(view int, k string) bool {
+	return k == 'n' || (k == 'p' && view != tui_unstaged)
+}
+
+fn tui_action_help(actions []TuiAction, view int, split bool) string {
+	mut lines := []string{}
+	mut group := ''
+	for action in grouped_actions(actions) {
+		if action.group != group {
+			group = action.group
+			lines << '\n${group}'
+		}
+		prefix := if split && scrolls_preview(view, action.key) { 'a then ' } else { '' }
+		lines << prefix + action.hint()
+	}
+	return lines.join('\n').trim_left('\n')
+}
+
+fn action_panel(title string, detail string, actions []TuiAction, initial ...int) string {
+	if actions.len == 0 { return '' }
+	mut screen := TuiScreen{}
+	ordered := grouped_actions(actions)
 	has_details := actions.any(it.detail != '')
 	mut selection := initial[0] or { 0 }
 	mut top := 0
@@ -189,14 +217,15 @@ fn action_panel(title string, detail string, actions []TuiAction, initial ...int
 			category := if w >= 80 && (i == top || ordered[i - 1].group != action.group) { action.group } else { '' }
 			accent := match action.group {
 				'AI', 'Run' { '35' }
-				'Advisory lifecycle', 'Submit', 'Post' { '33' }
+				'Advisory lifecycle', 'Linked advisory', 'Linked disclosure', 'Submit', 'Discussion' { '33' }
 				else { '36' }
 			}
 			line := if w >= 80 && action.group != '' { '${tui_accent('${category:-20}', accent)}  ${action.hint()}' } else { action.hint() }
 			body << if i == selection { tui_selection(line) } else { line }
 		}
 		mut footer := if has_details { [ordered[selection].detail] } else { []string{} }
-		footer << 'Choose a key or Enter · ↑/↓ move · Esc back'
+		footer << 'Choose a key or Enter · j/k or ↑/↓ move · q/Esc back' +
+			if ordered.len > layout.page { ' · ${selection + 1}/${ordered.len}' } else { '' }
 		screen.draw(list_frame(layout, [term.bold(title), detail], body, footer), w, h)
 		pressed := key(w, h)
 		if next := list_move(pressed, selection, ordered.len, layout.page) { selection = next; continue }

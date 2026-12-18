@@ -80,7 +80,7 @@ fn report_hint(report []string) string {
 	for state in report[9].fields() {
 		details << match state {
 			'working', 'stopped' { 'fix ${state} (w views WIP.txt)' }
-			'advisory' { 'advisory draft (d views ADVISORY.md)' }
+			'advisory' { 'advisory draft (V views ADVISORY.md)' }
 			else { 'result: ${state} (o views RESULT.md)' }
 		}
 	}

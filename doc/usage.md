@@ -351,7 +351,7 @@ and prevents posting a saved comment twice after a successful recorded post.
 
 `gsadv comment <issue|PR/MR URL> [text]` opens `$EDITOR` with optional initial text, previews
 the result and asks before posting. It uses the same saved-text and resume workflow as source
-reviews, without running an AI agent. Press `M` on an issue/PR/MR in the TUI for this action.
+reviews, without running an AI agent. Press `D` on an issue/PR/MR in the TUI for this action.
 
 ### Close an issue or PR/MR
 

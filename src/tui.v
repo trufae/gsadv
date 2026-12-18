@@ -1448,7 +1448,7 @@ fn tui(label_override ?string) {
 		// Keep the active view visible when a short terminal only has one header.
 		if !split && layout.head == 1 { headers[0] = headers[1] }
 		entry_actions := tui_actions(api, TuiActionContext{
-			view: view, input: input, id: id, lifecycle: lifecycle, linked_run: linked_run,
+			view: view, split: split, input: input, id: id, lifecycle: lifecycle, linked_run: linked_run,
 			selected: if selected >= 0 { active_entries[selected] } else { []string{} },
 			mark: current, draft_source: draft_source, state_count: filters.len,
 		})
@@ -1528,10 +1528,8 @@ fn tui(label_override ?string) {
 			}
 			continue
 		}
-		if view == 2 && k == 'M' && !preview.doc.entering { k = 'D' }
-		if view == tui_agents && k == 'D' && !preview.doc.entering { k = 'z' }
 		list_action := k in ['a', '\t', '\x1b[Z'] ||
-			((k !in ['n', 'p'] || (view == tui_unstaged && k == 'p')) && entry_actions.any(it.accepts(k)))
+			(!scrolls_preview(view, k) && entry_actions.any(it.accepts(k)))
 		if split && (preview.doc.entering || !list_action) {
 			if !preview.doc.entering && k in ['j', 'k', '\x1b[A', '\x1b[B'] {
 				step := if k in ['j', '\x1b[B'] { 1 } else { -1 }
@@ -1847,7 +1845,7 @@ fn tui(label_override ?string) {
 			raw()
 			continue
 		}
-		if view == 4 && (fix_command != '' || k in ['v', 'e', 'o', 'w', 'd', 'b', 's', 't']) {
+		if view == 4 && (fix_command != '' || k in ['v', 'e', 'o', 'w', 'V', 'b', 's', 't']) {
 			if report.len == 0 {
 				status = 'no report selected'
 				continue
@@ -1870,7 +1868,7 @@ fn tui(label_override ?string) {
 				status = 'no RESULT.md yet; press Ctrl+F to fix or Q for quickfix'
 				continue
 			}
-			if k == 'd' && !os.exists(gsadv.advisory_path(path)) {
+			if k == 'V' && !os.exists(gsadv.advisory_path(path)) {
 				status = 'no ADVISORY.md yet; press Ctrl+F to fix or Q for quickfix'
 				continue
 			}
@@ -1908,13 +1906,13 @@ fn tui(label_override ?string) {
 				shown := match k {
 					'o' { gsadv.result_path(path) }
 					'w' { gsadv.wip_path(path) }
-					'd' { gsadv.advisory_path(path) }
+					'V' { gsadv.advisory_path(path) }
 					's' { gsadv.similar_path(path) }
 					else { path }
 				}
 				vf := match k {
 					'w' { ViewFormat.plain }
-					'd' { ViewFormat.advisory }
+					'V' { ViewFormat.advisory }
 					else { ViewFormat.markdown }
 				}
 				view_text(os.read_file(shown) or { 'error: ${err}' }, vf) or { status = 'error: ${err}' }
@@ -2154,16 +2152,15 @@ fn tui(label_override ?string) {
 				}
 				screen.width = 0
 				if k == '?' {
-					action_help := entry_actions.map(it.hint()).join('\n')
+					action_help := tui_action_help(entry_actions, view, split)
 					review_help := if view == 3 && api.provider == 'github' {
 						'\n\n' + [PrReviewStatus.waiting, .feedback, .changes, .rereview, .approved, .draft, .merged, .closed]
 							.map(review_symbol(it) + ' ' + review_hint(it)).join('\n')
 					} else { '' }
-					state_help := if filters.len > 1 { ' · f/F cycle states in the list' } else { '' }
 					preview_up := if view == tui_unstaged { '' } else { ' · p scrolls up' }
 					tui_dialog('Keys for ${tabs[view].title}\n\n${action_help}\n\n' +
 						'List navigation · Tab/Shift-Tab or h/l change tabs · j/k or arrows move · J/K jump ten rows · g/G first/last\n' +
-						'Enter opens a preview · / filters the list${state_help}\n' +
+						'Enter opens a preview · / filters the list\n' +
 						'In a preview, Enter/n scroll down${preview_up}.\n' +
 						if view == 3 { 'Inside a PR/MR preview, Tab/Shift-Tab cycle Description, Comments, Diff and Agent.\n' } else { '' } +
 						'a actions · q back or quit\n\nAgent: ${gsadv.project_setting('ai')}${review_help}')

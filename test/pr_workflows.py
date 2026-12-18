@@ -201,7 +201,7 @@ def check(binary, root):
         ui.expect('@parser-dev')
         ui.send('a')
         menu = ui.expect('Choose a key')
-        assert 'M merge with AI' in menu and 'Q quick review' in menu
+        assert 'M squash and commit locally' in menu and 'Q quick review' in menu
         ui.send(',')
         ui.expect('Settings |')
         ui.expect('ai_execution (global)=foreground')

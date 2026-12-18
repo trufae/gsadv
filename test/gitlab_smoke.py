@@ -1000,7 +1000,7 @@ if path.name == 'view.md':
         assert '2026-11-30' in issues and '@reporter' in issues
         os.write(master, b'a')
         menu = until('Choose a key')
-        assert 'D post a discussion comment' in menu and 'Ctrl+F implement the issue locally' in menu
+        assert 'D write a discussion comment' in menu and 'Ctrl+F implement the issue locally' in menu
         assert 'R investigate requirements' in menu and 'B find related issues' in menu
         os.write(master, b'R')
         until('AI run [Investigate this issue and draft a comment]')
@@ -1093,7 +1093,7 @@ if path.name == 'view.md':
         until('[MRs ')
         os.write(master, b'a')
         menu = until('Choose a key')
-        assert 'M merge with AI' in menu and 'Q quick review' in menu and 'D post a discussion comment' in menu
+        assert 'M squash and commit locally' in menu and 'Q quick review' in menu and 'D write a discussion comment' in menu
         os.write(master, b'\x1b')
         until('[MRs ')
         os.write(master, b'/')
@@ -1336,6 +1336,12 @@ if path.name == 'view.md':
         assert (finding / 'RESULT.md').read_text().startswith('Verdict: confirmed')
         assert (finding / 'ADVISORY.md').is_file() and not (finding / 'WIP.txt').exists()
         os.write(master, b'\r')
+        until('[Reports 1 (all)]')
+        os.write(master, b'a')
+        until('V view ADVISORY.md')
+        os.write(master, b'V')
+        until('Fixture advisory from static inspection')
+        os.write(master, b'q')
         until('[Reports 1 (all)]')
         os.write(master, b'\x1b[Z')
         disclosures = until('[disclosures ')
