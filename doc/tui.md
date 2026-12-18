@@ -27,7 +27,9 @@ Views, switched forward with `tab` and backward with `shift-tab`:
 | PRs / MRs | pull/merge requests matching the same label, number, state, linked advisory and title |
 | advisories / disclosures | advisory ID, state, CVE ID, severity and summary |
 | Reports | local findings and their triage state |
+| Follow-ups | items left unfixed in report results |
 | Unstaged | comments awaiting posting and advisory proposals awaiting application |
+| Agents | running and completed AI tasks, logs and recovery options |
 
 The issues and PRs/MRs tabs keep their own state filter, search, selection and scroll
 position. They request open items at startup. Press `f` for closed items or `F` for
@@ -63,10 +65,16 @@ Keys:
 | `g` / `G` | jump to the first / last row in the current list |
 | `tab` / `shift-tab` | cycle views forward / backward, or cycle Description, Comments, Diff and Agent inside a PR/MR preview |
 | Enter | preview the selected advisory, commit, issue, PR/MR or report below the list |
-| `v` | open the selected item in the full-screen viewer |
+| `v` | open the selected item full screen. For commits and PRs/MRs this shows the diff. |
+| `o` in PRs/MRs | open the description full screen from the list, or the current document from a split preview |
+| `o` in Reports or Follow-ups | read the associated `RESULT.md` |
+| `w` / `s` in Reports | read `WIP.txt` or `SIMILAR.md` |
+| `O` | choose a linked advisory, commit or report. In Follow-ups, open the parent report. |
 | `n` | open the new advisory menu. Use `a` to generate with AI, `N` to write manually or `+` to import a draft when available. |
 | `N` | write a draft manually in `$EDITOR` from a template; no AI or source selection needed |
-| `e` | edit the linked advisory |
+| `e` | edit the selected or linked advisory. In Reports, edit `REPORT.md`. |
+| `t` / `E` in Issues and PRs/MRs | change the title or edit the description in `$EDITOR` |
+| `t` in Reports | move the report to the attic |
 | `r` | AI-review the selected advisory or source, including sources without a linked advisory |
 | `M` | squash and commit the selected PR/MR locally with AI |
 | `D` | compose an issue or PR/MR comment in `$EDITOR` from the list or split preview, then confirm posting |
@@ -74,9 +82,10 @@ Keys:
 | `Q` | draft a quick PR/MR review, or quickfix the selected report using its suggested patch |
 | `A` in PRs/MRs | open an interactive AI chat in a new worktree at the request head |
 | `T` in GitHub Issues / PRs | classify the item with AI, then review and confirm label additions |
-| `W` | open the selected PR/MR's merge run in Agents |
+| `W` | open the linked run in Agents |
 | `Ctrl+F` | fix the selected issue, report or follow-up with the configured agent |
 | `S` | sort Reports or Advisories |
+| `P` in Commits, Advisories or Reports | show link and CVE counts or progress by report type |
 | `R` | investigate issue requirements and draft a recommendation, or review a PR/MR for its contributor |
 | `u` | show Unstaged reviews for the selected issue or PR/MR |
 | `e` / `p` / `d` in Unstaged | edit, submit with confirmation, or discard the selected draft |
@@ -97,6 +106,7 @@ Keys:
 | `x` | close the selected or linked advisory or disclosure after confirmation |
 | `s` | show lifecycle, CVE, private-report status, timestamps and URL |
 | `f` / `F` | cycle the current tab's state filter forward / backward, wrapping at either end |
+| `=` | choose a state from the available filters |
 | `/` | enter a case-insensitive text filter for the current list; empty input clears it |
 | `,` | edit project settings, including the shared issues/PRs/MRs label |
 | `Ctrl+R` | reload the current queries and local Git status |
@@ -250,7 +260,7 @@ assigned CVE. `s` displays server details and the locally recorded acceptance ti
 The TUI suppresses repeat requests while the record exists, including after a restart.
 Assigned IDs replace the marker on refresh. See [local record storage](configuration.md#local-cve-request-records).
 
-The state filter applies only to the advisory list; source links still use all advisories.
+Each tab keeps its own state filter. Source links still use all advisories.
 Press `/`, type a substring, and press Enter to filter by row data such as a title, CVE,
 commit hash, issue/PR number or linked advisory ID. An empty query clears the text filter;
 Escape or Ctrl+C cancels without changing it. Each tab retains its own query across tab

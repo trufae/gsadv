@@ -162,6 +162,8 @@ Press `Q` for a quick review based on the description and diff
 In the PR/MR review launch panel, press `v` to read the diff in `less` or
 your configured `PAGER`. Press `q` to return with your choices intact.
 Use `e` to add or revise the context, then Enter to start the review.
+If you set `ai_quick_launch=direct`, `Q` skips this panel. Choose
+`ai_quick_launch=confirm` (the default) to inspect the diff before a quick review.
 
 Press `A` on a PR/MR to open an interactive AI chat. The CLI equivalent is
 `gsadv pr-chat <PR URL|number> [context]`. gsadv checks out the PR/MR head in a
