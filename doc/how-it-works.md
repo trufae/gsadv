@@ -24,6 +24,7 @@ detection. Pass an empty string when there is no source URL. Both return a
 | Review and save | `repo.apply_review_proposal(id, original, proposal)` checks for concurrent changes. `repo.update_advisory(id, value)` writes directly and verifies the reloaded fields. |
 | Change state | `repo.suggested_actions(state)` returns lifecycle actions. After confirmation call `repo.advisory_action(action, id)`. GitLab visibility is independent of state. |
 | Browse discussions | `repo.tracker(query)` returns all matching items with marks. `repo.tracker_page(query, page)` loads one page without marks. Start at 1 and continue while the returned boolean is true. |
+| Close an issue or PR/MR | Resolve the target with `repo.discussion_source(url, .mixed)`, then call `repo.close_tracker(target, text)`. Empty text skips the comment. |
 | Manage saved drafts | Use the `id` and `updated` values from `repo.review_drafts()` with `review_draft`, `edit_draft`, `discard_draft` and `submit_draft`. Reload the list after an edit. |
 | Read local data | `gsadv.commits()`, `gsadv.find_reports(base, attic)`, `gsadv.find_follow_ups(base, attic)` and `gsadv.agent_runs()` return typed records. |
 
@@ -62,6 +63,7 @@ credentials, cache and state directories belong to the running process.
 | Commit patch | `GET /repos/{owner}/{repo}/commits/{sha}` with the `vnd.github.patch` media type |
 | Labeled issues/PRs | `GET /repos/{owner}/{repo}/issues?state=...&labels=...` (paginated) |
 | Issue / PR details | `GET /repos/{owner}/{repo}/issues/{number}` or `.../pulls/{number}` |
+| Close an issue / PR | `PATCH` the same endpoint with `state=closed` |
 | Discussion | `GET /repos/{owner}/{repo}/issues/{number}/comments` (paginated, also for PRs) |
 | PR patch | `GET /repos/{owner}/{repo}/pulls/{number}` with the `vnd.github.patch` media type |
 
@@ -87,6 +89,7 @@ The provider does not depend on `jq` or GitLab Ultimate.
 | Close/reopen | same `PUT` with `state_event=close` or `reopen` only |
 | Labeled sources | separate paginated issue and merge-request lists with `state=all` |
 | Source details | `GET /projects/{path}/issues/{iid}` or `.../merge_requests/{iid}` |
+| Close an issue / MR | `PUT` the same endpoint with `state_event=close` |
 | Notes | `GET .../{iid}/notes?sort=asc` (paginated) |
 | MR diffs | `GET .../merge_requests/{iid}/diffs` (paginated) |
 | Commit details/diffs | `GET .../repository/commits/{sha}` and `.../{sha}/diff` |

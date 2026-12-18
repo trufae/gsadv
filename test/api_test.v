@@ -12,6 +12,8 @@ case "$*" in
   *security-advisories*)
     printf "GHSA-test\tdraft\t-\thigh\tExample\tabcdef1234\thttps://github.com/org/project/issues/7\t\t1.2\tparser: < 1.2\n" ;;
   *releases*) printf "v1.2\treleased\n" ;;
+  *"POST repos/org/project/issues/8/comments"*) printf "https://github.com/org/project/pull/8#issuecomment-1\n" ;;
+  *"PATCH repos/org/project/pulls/8"*) printf "8\n" ;;
   *"issues?state=open"*)
     printf "https://github.com/org/project/issues/7\t7\tissue\topen\tExample\t3\t2026-01-02\talice\n"
     printf "https://github.com/org/project/pull/8\t8\tPR\topen\tPatch\t0\t2026-01-03\tbob\n" ;;
@@ -62,6 +64,17 @@ fn test_standalone_repository_api() ! {
 	} else {
 		assert err.msg().contains('does not belong')
 	}
+	if _ := repo.close_tracker(target, '') {
+		assert false, 'closed an issue from another repository'
+	} else {
+		assert err.msg().contains('does not belong')
+	}
+	if _ := repo.close_tracker(repo.source('abcdef')!, 'No comment on commits') {
+		assert false, 'closed a commit'
+	} else {
+		assert err.msg().contains('expected an issue or PR/MR')
+	}
+	repo.close_tracker(repo.discussion_source('8', .pulls)!, 'Thanks for the patch.')!
 	check_delivery(repo, query)!
 	check_draft(repo, dir, issues[0].url)!
 }

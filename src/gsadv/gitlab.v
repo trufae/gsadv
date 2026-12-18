@@ -350,6 +350,10 @@ fn (api GitLab) update_source_field(s Source, field SourceField, value string) !
 	api.send('PUT', api.source_path(s), json2.encode({field.str(): value}))!
 }
 
+fn (api GitLab) close_tracker(s Source) ! {
+	api.send('PUT', api.source_path(s), json2.encode({'state_event': 'close'}))!
+}
+
 fn (api GitLab) pr_diff(ref string) !string {
 	return api.diff('${api.project()}/merge_requests/${ref}/diffs?per_page=100')
 }

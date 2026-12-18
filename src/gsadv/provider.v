@@ -19,6 +19,7 @@ interface Forge {
 	pr_chat_details(s Source) !PrChatDetails
 	create_fix_pr(base string, head string, title string, body string) !string
 	comment(s Source, body string) !string
+	close_tracker(s Source) !
 	create_advisory(a Advisory) !string
 	write_advisory(id string, a Advisory) !
 	set_state(id string, state string) !
@@ -189,6 +190,17 @@ pub fn (api Repository) comment(s Source, body string) !string {
 	url := api.forge().comment(s, body)!
 	invalidate_pr_comments(s)
 	return url
+}
+
+// Post first so a failed comment never silently closes the discussion.
+pub fn (api Repository) close_tracker(s Source, body string) ! {
+	api.check_source(s, true)!
+	text := body.trim_space()
+	if text != '' { api.comment(s, text)! }
+	api.forge().close_tracker(s) or {
+		if text != '' { return error('Comment posted, but closing failed. Retry without the comment. ${err}') }
+		return err
+	}
 }
 
 pub fn (api Repository) pr_diff(ref string) !string {

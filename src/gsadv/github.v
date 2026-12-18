@@ -151,6 +151,10 @@ fn (api GitHub) update_source_field(s Source, field SourceField, value string) !
 	api.send('PATCH', api.source_path(s), json2.encode({payload_field: value}), '.number')!
 }
 
+fn (api GitHub) close_tracker(s Source) ! {
+	api.send('PATCH', api.source_path(s), json2.encode({'state': 'closed'}), '.number')!
+}
+
 fn (api GitHub) pr_diff(ref string) !string {
 	return api.request_diff('repos/${api.repo}/pulls/${ref}', 'diff')
 }
