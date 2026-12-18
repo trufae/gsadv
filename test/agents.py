@@ -171,7 +171,7 @@ esac
             ui.expect('Agents')
             ui.send('H\t')
             ui.expect('Fixture issue')
-            ui.send('S')
+            ui.send('\x06')
             ui.expect('Current checkout')
             choices = ui.expect('b worktree background')
             assert 'Foreground' in choices

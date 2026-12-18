@@ -32,8 +32,8 @@ Views, switched forward with `tab` and backward with `shift-tab`:
 The issues and PRs/MRs tabs keep their own state filter, search, selection and scroll
 position. They request open items at startup. Press `f` for closed items or `F` for
 all states from the default view. On GitHub, `closed` includes merged and unmerged PRs.
-GitLab MRs also have a merged filter. The list footer shows `f/F` in tabs with
-multiple states.
+GitLab MRs also have a merged filter. These keys work in lists, split previews
+and Actions wherever the tab has multiple states.
 
 At 72 columns or more the lists include **UPDATED** (YYYY-MM-DD) and **AUTHOR**.
 In narrower terminals the selected row's date and author appear in the status line.
@@ -71,11 +71,12 @@ Keys:
 | `M` | squash the selected PR/MR locally with AI, or compose a comment in Issues |
 | `D` | compose an issue or PR/MR comment in `$EDITOR` from the list or split preview, then confirm posting |
 | `X` | close the selected open issue or PR/MR. Type an optional comment, press Enter and confirm with `y`. Esc cancels. |
-| `Q` | draft a quick PR/MR review from the description and diff |
+| `Q` | draft a quick PR/MR review, or quickfix the selected report using its suggested patch |
 | `A` in PRs/MRs | open an interactive AI chat in a new worktree at the request head |
 | `T` in GitHub Issues / PRs | classify the item with AI, then review and confirm label additions |
 | `W` | open the selected PR/MR's merge run in Agents |
-| `S` | implement the selected issue locally with the configured agent |
+| `Ctrl+F` | fix the selected issue, report or follow-up with the configured agent |
+| `S` | sort Reports or Advisories |
 | `R` | investigate issue requirements and draft a recommendation, or review a PR/MR for its contributor |
 | `u` | show Unstaged reviews for the selected issue or PR/MR |
 | `e` / `p` / `d` in Unstaged | edit, submit with confirmation, or discard the selected draft |
@@ -95,7 +96,7 @@ Keys:
 | `p` | confirm publishing a draft advisory, including from the Actions menu for a linked commit |
 | `x` | close the selected or linked advisory or disclosure after confirmation |
 | `s` | show lifecycle, CVE, private-report status, timestamps and URL |
-| `f` / `F` | cycle all / triage / draft / published / closed forward / backward, wrapping at either end |
+| `f` / `F` | cycle the current tab's state filter forward / backward, wrapping at either end |
 | `/` | enter a case-insensitive text filter for the current list; empty input clears it |
 | `,` | edit project settings, including the shared issues/PRs/MRs label |
 | `Ctrl+R` | reload the current queries and local Git status |
@@ -180,8 +181,8 @@ Remote previews wait briefly for the selection to settle. Full-screen views reus
 recent preview data when available, and `Ctrl+R` clears it. Completed actions
 refresh the affected lists and checkout status.
 
-The Issues action menu offers `D`, `S`, `R` and `B` even for issues without a
-linked advisory. `S` runs in a checkout with a remote for the issue's repository.
+The Issues action menu offers `D`, `Ctrl+F`, `R` and `B` even for issues without a
+linked advisory. `Ctrl+F` runs in a checkout with a remote for the issue's repository.
 The agent follows `AGENTS.md`, makes changes in the working tree and shows a summary.
 `R` uses the issue discussion, code and `AGENTS.md` to recommend an approach.
 `B` searches the same project's tracker, including closed issues, and proposes

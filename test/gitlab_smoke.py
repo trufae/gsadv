@@ -1000,7 +1000,7 @@ if path.name == 'view.md':
         assert '2026-11-30' in issues and '@reporter' in issues
         os.write(master, b'a')
         menu = until('Choose a key')
-        assert 'D post a discussion comment' in menu and 'S implement the issue locally' in menu
+        assert 'D post a discussion comment' in menu and 'Ctrl+F implement the issue locally' in menu
         assert 'R investigate requirements' in menu and 'B find related issues' in menu
         os.write(master, b'R')
         until('AI run [Investigate this issue and draft a comment]')
@@ -1114,8 +1114,8 @@ if path.name == 'view.md':
         until('[Follow-ups 3 (all)]')
         os.write(master, b'a')
         menu = until('Choose a key')
-        assert 'f fix locally with AI' in menu and 'o view its RESULT.md' in menu, menu
-        os.write(master, b'f')
+        assert 'Ctrl+F fix locally with AI' in menu and 'o view its RESULT.md' in menu, menu
+        os.write(master, b'\x06')
         until('AI run [')
         os.write(master, b'e')
         until('Extra context:')
@@ -1141,6 +1141,8 @@ if path.name == 'view.md':
         until('[Follow-ups 1 (fixed)]')
         os.write(master, b'h')
         until('[Reports 1 (all)]')
+        os.write(master, b'a')
+        until('f next state')
         os.write(master, b'f')
         until('[Reports 0 (critical)]')
         os.write(master, b'P')
@@ -1170,6 +1172,10 @@ if path.name == 'view.md':
         split = until('<path> save')
         assert '[Reports 1 (all)]' in split and 'Preview ANT-2026-QUICKFIX' in split, split
         assert '\x1b[1;36mViewer heading' in split, split
+        os.write(master, b'\x06')
+        until('AI run [Fix report with AI]')
+        os.write(master, b'q')
+        until('Viewer heading')
         os.write(master, b'\x1b[6~')
         moved = until('<path> save')
         pos = re.search(r'\x1b\[12;1H\x1b\[0mScroll line (\d+)', moved)
@@ -1256,8 +1262,8 @@ if path.name == 'view.md':
         until('[Reports 1 (all)]')
         os.write(master, b'a')
         menu = until('Choose a key')
-        assert 'f fix with AI and choose commit options' in menu and 'F quickfix with AI' in menu and 'x confirm' not in menu, menu
-        os.write(master, b'f')
+        assert 'Ctrl+F fix with AI and choose commit options' in menu and 'Q quickfix with AI' in menu and 'x confirm' not in menu, menu
+        os.write(master, b'\x06')
         launch = until('Commit, push and open a PR/MR')
         default_agent = f'a  Agent        {tui_env["GSADV_AI"]}'
         assert default_agent in launch, launch
@@ -1303,7 +1309,7 @@ if path.name == 'view.md':
         os.write(master, b'a')
         until('Choose a key')
         (root / 'fail-agent').touch()
-        os.write(master, b'F')
+        os.write(master, b'Q')
         launch = until('Commit locally only')
         assert default_agent in launch, launch
         os.write(master, b'o')

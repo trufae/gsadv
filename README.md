@@ -101,7 +101,9 @@ The list footer shows navigation, filters and how to open Actions. Press `a` in
 any tab or split preview for the actions panel. Move with the arrows and press
 Enter, or use the displayed keys. The panel and `?` help show actions that apply
 to the selection. Use `/` to filter by text or `=` to choose a state wherever the
-tab supports state filters. Both work from the list and split preview. A commit
+tab supports state filters. Use `f` and `F` to cycle states in lists, split
+previews and Actions. `Ctrl+F` starts a fix in Issues, Reports and Follow-ups.
+Use `Q` for quickfix in Reports or quick review in PRs/MRs. A commit
 linked to a draft GitHub advisory offers `p publish` in Actions. Select it to
 open the publish confirmation. Use `V` to open an advisory linked to a source
 and `Y` to review it with AI.
@@ -136,10 +138,10 @@ confirmation before saving.
 Press `X` on an open issue or PR/MR to close it from the list or preview.
 Type a comment or leave it blank, press Enter, then confirm with `y`.
 Esc cancels. Lowercase `x` controls the linked advisory or disclosure.
-In Issues, `S` asks the agent to implement the issue in the
+In Issues, `Ctrl+F` asks the agent to implement the issue in the
 local checkout, `R` investigates requirements against `AGENTS.md` and drafts a
 recommendation, and `B` searches for related issues and drafts useful cross-references.
-`S` leaves edits in the working tree. Press `D` in the Issues or PRs/MRs list or
+The agent leaves edits in the working tree. Press `D` in the Issues or PRs/MRs list or
 split preview to write a comment in `$EDITOR`, then confirm posting. In Issues,
 `M` also opens the comment editor.
 In the PRs/MRs tab, `R` asks the AI to review the selected pull/merge request for its
@@ -349,8 +351,8 @@ stay open unless marked fixed or invalid.
 On macOS, offloaded reports appear by directory name as soon as they are found.
 Opening one downloads it and makes its title, severity and other fields available.
 
-Press `a` to open the Actions menu. `f` in that menu, or
-`gsadv fix <REPORT.md> [context]`, asks the AI agent to confirm the bug from
+Press `Ctrl+F` from the list, split preview or Actions menu, or run
+`gsadv fix <REPORT.md> [context]` to ask the AI agent to confirm the bug from
 source and existing evidence. The agent checks a confirmed fix with ordinary
 builds and regression tests and creates one commit. Its subject ends in
 `##crash`, `##sandbox`, `##security` or `##vuln` and the third line reads
@@ -390,7 +392,7 @@ it. Press `u` at the failure prompt to read the summary. To finish the checks
 and commit in the same Claude conversation, press `c` or run
 `gsadv continue <recovery-directory>`. The original publication choice still applies.
 
-`F` in the Actions menu, or `gsadv quickfix <REPORT.md> [context]`, checks the
+`Q` in Reports, or `gsadv quickfix <REPORT.md> [context]`, checks the
 reported issue and suggested patch by reading the source. If inspection confirms
 the issue and the patch addresses it, the agent applies and commits the patch
 locally and writes `ADVISORY.md` using the evidence already in the finding
@@ -454,7 +456,7 @@ to open it. Each bullet gets its own row, and inline entries such as
 tasks are skipped.
 
 Press Enter to preview an item and `o` to open its full `RESULT.md`. The Actions
-menu (`a`) includes `f` to ask the configured AI agent for a fix to the selected
+menu (`a`) includes `Ctrl+F` to ask the configured AI agent for a fix to the selected
 item. Review the edits in your Git working tree. You can also run
 `gsadv follow-up <RESULT.md> <item number> [context]` from the checkout. The item
 number appears in the preview. Use `m` then `f` to mark an item fixed in a

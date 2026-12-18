@@ -11,16 +11,31 @@ struct TuiAction {
 	detail string
 }
 
+const tui_fix_key = '\x06'
+
 fn action_rows(group string, items ...string) []TuiAction {
 	return items.map(TuiAction{
-		key: if it.starts_with('Ctrl+R ') { '\x12' } else { it.all_before(' ') }
+		key: match it.all_before(' ') {
+			'Ctrl+F' { tui_fix_key }
+			'Ctrl+R' { '\x12' }
+			else { it.all_before(' ') }
+		}
 		label: it.all_after_first(' ')
 		group: group
 	})
 }
 
 fn (action TuiAction) hint() string {
-	return '${if action.key == '\x12' { 'Ctrl+R' } else { action.key }} ${action.label}'
+	name := match action.key {
+		tui_fix_key { 'Ctrl+F' }
+		'\x12' { 'Ctrl+R' }
+		else { action.key }
+	}
+	return '${name} ${action.label}'
+}
+
+fn (action TuiAction) accepts(k string) bool {
+	return action.key == k || (action.key == '=' && k in ['f', 'F'])
 }
 
 struct TuiActionContext {
@@ -58,12 +73,12 @@ fn tui_actions(api Repository, ctx TuiActionContext) []TuiAction {
 				if os.is_file(gsadv.advisory_path(path)) { actions << action_rows('View', 'd view ADVISORY.md') }
 				if os.is_file(gsadv.wip_path(path)) { actions << action_rows('View', 'w view WIP.txt') }
 				if os.is_file(gsadv.similar_path(path)) { actions << action_rows('View', 's view SIMILAR.md') }
-				if connected { actions << action_rows('AI', 'f fix with AI and choose commit options', 'F quickfix with AI using the suggested patch', 'b find similar bugs') }
+				if connected { actions << action_rows('AI', 'Ctrl+F fix with AI and choose commit options', 'Q quickfix with AI using the suggested patch', 'b find similar bugs') }
 				actions << action_rows('Edit', 'e edit REPORT.md', 't move to the attic')
 			}
 			tui_follow_ups {
 				actions << action_rows('View', 'v view this item', 'o view its RESULT.md', 'O open parent report')
-				actions << action_rows('AI', 'f fix locally with AI (leaves edits for review)')
+				actions << action_rows('AI', 'Ctrl+F fix locally with AI (leaves edits for review)')
 			}
 			tui_unstaged {
 				actions << action_rows('View', 'v preview draft', 'O open source')
@@ -106,7 +121,7 @@ fn tui_actions(api Repository, ctx TuiActionContext) []TuiAction {
 					}
 				}
 				if view == 2 {
-					actions << action_rows('AI', 'S implement the issue locally with AI', 'R investigate requirements and draft a comment', 'B find related issues and draft cross-references')
+					actions << action_rows('AI', 'Ctrl+F implement the issue locally with AI', 'R investigate requirements and draft a comment', 'B find related issues and draft cross-references')
 				}
 				if view == 3 {
 					actions << action_rows('AI', 'M merge with AI locally', 'Q quick review from description and diff', 'R review for the contributor', 'A open AI chat in a PR/MR worktree')
@@ -145,7 +160,7 @@ fn tui_actions(api Repository, ctx TuiActionContext) []TuiAction {
 	if view == tui_unstaged && ctx.draft_source != '' && selected.len == 0 { actions << action_rows('View', 'O return to source') }
 	actions << action_rows('Filter', '/ filter text')
 	if view in [0, 4] { actions << action_rows('Filter', 'S sort by last worked on or priority') }
-	if ctx.state_count > 1 { actions << action_rows('Filter', '= choose state') }
+	if ctx.state_count > 1 { actions << action_rows('Filter', '= choose state (f next state, F previous state)') }
 	if view == tui_agents { actions << action_rows('Filter', 'P toggle current project') }
 	actions << action_rows('Project', ', settings', 'Ctrl+R reload', '? help')
 	return actions
@@ -188,7 +203,7 @@ fn action_panel(title string, detail string, actions []TuiAction, initial ...int
 		match pressed {
 			'\n', '\r' { return ordered[selection].key }
 			'q', '\x1b', '\x03', '\x04' { return '' }
-			else { if ordered.any(it.key == pressed) { return pressed } }
+			else { if ordered.any(it.accepts(pressed)) { return pressed } }
 		}
 	}
 	return ''
