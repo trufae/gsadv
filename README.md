@@ -238,7 +238,11 @@ its source. `P` filters Agents to this project.
 Press `L` to jump to **Failed**, even after restarting gsadv. It lists failed,
 interrupted and lost agent runs. Use `v` for the log, `r` to resume saved work
 without running the AI, or `T` to retry. For a merge, `r` inspects the squash
-and saved reply. Recovery actions require the saved files. Press `h` for all Agents.
+and saved reply. Press `T` on a failed merge to reopen the launch panel
+with its saved repository, agent, instructions and commit mode. A retry
+fetches the PR/MR again. If the squash already committed and its follow-up
+failed, use `r` to inspect the remaining changes. Recovery actions require
+the saved files. Press `h` for all Agents.
 Use `+` on a report or commit that has an `ADVISORY.md` to import it directly.
 
 In extra-context prompts, forms, and viewer commands, use Left/Right to move and

@@ -310,6 +310,7 @@ fn tui_workflow(api Repository, launch WorkflowLaunch) !string {
 	if args[0] == 'pr-merge' { env['_GSADV_MERGE_BRANCH'] = launch.branch }
 	repo_args := if api.repo == '' { []string{} } else { ['--provider', api.provider, '-r', api.url()] }
 	mut process := os.new_process(os.executable())
+	if launch.cwd != '' { process.set_work_folder(launch.cwd) }
 	process.set_args([...repo_args, args[0], ...options, '--', ...args[1..]])
 	process.set_environment(env)
 	process.wait()
@@ -342,7 +343,7 @@ struct WorkflowResult {
 }
 
 // Run a workflow and, with pause, keep its output on screen until it is acknowledged.
-// A failure is repeated in red and can be retried or resumed without the AI.
+// On failure the user can edit the launch, retry or resume saved work.
 fn workflow_pause(api Repository, pause bool, args ...string) !WorkflowResult {
 	return workflow_pause_options(api, pause, [], ...args)
 }
@@ -395,14 +396,15 @@ fn retry_workflow(api Repository, launch WorkflowLaunch, msg string, resume stri
 	agent := if launch.agent == '' { gsadv.project_setting('ai') } else { launch.agent }
 	keep := !merge && resume != '' && agent == gsadv.agents[0]
 		&& claude_session(os.join_path(resume, 'claude.jsonl')) != ''
-	separate := merge && !launch.settings.worktree
-	unfinished := separate && unfinished_squash()
-	mut hints := ['r retry']
+	committed := merge && resume != '' && os.is_file(os.join_path(resume, 'squash.commit'))
+	separate := merge && !committed && !launch.settings.worktree
+	unfinished := separate && launch.unfinished_squash()
+	mut hints := if committed { []string{} } else { ['r retry'] }
 	if unfinished { hints[0] = 'r retry after reviewing the destination' }
 	if separate { hints << 'w retry in new worktree (separate branch)' }
 	if resume != '' { hints << if merge { 'u inspect squash' } else { 'u resume without AI' } }
 	if keep { hints << 'c continue with the AI' }
-	if launch.configurable() {
+	if !committed && launch.configurable() {
 		hints << 'T retry options'
 		if launch.settings.isolation != 'box' { hints << 'a change agent' }
 		hints << 'e edit context'
@@ -435,7 +437,10 @@ fn failure_prompt(name string, msg string, hints []string, saved bool) string {
 	for line in msg.split_into_lines() {
 		if !saved || !line.starts_with('Resume without AI:') { println(line) }
 	}
-	if saved { println(term.cyan('Later: L opens Failed · r resume or inspect · T retry')) }
+	if saved {
+		println(term.cyan('Later: L opens Failed · r resume or inspect' +
+			if hints.any(it.starts_with('T ')) { ' · T retry' } else { '' }))
+	}
 	for hint in hints {
 		println(term.bold(term.cyan(hint.all_before(' '))) + ' ' + hint.all_after_first(' '))
 	}
@@ -1662,6 +1667,19 @@ fn tui(label_override ?string) {
 			match k {
 				'T' {
 					if !entry_actions.any(it.key == 'T') { status = 'No saved task to retry'; continue }
+					if pending_action != '' { continue }
+					if entry[2] == 'pr-merge' {
+						cooked()
+						outcome := retry_saved_merge(id_run) or { status = err.msg(); WorkflowResult{} }
+						raw()
+						job_started = outcome.state == .detached
+						if outcome.change == 'git' {
+							loader.request(api, .git_status, true)
+							loader.request(api, .commits, true)
+						}
+						agents_checked = time.now().add(-time.second)
+						continue
+					}
 					if tui_dialog('Retry ${entry[2]} ${entry[3]} in ${entry[7]}? [y/N]') != 'y' { continue }
 					retry := retry_agent_run(id_run) or { status = err.msg(); continue }
 					agent_focus = retry.id

@@ -9,6 +9,7 @@ struct WorkflowLaunch {
 	args []string
 	agent string
 	branch string
+	cwd string
 	settings LaunchSettings
 }
 
@@ -84,9 +85,41 @@ fn choose_run_agent(current string) ?string {
 	return selected.trim_space()
 }
 
-fn unfinished_squash() bool {
-	git_dir := pr_merge_git('rev-parse', '--absolute-git-dir') or { return false }
+fn (run WorkflowLaunch) checkout() string {
+	return if run.cwd == '' { os.getwd() } else { run.cwd }
+}
+
+fn (run WorkflowLaunch) unfinished_squash() bool {
+	git_dir := pr_merge_git('-C', run.checkout(), 'rev-parse', '--absolute-git-dir') or { return false }
 	return os.is_file(os.join_path(git_dir, 'SQUASH_MSG'))
+}
+
+// A merge prompt contains a checkout, base and PR head from the previous
+// attempt. Regenerate it from the saved context in the original repository.
+fn retry_saved_merge(id string) !WorkflowResult {
+	previous := gsadv.agent_status(gsadv.agent_run_dir(id)!)!
+	if previous.kind != 'pr-merge' || previous.state !in tui_failed_states { return error('Select a failed merge') }
+	session := gsadv.read_edit_session(previous.recovery)!
+	root := pr_merge_git('-C', session.cwd, 'rev-parse', '--show-toplevel')!
+	if session.cwd == '' || os.real_path(root) != session.cwd { return error('Original merge checkout is unavailable') }
+	if previous.worktree == '' && pr_merge_git('-C', root, 'branch', '--show-current')! != previous.branch {
+		return error('The branch in ${root} changed. Open M on the PR/MR to choose a new destination.')
+	}
+	api := gsadv.repository_location(session.repo, session.provider, session.host)!
+	ctx := os.read_file(os.join_path(previous.recovery, 'original.md'))!
+	run := WorkflowLaunch{
+		args: ['pr-merge', session.id, ctx]
+		agent: previous.agent
+		cwd: session.cwd
+		settings: LaunchSettings{
+			background: previous.detached
+			worktree: previous.worktree != ''
+			follow_up_commit: session.follow_up_commit
+			isolation: if previous.isolation.kind == '' { 'default' } else { 'sandbox' }
+		}
+	}
+	launch := workflow_launch(api, run, 'T') or { return WorkflowResult{} }
+	return run_workflow_launch(api, launch, true)
 }
 
 fn workflow_launch(api gsadv.Repository, run WorkflowLaunch, retry_key string) ?WorkflowLaunch {
@@ -94,7 +127,7 @@ fn workflow_launch(api gsadv.Repository, run WorkflowLaunch, retry_key string) ?
 	args := run.args
 	command := args[0]
 	mut launch := run.settings
-	unfinished := command == 'pr-merge' && retry_key != '' && unfinished_squash()
+	unfinished := command == 'pr-merge' && retry_key != '' && run.unfinished_squash()
 	if unfinished { launch.worktree = true }
 	if retry_key == '' {
 		launch = launch_settings()
@@ -122,7 +155,7 @@ fn workflow_launch(api gsadv.Repository, run WorkflowLaunch, retry_key string) ?
 	mut agent_override := run.agent
 	report_fix := command in ['fix', 'quickfix']
 	ant_fix := command == 'fix' && is_ant_report(gsadv.report_id(args[1]))
-	branch_lookup := os.exec(['git', 'branch', '--show-current'])
+	branch_lookup := os.exec(['git', '-C', run.checkout(), 'branch', '--show-current'])
 	branch := if branch_lookup.exit_code == 0 { branch_lookup.output.trim_space() } else { '' }
 	title := match command {
 		'pr-merge' { 'Merge with AI locally' }
@@ -189,6 +222,7 @@ fn workflow_launch(api gsadv.Repository, run WorkflowLaunch, retry_key string) ?
 		}
 		if box_merge { lines.insert(0, 'Choose local isolation with s to merge.') }
 		if unfinished { lines.insert(0, 'Unfinished squash in current checkout. Retry in a new worktree to preserve it.') }
+		if run.cwd != '' { lines.insert(0, '   Repository   ${run.cwd}') }
 		top = int_min(int_max(0, top), int_max(0, lines.len - layout.page))
 		screen.draw(list_frame(layout, [term.bold('AI run [${title}]'), args[1] or { '' }],
 			lines[top..int_min(lines.len, top + layout.page)], [key_hints(['Enter start', 'Esc cancel', ', settings', 'j/k scroll'], width)]), w, h)

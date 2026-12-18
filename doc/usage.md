@@ -224,6 +224,10 @@ the changes by hand. Both the checkout and recovery directory are listed by
 gsadv leaves it intact. Press `u` to inspect the tracked files and saved
 reply, or `w` to retry a foreground merge in a new worktree from `HEAD`.
 The new worktree excludes staged and unstaged edits in the original checkout.
+After leaving the screen, press `L` for Failed. Select the run and press
+`r` to inspect it or `T` to review the saved launch options. The panel shows
+the original repository. Enter starts a fresh merge with the selected settings
+and the latest PR/MR head. Retries leave the previous recovery files intact.
 
 ## Typical flow
 

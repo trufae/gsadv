@@ -109,8 +109,9 @@ fn tui_actions(api Repository, ctx TuiActionContext) []TuiAction {
 						&& selected[2] != 'pr-merge' && os.is_file(os.join_path(selected[11], 'claude.jsonl')) {
 						actions << action_rows('Run', 'C continue saved conversation')
 					}
-					if can_resume && selected[1] in tui_failed_states && os.is_file(os.join_path(selected[11], 'prompt.txt')) {
-						actions << action_rows('Run', 'T retry saved task')
+					if can_resume && selected[1] in tui_failed_states && os.is_file(os.join_path(selected[11], 'prompt.txt'))
+						&& !os.is_file(os.join_path(selected[11], 'squash.commit')) {
+						actions << action_rows('Run', if selected[2] == 'pr-merge' { 'T retry merge with launch options' } else { 'T retry saved task' })
 					}
 					actions << action_rows('Run', 'd delete run')
 				}

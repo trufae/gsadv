@@ -401,6 +401,47 @@ def check(binary, root):
     assert retried['agent'] == env['GSADV_AI'] and retried['worktree']
     assert TOPIC + ' and add a test' in (Path(retried['recovery']) / 'prompt.txt').read_text()
     assert git('write-tree') == staged and git('rev-parse', 'HEAD') == base and marker.exists()
+
+    # Reopen a previous failure outside the repo. Use its saved checkout and
+    # context, then launch a new attempt without changing the saved session.
+    with Terminal(binary, root, 'tui', env, size=(140, 30), controlling=True) as ui:
+        ui.expect('Reports')
+        ui.send('L')
+        ui.expect('[Failed ')
+        ui.send('/')
+        ui.expect('Filter text:')
+        ui.send(rejected['id'] + '\n')
+        ui.expect('[Failed 1 (all)]')
+        ui.send('a')
+        actions = ui.expect('Choose a key')
+        assert 'r inspect saved squash' in actions and 'T retry' not in actions, actions
+        ui.send('q')
+        ui.expect('[Failed 1 (all)]')
+        ui.send('/')
+        ui.expect('Filter text:')
+        ui.send(failed['id'] + '\n')
+        ui.expect('[Failed 1 (all)]')
+        ui.expect('r inspect squash')
+        ui.send('r')
+        ui.expect('Left the follow-up unstaged.')
+        ui.expect('Press Enter to return')
+        ui.send('\n')
+        ui.expect('[Failed 1 (all)]')
+        ui.send('T')
+        launch = ui.expect('One squash commit')
+        assert str(repo.resolve()) in launch and TOPIC in launch and 'Background' in launch, launch
+        ui.expect('New worktree, separate branch')
+        ui.send('fo')
+        ui.expect('Squash + follow-up as local author')
+        ui.send('\n')
+        result = ui.expect('Press Enter to return')
+        assert 'Follow-up commit:' in result and 'Separate worktree' in result, result
+        ui.send('\n')
+        ui.expect('[Failed 1 (all)]')
+        ui.send('q')
+        ui.finish()
+    assert git('write-tree') == staged and git('rev-parse', 'HEAD') == base and marker.exists()
+    assert (Path(failed['recovery']) / 'original.md').read_text() == TOPIC
     git('reset', '--hard', base)
 
     # Do not silently adopt a different branch, even at the same commit.
