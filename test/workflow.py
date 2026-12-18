@@ -151,7 +151,7 @@ def run(binary, root, mode='', answer='', args=None, **extra):
         (root / 'saved.json').unlink(missing_ok=True)
     env = os.environ | {
         'PATH': str(root) + os.pathsep + os.environ['PATH'],
-        'TEST_ROOT': str(root), 'TMPDIR': str(root),
+        'TEST_ROOT': str(root), 'TMPDIR': str(root), 'XDG_STATE_HOME': str(root / 'state'),
         'GSADV_AI': 'ai', 'EDITOR': 'editor', 'EDITOR_MODE': mode, 'PAGER': 'viewer-pager',
     } | extra
     result = subprocess.run(

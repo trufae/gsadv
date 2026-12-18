@@ -91,7 +91,7 @@ def main():
             path.chmod(0o700)
         base = {k: v for k, v in os.environ.items() if not k.startswith(('GSADV_', 'GHADV_')) and k not in ('GH_HOST', 'GITLAB_HOST')}
         base.update(PATH=str(root) + os.pathsep + base['PATH'], TEST_ROOT=str(root), TMPDIR=str(root),
-                    GSADV_PROVIDER='github', EDITOR='editor', EDITOR_MODE='fail')
+                    XDG_STATE_HOME=str(root / 'state'), GSADV_PROVIDER='github', EDITOR='editor', EDITOR_MODE='fail')
 
         def check(agent=None, mode='', save=False):
             for name in ('agent-release', 'editor-buffer', 'payload.json', 'saved.json'):

@@ -70,6 +70,7 @@ class Terminal:
             args, stdin=self.slave, stdout=self.slave, stderr=self.slave,
             env=os.environ | {'PATH': str(root) + os.pathsep + os.environ['PATH'],
                               'TEST_ROOT': str(root), 'TMPDIR': str(root), 'XDG_CACHE_HOME': str(root / 'cache'),
+                              'XDG_STATE_HOME': str(root / 'state'),
                               'GSADV_LABEL': '', 'TERM': 'xterm-256color'} | (extra_env or {}),
             cwd=root, start_new_session=True,
             # Make typed Ctrl+C reach the foreground process group, as in a real terminal.
