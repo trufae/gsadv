@@ -70,6 +70,8 @@ def forge():
             print('42')
         elif 'Accept: application/vnd.github.diff' in args:
             record(root, 'diff')
+            if (root / 'fail-diff').exists():
+                sys.exit('fixture diff unavailable')
             print(f'diff --git a/parser b/parser\n@@ -1 +1 @@\n-old\n+patch-generation-{generation}')
         else:
             record(root, 'description')
@@ -213,6 +215,38 @@ def checks(binary, root):
         ui.finish()
 
     (root / 'offline').unlink()
+    with Terminal(binary, root, 'tui', env | {'LESS': '-F'}, size=(140, 30), controlling=True, repo=REPO) as ui:
+        open_pr(ui)
+        ui.send('R')
+        ui.expect('v  View diff')
+        ui.send('ce')
+        ui.expect('Extra context:')
+        ui.send('Check parser compatibility\n')
+        ui.expect('Check parser compatibility')
+        (root / 'fail-diff').touch()
+        ui.send('v')
+        ui.expect('fixture diff unavailable')
+        ui.send('q')
+        ui.expect('v  View diff')
+        (root / 'fail-diff').unlink()
+        previous = counts(root)[3]
+        for _ in range(2):
+            ui.send('v')
+            ui.expect('patch-generation-3')
+            ui.send('q')
+            screen = ui.expect('v  View diff')
+            assert 'Check parser compatibility' in screen and 'New worktree' in screen
+        assert counts(root)[3] == previous + 1
+        assert not list(root.glob('gsadv-view-*'))
+        ui.send('e')
+        ui.expect('Extra context: Check parser compatibility')
+        ui.send(' and tests\n')
+        ui.expect('Check parser compatibility and tests')
+        ui.send('q')
+        ui.expect('[PRs 2 (open)]')
+        ui.send('q')
+        ui.finish()
+
     editor = f"printf '%s\\n' {shlex.quote(COMMENT)} >"
     with Terminal(binary, root, 'tui', env | {'EDITOR': editor}, size=(140, 42), repo=REPO) as ui:
         open_pr(ui)

@@ -68,7 +68,7 @@ fn (launch LaunchSettings) options() []string {
 	return options
 }
 
-fn workflow_launch(args []string, initial []string) ?WorkflowLaunch {
+fn workflow_launch(api gsadv.Repository, args []string, initial []string) ?WorkflowLaunch {
 	command := args[0]
 	if command !in ['review', 'pr-review', 'pr-merge', 'issue-review', 'issue-fix', 'issue-related', 'classify', 'similar',
 		'fix', 'quickfix', 'follow-up'] && !(command == 'new' && args.len > 1) {
@@ -89,6 +89,11 @@ fn workflow_launch(args []string, initial []string) ?WorkflowLaunch {
 		os.system_args(['stty', terminal.output.trim_space()])
 	}
 	mut screen := TuiScreen{}
+	mut review_ref := ''
+	mut review_diff := ''
+	if command in ['pr-review', 'review'] && args.len > 1 && args[1].contains('://') {
+		if source := api.discussion_source(args[1], .pulls) { review_ref = source.ref }
+	}
 	mut default_agent := gsadv.project_setting('ai')
 	mut agent_override := ''
 	report_fix := command in ['fix', 'quickfix']
@@ -133,6 +138,7 @@ fn workflow_launch(args []string, initial []string) ?WorkflowLaunch {
 		mut lines := ['f  Execution    ${mode}', 'c  Checkout     ${where}',
 			's  Isolation    ${launch.isolation}', agent_line,
 			'e  Context      ${if ctx == '' { 'optional' } else { ctx }}']
+		if review_ref != '' { lines << 'v  View diff    q returns to this panel' }
 		background_review := command == 'pr-review' && launch.background
 		if background_review {
 			lines.insert(2, 'o  Posting      ' + if launch.post_review { 'Post final reply automatically' } else { 'Save draft for confirmation' })
@@ -165,6 +171,20 @@ fn workflow_launch(args []string, initial []string) ?WorkflowLaunch {
 			'\x1b', '\x03', '\x04', 'q' { return none }
 			'j', '\x1b[B' { top++ }
 			'k', '\x1b[A' { top-- }
+			'v' {
+				if review_ref == '' { continue }
+				screen.width = 0
+				if review_diff == '' {
+					results := chan TuiPreviewResult{cap: 1}
+					spawn load_preview(api, 3, review_ref, results)
+					diff := wait_for_pr_diff(review_ref, results, gsadv.PrDocument{}) or {
+						if err.code() != 130 { tui_dialog('Could not load diff.\n\n${err}') }
+						continue
+					}
+					review_diff = if diff.text.trim_space() == '' { 'No changes in this diff.' } else { diff.text }
+				}
+				view_review_diff(review_diff, terminal.output.trim_space()) or { tui_dialog('Could not view diff.\n\n${err}') }
+			}
 			'f' { launch.background = !launch.background }
 			'c' { launch.worktree = !launch.worktree }
 			'o' {

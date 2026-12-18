@@ -344,12 +344,7 @@ fn (mut doc DocumentView) edit(cooked_state string) {
 	}
 }
 
-fn edit_document(text string, cooked_state string) !string {
-	dir := gsadv.create_temp_dir('gsadv-view-')!
-	defer { os.rmdir_all(dir) or {} }
-	path := os.join_path(dir, 'view.md')
-	os.write_file(path, text)!
-
+fn with_cooked_terminal(cooked_state string, run fn () !) ! {
 	raw_state := os.exec(['stty', '-g'])
 	if raw_state.exit_code != 0 { return error('could not read the viewer terminal settings') }
 	previous := os.signal_opt(.int, wait_for_workflow)!
@@ -362,11 +357,36 @@ fn edit_document(text string, cooked_state string) !string {
 		os.flush()
 	}
 	if os.system_args(['stty', cooked_state]) != 0 {
-		return error('could not restore the terminal for the editor')
+		return error('could not restore the terminal')
 	}
-	editor := os.getenv('EDITOR').trim_space()
-	code := sh('${if editor == '' { 'vim' } else { editor }} "\$1"', path)
-	if code != 0 { return error('editor exited with status ${code}') }
+	run()!
+}
+
+fn view_review_diff(text string, cooked_state string) ! {
+	with_cooked_terminal(cooked_state, fn [text] () ! {
+		if os.getenv('PAGER').trim_space() != '' || !os.exists_in_system_path('less') {
+			return view_text(text, .diff)
+		}
+		dir := gsadv.create_temp_dir('gsadv-view-')!
+		defer { os.rmdir_all(dir) or {} }
+		path := os.join_path(dir, 'review.diff')
+		os.write_file(path, document_lines(text, .diff).join('\n') + '\n')!
+		// Keep short diffs open until q even when LESS includes -F.
+		code := os.system_args(['less', '-R', '-+F', '--', path])
+		if code != 0 { return error('less exited with status ${code}') }
+	})!
+}
+
+fn edit_document(text string, cooked_state string) !string {
+	dir := gsadv.create_temp_dir('gsadv-view-')!
+	defer { os.rmdir_all(dir) or {} }
+	path := os.join_path(dir, 'view.md')
+	os.write_file(path, text)!
+	with_cooked_terminal(cooked_state, fn [path] () ! {
+		editor := os.getenv('EDITOR').trim_space()
+		code := sh('${if editor == '' { 'vim' } else { editor }} "\$1"', path)
+		if code != 0 { return error('editor exited with status ${code}') }
+	})!
 	return os.read_file(path)
 }
 

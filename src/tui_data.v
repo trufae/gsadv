@@ -342,6 +342,10 @@ fn tui_pr_diff(api Repository, row []string) !TuiPreviewResult {
 	}
 	results := chan TuiPreviewResult{cap: 1}
 	spawn load_pr_document(api, row, .diff, results)
+	return wait_for_pr_diff(row[1], results, cached)
+}
+
+fn wait_for_pr_diff(number string, results chan TuiPreviewResult, cached PrDocument) !TuiPreviewResult {
 	mut screen := TuiScreen{}
 	for {
 		mut result := TuiPreviewResult{}
@@ -351,10 +355,10 @@ fn tui_pr_diff(api Repository, row []string) !TuiPreviewResult {
 			return error(result.err)
 		}
 		w, h := terminal_size()
-		screen.draw(['Loading diff for #${row[1]}...', 'Esc/Ctrl+C/q: back'], w, h)
-		if poll_key(false) in ['\x1b', '\x03', 'q'] { return error('Diff view cancelled') }
+		screen.draw(['Loading diff for #${number}...', 'Esc/Ctrl+C/q: back'], w, h)
+		if poll_key(false) in ['\x1b', '\x03', 'q'] { break }
 	}
-	return error('Diff view cancelled')
+	return error_with_code('Diff view cancelled', 130)
 }
 
 fn tui_download_report(api Repository, entry []string) ![]string {
@@ -386,6 +390,7 @@ fn read_preview(api Repository, view int, ref string) !(string, ViewFormat) {
 	match view {
 		0 { return api.advisory_document(ref)!, .advisory }
 		1 { return gsadv.local_commit_text(ref)!, .diff }
+		3 { return api.pr_diff(ref)!, .diff }
 		4 { return os.read_file(ref)!, .markdown }
 		else { return api.source_text(api.source(ref)!, false)!, .markdown }
 	}

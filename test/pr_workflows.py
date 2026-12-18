@@ -70,6 +70,8 @@ def agent():
     prompt = sys.stdin.read()
     if prompt.startswith('Review pull request') or 'Write a quick review' in prompt:
         assert DESCRIPTION in prompt and DIFF in prompt, prompt
+        if os.environ.get('PR_FIXTURE_CONTEXT'):
+            assert os.environ['PR_FIXTURE_CONTEXT'] in prompt, prompt
         print(os.environ.get('PR_FIXTURE_REVIEW', REVIEW))
         return
     assert TOPIC in prompt and 'git merge --squash' in prompt, prompt
@@ -524,9 +526,10 @@ def check(binary, root):
     assert json.loads(run('review-drafts', '--json')) == []
 
     previous_review = env['PR_FIXTURE_REVIEW']
-    env.update(GSADV_AI_EXECUTION='background', GSADV_AI_QUICK_LAUNCH='confirm',
+    env.update(GSADV_AI_EXECUTION='background', GSADV_AI_QUICK_LAUNCH='confirm', PAGER='',
                PR_FIXTURE_REVIEW='Posted from the launch panel.')
-    with Terminal(binary, repo, 'tui', env, size=(140, 30), controlling=True) as ui:
+    context = 'Check whether the old parser still works.'
+    with Terminal(binary, repo, 'tui', env | {'PR_FIXTURE_CONTEXT': context}, size=(140, 30), controlling=True) as ui:
         ui.expect('Reports')
         ui.send('H\t\t')
         ui.expect('Compatible parser')
@@ -538,6 +541,14 @@ def check(binary, root):
         ui.expect('Save draft for confirmation')
         ui.send('o')
         ui.expect('Post final reply automatically')
+        ui.send('v')
+        ui.expect('+compatible parser')
+        ui.send('q')
+        ui.expect('Post final reply automatically')
+        ui.send('e')
+        ui.expect('Extra context:')
+        ui.send(context + '\n')
+        ui.expect(context)
         ui.send('\n')
         ui.expect('Agent run ')
         ui.expect(env['PR_FIXTURE_REVIEW'])

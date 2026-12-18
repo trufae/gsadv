@@ -105,6 +105,12 @@ Keys:
 ## Agents
 
 The launch panel shows the target, branch, agent and effective launch options.
+For a PR/MR review (`R`, `Q` or `r`), press `v` to inspect the diff before
+launching. Press `q` in `less` to return to the same panel, then `e` to edit
+your review context. Reopening the diff in that panel reuses the first
+successful fetch. A configured `PAGER` takes precedence over `less`. If
+neither is available, gsadv uses its built-in viewer.
+
 Use `f` to toggle foreground/background, `c` to toggle current checkout/worktree,
 `s` to cycle isolation, `p` to select a pmai box and `e` to edit optional context.
 The `w`, `d`, and `b` keys select worktree foreground, current background, and

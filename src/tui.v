@@ -346,7 +346,7 @@ fn workflow_pause(api Repository, pause bool, args ...string) !WorkflowResult {
 }
 
 fn workflow_pause_options(api Repository, pause bool, initial []string, args ...string) !WorkflowResult {
-	launch := workflow_launch(args, initial) or { return WorkflowResult{} }
+	launch := workflow_launch(api, args, initial) or { return WorkflowResult{} }
 	mut cmd := launch.args.clone()
 	mut options := launch.options.clone()
 	for {
