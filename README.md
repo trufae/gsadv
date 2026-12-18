@@ -243,6 +243,11 @@ with its saved repository, agent, instructions and commit mode. A retry
 fetches the PR/MR again. If the squash already committed and its follow-up
 failed, use `r` to inspect the remaining changes. Recovery actions require
 the saved files. Press `h` for all Agents.
+
+For other saved tasks, `T` lets you pick an agent with `a` or edit a copy
+of the saved prompt in `$EDITOR` with `e`. Press `r` to start a new background
+run in the saved checkout. Esc cancels. Retried PR/MR reviews save a draft
+unless you select automatic posting again with `o`.
 Use `+` on a report or commit that has an `ADVISORY.md` to import it directly.
 
 In extra-context prompts, forms, and viewer commands, use Left/Right to move and

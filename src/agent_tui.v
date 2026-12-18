@@ -1,6 +1,6 @@
 module main
 
-import gsadv { AgentRun, Repository }
+import gsadv { AgentIsolation, AgentRun, EditSession, Repository }
 import os
 import term
 import time
@@ -9,6 +9,57 @@ fn agent_tui_rows(runs []AgentRun) [][]string {
 	return runs.map([it.id, it.state, it.kind, it.target, it.project, it.agent, it.isolation.describe(),
 		it.cwd, it.started.str(), it.finished.str(), gsadv.agent_draft_id(it), it.recovery, it.isolation.kind, it.source_key,
 		term.strip_ansi(it.message.all_before('\n')).replace('\r', ' ')])
+}
+
+// A retry gets a new recovery directory. Edits and agent selection leave the
+// previous attempt untouched, including when the user cancels this panel.
+fn retry_saved_task(id string, cooked_state string) !string {
+	previous := gsadv.agent_status(gsadv.agent_run_dir(id)!)!
+	if previous.state !in tui_failed_states || previous.kind == 'pr-merge' {
+		return error('Select a failed or interrupted task to retry')
+	}
+	session := gsadv.read_edit_session(previous.recovery)!
+	orig := os.read_file(os.join_path(previous.recovery, 'original.md'))!
+	saved := os.read_file(os.join_path(previous.recovery, 'prompt.txt'))!
+	mut prompt := saved
+	mut agent := previous.agent
+	mut isolation := session.isolation
+	mut post := false
+	for {
+		mut actions := action_rows('', 'r retry in background', if prompt == saved {
+			'e edit saved prompt in $EDITOR'
+		} else { 'e edit revised prompt in $EDITOR' })
+		if isolation.kind != 'pmai-box' { actions << action_rows('', 'a change agent (${agent})') }
+		if session.kind == 'pr-review' {
+			actions << action_rows('', if post { 'o post final reply automatically' } else { 'o save draft for confirmation' })
+		}
+		where := [previous.cwd, isolation.describe()].filter(it != '').join(' · ')
+		match action_panel('Retry ${previous.kind} ${previous.target}', where, actions) {
+			'e' {
+				edited := edit_document(prompt, cooked_state) or { tui_dialog(err.msg()); continue }
+				if edited.trim_space() != '' { prompt = edited }
+			}
+			'a' {
+				choice := choose_run_agent(agent) or { continue }
+				if isolation.kind in ['codex', 'claude-bash'] {
+					if choice !in [gsadv.agents[0], gsadv.agents[1]] {
+						tui_dialog('The saved sandbox supports the Claude and Codex presets.')
+						continue
+					}
+					isolation = AgentIsolation{kind: if choice == gsadv.agents[0] { 'claude-bash' } else { 'codex' }}
+				}
+				agent = choice
+			}
+			'o' { post = !post }
+			'r' {
+				retry := EditSession{...session, agent: agent, isolation: isolation, post_review: post}
+				run := start_detached_agent(gsadv.start_session(retry, orig, prompt)!)!
+				return run.id
+			}
+			else { return '' }
+		}
+	}
+	return ''
 }
 
 fn agent_tui_row(entry []string) string {

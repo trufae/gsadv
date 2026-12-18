@@ -117,15 +117,6 @@ fn start_detached_agent(dir string) !AgentRun {
 	}
 }
 
-fn retry_agent_run(id string) !AgentRun {
-	previous := gsadv.agent_status(gsadv.agent_run_dir(id)!)!
-	if previous.state !in ['failed', 'interrupted', 'lost'] { return error('Select a failed or interrupted run to retry') }
-	session := gsadv.read_edit_session(previous.recovery)!
-	orig := os.read_file(os.join_path(previous.recovery, 'original.md'))!
-	prompt := os.read_file(os.join_path(previous.recovery, 'prompt.txt'))!
-	return start_detached_agent(gsadv.start_session(EditSession{...session, agent: previous.agent}, orig, prompt)!)
-}
-
 fn ask_ai(dir string, advisory bool, edits bool, tee string, add_dir string, resume string) !AgentRun {
 	path, initial := create_agent_run(dir, false, AgentInvocation{advisory, edits, tee, add_dir, resume})!
 	mut log := os.open(os.join_path(path, gsadv.agent_progress))!

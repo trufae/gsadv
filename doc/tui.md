@@ -164,6 +164,14 @@ Agents and keeps its own filters. Press `r` to resume a saved task without
 AI or inspect a failed squash. Use `v` for the log if the recovery files
 are no longer available. Press `h` to return to Agents.
 
+In Failed or Agents, `T` opens retry options for a stopped task. For a merge
+this opens the launch panel with the saved context. Other tasks reuse the
+saved checkout and isolation. Press `e` to edit a copy of the full prompt in
+`$EDITOR`, `a` to choose another agent and `r` to retry in the background.
+Pmai boxes keep their agent. Native sandbox runs can switch between Claude
+and Codex. Retried PR/MR reviews default to saving a draft. Use `o` to
+authorize automatic posting for this attempt.
+
 | Key | Action |
 | --- | --- |
 | Enter | preview the live progress below the list |

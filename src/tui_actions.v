@@ -111,7 +111,7 @@ fn tui_actions(api Repository, ctx TuiActionContext) []TuiAction {
 					}
 					if can_resume && selected[1] in tui_failed_states && os.is_file(os.join_path(selected[11], 'prompt.txt'))
 						&& !os.is_file(os.join_path(selected[11], 'squash.commit')) {
-						actions << action_rows('Run', if selected[2] == 'pr-merge' { 'T retry merge with launch options' } else { 'T retry saved task' })
+						actions << action_rows('Run', if selected[2] == 'pr-merge' { 'T retry merge with launch options' } else { 'T retry with agent and prompt options' })
 					}
 					actions << action_rows('Run', 'd delete run')
 				}

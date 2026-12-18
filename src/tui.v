@@ -1680,9 +1680,7 @@ fn tui(label_override ?string) {
 						agents_checked = time.now().add(-time.second)
 						continue
 					}
-					if tui_dialog('Retry ${entry[2]} ${entry[3]} in ${entry[7]}? [y/N]') != 'y' { continue }
-					retry := retry_agent_run(id_run) or { status = err.msg(); continue }
-					agent_focus = retry.id
+					agent_focus = retry_saved_task(id_run, saved) or { status = err.msg(); continue }
 				}
 				'O' {
 					next_view, next_sel := tui_locate_source(if entry[13] == '' { entry[3] } else { entry[13] }, entries_by_view, visible) or {

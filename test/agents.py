@@ -180,6 +180,42 @@ esac
             ui.send('qq')
             ui.finish()
         assert len(json.loads(run('agents', '--json'))) == 1
+        prompt = Path(job['recovery']) / 'prompt.txt'
+        original = prompt.read_text()
+        editor = root / 'edit-prompt'
+        editor.write_text('#!/bin/sh\necho "Revised instructions" >> "$1"\n')
+        editor.chmod(0o700)
+        with Terminal(binary, repo, 'tui', env | {'EDITOR': str(editor)}, size=(140, 30), controlling=True) as ui:
+            ui.expect('Reports')
+            ui.send('L')
+            ui.expect('T retry')
+            ui.send('T')
+            ui.expect('e edit saved prompt')
+            ui.send('e')
+            ui.expect('e edit revised prompt')
+            ui.send('q')
+            ui.expect('[Failed 1 (all)]')
+            assert prompt.read_text() == original and len(json.loads(run('agents', '--json'))) == 1
+            ui.send('T')
+            ui.expect('e edit saved prompt')
+            ui.send('e')
+            ui.expect('e edit revised prompt')
+            ui.send('a')
+            ui.expect('Choose agent for this run')
+            ui.send('5')
+            ui.expect('Custom agent for this run')
+            ui.send('\x15cat\n')
+            ui.expect('change agent (cat)')
+            ui.send('r')
+            ui.expect('[Agents 2 (all)]')
+            ui.send('q')
+            ui.finish()
+        retried = json.loads(run('agents', '--json'))[0]
+        run('agent-log', retried['id'], '--follow')
+        assert job_info(retried)['state'] == 'completed' and retried['agent'] == 'cat'
+        assert 'Revised instructions' in (Path(retried['recovery']) / 'reply.txt').read_text()
+        assert prompt.read_text() == original
+        run('agent-delete', retried['id'], '--yes')
         run('agent-delete', job['id'], '--yes')
         assert json.loads(run('agents', '--json', cwd=root)) == []
 
