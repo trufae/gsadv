@@ -81,8 +81,9 @@ with the recovery path from `agent-show` to open them. See [agent runs](doc/ai-a
 
 For an opt-in protected run, use `gsadv issue-fix 42 --box <project-or-id> --detach`
 with an enabled pmai project box. Use `--sandbox` to select the configured agent's
-sandbox. In the TUI launch prompt, prefix a choice with `p` for a pmai box or `s`
-for the sandbox. See [protected environments](doc/ai-agent.md#protected-environments).
+sandbox. In the TUI launch panel, `s` cycles through isolation options and
+`p` selects a pmai box when available. Local PR/MR merges do not use boxes.
+See [protected environments](doc/ai-agent.md#protected-environments).
 
 ## Terminal UI
 

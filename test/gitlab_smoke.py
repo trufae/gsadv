@@ -1267,6 +1267,7 @@ if path.name == 'view.md':
         launch = until('Commit, push and open a PR/MR')
         default_agent = f'a  Agent        {tui_env["GSADV_AI"]}'
         assert default_agent in launch, launch
+        assert 'p  Select box' in launch, launch
         os.write(master, b'o')
         until('Commit locally only')
         os.write(master, b'o')

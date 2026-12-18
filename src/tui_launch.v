@@ -148,7 +148,9 @@ fn workflow_launch(api gsadv.Repository, args []string, initial []string) ?Workf
 		}
 		boxed := launch.isolation == 'box' || (launch.isolation == 'sandbox' && pmai_sandbox(agent))
 		box_merge := command == 'pr-merge' && boxed
-		if boxed && !box_merge { lines << 'p  Pmai box     ${launch.box}' }
+		if command != 'pr-merge' {
+			lines << if boxed { 'p  Pmai box     ${launch.box}' } else { 'p  Select box   Pmai project path or box ID' }
+		}
 		lines << 'w worktree foreground   d current background   b worktree background'
 		if report_fix {
 			action := if launch.fix_mode == .edits { 'Leave changes uncommitted' }
