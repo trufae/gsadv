@@ -240,6 +240,9 @@ fn test_claude_session_takes_the_newest_run() ! {
 }
 
 fn test_pr_merge_requires_one_message_per_commit() ! {
+	assert !prompt_pr_single.contains('Blocked: Select the follow-up')
+	assert pr_merge_blocked('Blocked: Select the follow-up commit option (o or --follow-up-commit).', false) == merge_mode_conflict
+	assert pr_merge_blocked('Blocked: Branch changed', false) == 'Blocked: Branch changed'
 	first := 'Commit message:\nApply the parser change'
 	second := '\n\nFollow-up message:\nHandle old syntax'
 	message, follow_up := pr_merge_messages(first + second, true)!
@@ -252,6 +255,8 @@ fn test_pr_merge_requires_one_message_per_commit() ! {
 	}
 	if _, _ := pr_merge_messages(first + second, false) {
 		assert false, 'accepted an unsolicited second commit'
+	} else {
+		assert err.msg() == merge_mode_conflict
 	}
 }
 

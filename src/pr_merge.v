@@ -52,13 +52,23 @@ fn pr_merge_index_git(index string, args ...string) !string {
 	return result.output.trim_right('\r\n')
 }
 
+const merge_mode_conflict = 'One squash commit was selected, but the agent requested two. No commit was made.\n' +
+	'Revise the context with e or choose a separate follow-up with o in the launch panel (--follow-up-commit).'
+
+fn pr_merge_blocked(reply string, split bool) string {
+	if !split && reply.starts_with('Blocked: Select the follow-up commit option') {
+		return merge_mode_conflict
+	}
+	return reply
+}
+
 fn pr_merge_messages(reply string, split bool) !(string, string) {
 	parts := reply.split('\nFollow-up message:\n')
 	message := parts[0].all_after_first('\n').trim_space()
 	if !parts[0].starts_with('Commit message:\n') || message == '' || message.starts_with('```') {
 		return error('The agent did not return a plain commit message')
 	}
-	if !split && parts.len > 1 { return error('A second commit requires --follow-up-commit') }
+	if !split && parts.len > 1 { return error(merge_mode_conflict) }
 	follow_up := if parts.len == 2 { parts[1].trim_space() } else { '' }
 	if split && (follow_up == '' || follow_up.starts_with('```')) {
 		return error('The agent did not return a plain follow-up message')
@@ -236,7 +246,7 @@ fn run_pr_merge(path string, mut run AgentRun, session EditSession) ! {
 	verify_pr_merge_target(checkout, branch, base)!
 	check_pr_merge_operations(git_dir)!
 	reply := os.read_file(os.join_path(dir, 'reply.txt'))!.replace('\r\n', '\n').trim_space()
-	if reply.starts_with('Blocked:') { return error(reply) }
+	if reply.starts_with('Blocked:') { return error(pr_merge_blocked(reply, session.follow_up_commit)) }
 	if pr_merge_git('ls-files', '--unmerged')! != '' { return error('The squash still has unresolved conflicts') }
 	if pr_merge_git('diff', '--name-only', '--ignore-submodules=none')! != '' {
 		return error('The squash has unstaged tracked changes. Review git diff --cached and git diff separately. No commit was made.')

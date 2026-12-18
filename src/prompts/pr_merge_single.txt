@@ -1,3 +1,5 @@
-gsadv will create one local squash commit. Stage all requested edits in that commit.
-If the user requests a separate commit, leave the checkout unchanged and reply only
-with `Blocked: Select the follow-up commit option (o or --follow-up-commit).`
+The user selected one local squash commit. Include requested fixes, tests and conflict
+resolutions in that squash. Return one commit message. General project conventions about
+separate commits and references to other commits do not change this selection.
+Only if the additional instructions below explicitly require a second commit for this
+merge, leave the checkout unchanged and explain the conflict starting with `Blocked:`.
