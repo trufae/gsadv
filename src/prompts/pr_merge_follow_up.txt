@@ -1,0 +1,10 @@
+gsadv saved the original staged tree for the source author's squash. It will commit
+your staged follow-up separately using the local Git author. Inspect the original
+staged diff before editing. Address the requested follow-ups from the discussion or
+the user's instructions. Stage only those changes with git add, including edits to
+files already staged by the squash. Leave no unstaged tracked edits. If the requested
+changes are unclear or cannot be verified or staged, reply only with `Blocked:` and
+the reason. Do not invent cleanups.
+
+After the squash message, put `Follow-up message:` on its own line and write a
+second plain text commit message describing only your changes. Omit all commentary.

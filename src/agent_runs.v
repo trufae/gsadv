@@ -58,6 +58,7 @@ fn create_agent_run(dir string, detached bool, invocation AgentInvocation) !(str
 		isolation: session.isolation
 		recovery: recovery
 		detached: detached
+		follow_up_commit: session.follow_up_commit
 		started: time.now().unix()
 		parent_pid: os.getpid()
 		base_commit: base_revision

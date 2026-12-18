@@ -81,7 +81,7 @@ fn dispatch_cli(cli Cli, api Repository) ! {
 		'review-drafts' { return cli_json(api.review_drafts()!) }
 		'pr-review' { return start_ai_workflow(start_pr_review(api, cli)!, cli) }
 		'pr-chat' { return cmd_pr_chat(api, id, ctx) }
-		'pr-merge' { return start_ai_workflow(start_pr_merge(api, id, ctx)!, cli) }
+		'pr-merge' { return start_ai_workflow(start_pr_merge(api, id, ctx, cli.has('follow-up-commit'))!, cli) }
 		'classify' { return start_ai_workflow(start_tracker_classification(api, id, ctx)!, cli) }
 		'comment' {
 			if file := cli.options['file'] {

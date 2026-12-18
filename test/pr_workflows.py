@@ -17,6 +17,7 @@ PR = 'https://github.com/owner/repo/pull/42'
 MR = 'https://gitlab.com/group/repo/-/merge_requests/42'
 TOPIC = 'Keep the compatible parser behavior'
 SUBJECT = 'Add the compatible parser behavior'
+FOLLOW_UP = 'Handle the review feedback'
 DESCRIPTION = 'The parser should keep accepting fixtures.'
 DIFF = 'diff --git a/parser.txt b/parser.txt\n-old parser\n+compatible parser'
 REVIEW = 'Please include a fixture covering the old parser behavior.'
@@ -48,7 +49,8 @@ def forge():
             print(json.dumps(dict(author='reviewer', created_at='2026-01-01T00:00:01Z',
                                   body=json.loads(posted.read_text())['body'])))
     elif endpoint.startswith('repos/owner/repo/pulls/42/comments?'):
-        return
+        print(json.dumps(dict(author='bob', created_at='2026-01-01T00:00:02Z', body='Keep the old syntax too.',
+                              path='parser.txt', line=1)))
     elif endpoint == 'repos/owner/repo/pulls/42':
         kind = 'diff' if any(f'Accept: application/vnd.github.{fmt}' in args for fmt in ('diff', 'patch')) else 'description'
         with (root / 'reads').open('a') as log:
@@ -81,6 +83,17 @@ def agent():
         assert Path('fixture.txt').read_text() == 'new fixture\n'
         assert subprocess.check_output(['git', 'diff', '--cached', '--name-only'], text=True).splitlines() == [
             'fixture.txt', 'parser.txt']
+        if 'Follow-up message:' in prompt:
+            assert 'Fixture discussion' in prompt and 'Keep the old syntax too.' in prompt, prompt
+            if not os.environ.get('PR_FIXTURE_EMPTY'):
+                parser.write_text('compatible parser and old syntax\n')
+                subprocess.run(['git', 'add', '--', str(parser)], check=True)
+            print(f'Commit message:\n{SUBJECT}\n\nFollow-up message:\n{FOLLOW_UP}')
+            return
+        if os.environ.get('PR_FIXTURE_UNSTAGED'):
+            parser.write_text('unverified cleanup\n')
+            print('Left the follow-up unstaged.')
+            return
         release = Path(os.environ['PR_FIXTURE']) / 'release'
         deadline = time.monotonic() + 20
         print('Waiting for merge test', file=sys.stderr, flush=True)
@@ -120,12 +133,12 @@ def check(binary, root):
     def git(*args, cwd=repo):
         return subprocess.check_output(['git', *args], cwd=cwd, env=env, text=True).strip()
 
-    def check_attribution(cwd=repo):
-        assert git('log', '-1', '--format=%an <%ae>%n%cn <%ce>', cwd=cwd).splitlines() == [
+    def check_attribution(cwd=repo, revision='HEAD'):
+        assert git('log', '-1', '--format=%an <%ae>%n%cn <%ce>', revision, cwd=cwd).splitlines() == [
             'Parser Author <parser@example.invalid>',
             'Fixture <fixture@example.invalid>',
         ]
-        trailers = git('log', '-1', '--format=%(trailers:key=Co-authored-by)', cwd=cwd)
+        trailers = git('log', '-1', '--format=%(trailers:key=Co-authored-by)', revision, cwd=cwd)
         assert trailers.splitlines() == [
             'Co-authored-by: Fixture Author <fixture-author@example.invalid>',
             'Co-authored-by: Fixture Reviewer <reviewer@example.invalid>',
@@ -246,6 +259,85 @@ def check(binary, root):
     assert json.loads(run('agent-show', stopped['id'], '--json'))['state'] == 'interrupted'
     assert git('rev-parse', 'HEAD', cwd=stopped['worktree']) == base
     assert git('diff', '--cached', '--name-only', cwd=stopped['worktree']).splitlines() == ['fixture.txt', 'parser.txt']
+
+    # First run leaves both a staged squash and edits to the same file. A fresh
+    # attempt must preserve both, and inspection should find the first reply.
+    parser.write_text('old parser\n')
+    env['PR_FIXTURE_UNSTAGED'] = '1'
+    failed = json.loads(run('pr-merge', PR, TOPIC, '--detach', '--json'))
+    assert 'unstaged tracked changes' in run('agent-log', failed['id'], '--follow')
+    del env['PR_FIXTURE_UNSTAGED']
+    staged = git('write-tree')
+    marker = repo / '.git' / 'SQUASH_MSG'
+    squash_message = marker.read_bytes()
+    retry = run('pr-merge', PR, TOPIC, expected=1)
+    assert failed['id'] in retry and '--worktree' in retry, retry
+    retry_dir = retry.split('Recovery files: ')[1].splitlines()[0]
+    saved = run('resume', retry_dir)
+    assert 'MM parser.txt' in saved and 'Left the follow-up unstaged.' in saved, saved
+    assert failed['id'] not in run('pr-merge', '43', TOPIC, expected=1)
+
+    with Terminal(binary, repo, 'tui', env | {'GSADV_AI_EXECUTION': 'foreground'},
+                  size=(140, 30), controlling=True) as ui:
+        ui.expect('Reports')
+        ui.send('H\t\t')
+        ui.expect('Compatible parser')
+        ui.send('M')
+        ui.expect('One squash commit')
+        ui.send('o')
+        ui.expect('Squash + follow-up as local author')
+        ui.send('e')
+        ui.expect('Extra context:')
+        ui.send(TOPIC + '\n')
+        ui.expect('AI run [')
+        ui.send('\n')
+        failure = ui.expect('w retry in new worktree')
+        assert 'u inspect squash' in failure and failed['id'] in failure, failure
+        ui.send('xxw')
+        result = ui.expect('Press Enter to return')
+        assert 'Follow-up commit:' in result and result.count('\r\n> ') <= 1, result
+        ui.send('\n')
+        ui.expect('[PRs 1 (open)]')
+        ui.send('q')
+        ui.finish()
+
+    split = next(job for job in json.loads(run('agents', '--json')) if job['kind'] == 'pr-merge')
+    separate = Path(split['worktree'])
+    assert split['state'] == 'completed' and separate != worktree, split
+    assert git('rev-parse', 'HEAD^^', cwd=separate) == base
+    assert git('rev-parse', 'HEAD^{tree}', cwd=separate) != staged
+    assert git('rev-parse', 'HEAD~1^{tree}', cwd=separate) == staged
+    check_attribution(separate, 'HEAD^')
+    assert git('log', '-1', '--format=%B', 'HEAD^', cwd=separate).splitlines()[0] == SUBJECT
+    assert git('log', '-1', '--format=%an <%ae>%n%B', cwd=separate) == 'Fixture <fixture@example.invalid>\n' + FOLLOW_UP
+    assert git('show', 'HEAD:parser.txt', cwd=separate) == 'compatible parser and old syntax'
+    assert git('status', '--porcelain', cwd=separate) == ''
+    assert 'Follow-up commit:' in run('resume', split['recovery'])
+
+    args = ('pr-merge', PR, TOPIC, '--follow-up-commit', '--worktree', '--detach', '--json')
+    env['PR_FIXTURE_EMPTY'] = '1'
+    empty = json.loads(run(*args))
+    assert 'No follow-up changes' in run('agent-log', empty['id'], '--follow')
+    assert git('rev-parse', 'HEAD', cwd=empty['worktree']) == base
+    del env['PR_FIXTURE_EMPTY']
+
+    # A rejected second commit must leave the original intact and recoverable.
+    hook = repo / '.git' / 'hooks' / 'commit-msg'
+    hook.write_text(f'#!/bin/sh\nif grep -q "{FOLLOW_UP}" "$1"; then echo "Rejected follow-up" >&2; exit 1; fi\n')
+    hook.chmod(0o700)
+    rejected = json.loads(run(*args))
+    assert 'Rejected follow-up' in run('agent-log', rejected['id'], '--follow')
+    hook.unlink()
+    partial = rejected['worktree']
+    assert git('rev-parse', 'HEAD^', cwd=partial) == base
+    assert git('rev-parse', 'HEAD^{tree}', cwd=partial) == staged
+    check_attribution(partial)
+    assert git('write-tree', cwd=partial) == git('rev-parse', 'HEAD^{tree}', cwd=separate)
+    assert 'Squash committed as ' + git('rev-parse', 'HEAD', cwd=partial) in run('resume', rejected['recovery'])
+
+    assert git('rev-parse', 'HEAD') == base and git('write-tree') == staged
+    assert parser.read_text() == 'unverified cleanup\n' and marker.read_bytes() == squash_message
+    git('reset', '--hard', base)
 
     parser.write_text('local behavior\n')
     git('commit', '-qam', 'Keep local behavior')

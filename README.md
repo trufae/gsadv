@@ -158,15 +158,21 @@ catalog. Review the proposed additions and any new repository labels before appl
 them. Existing labels stay assigned. The CLI equivalent is `gsadv classify <issue-or-PR-URL> [context]`.
 For a background classification, press `r` on the finished run in Agents to review its proposal.
 
-Press `M` in PRs/MRs to squash the selected request into one local commit. Add
+Press `M` in PRs/MRs to squash the selected request into one local commit by default. Add
 optional instructions for conflict resolution, adjustments, or the commit message.
 Choose the current checkout or a new worktree from `HEAD`, and run in the foreground
 or background. The agent writes a commit message from the staged squash. gsadv
 keeps the first source commit's author and credits additional contributors with
-`Co-authored-by` trailers. The commit stays local. A background merge shows 🤖 on the
+`Co-authored-by` trailers. To keep review fixes separate, press `o` in the launch
+panel or run `gsadv pr-merge 42 --follow-up-commit --worktree`. This requires a
+conflict-free squash. gsadv supplies the discussion to the agent and commits
+the follow-up using your local Git identity. Both commits stay local.
+A background merge shows 🤖 on the
 PR/MR row and in the status line. Press `W` to see its run in **Agents**. Use
 `gsadv pr-merge <PR URL|number> [context] --worktree --detach` for the same workflow
-from the CLI. [Merge and recovery details](doc/usage.md#merge-a-pr-or-mr-locally).
+from the CLI. If a foreground merge fails in the current checkout, press `u` to
+inspect the saved work or `w` to retry in a new worktree without touching the
+existing squash. [Merge and recovery details](doc/usage.md#merge-a-pr-or-mr-locally).
 
 Unposted comments and advisory proposals appear under **Unstaged**. Press `u`
 on a commit, issue, PR/MR or advisory to focus its drafts. Enter previews the
@@ -413,7 +419,8 @@ they hide it. Links use the loaded Git history and exclude attic reports.
 report as a template (the agent first confirms the report's bug pattern, since it
 may be a false positive) and saves the findings as `SIMILAR.md` next to the report.
 After viewing the saved result, gsadv cleans up the recovery session. Press `s`
-to reopen `SIMILAR.md`. For full fixes outside a sandbox, the default Claude
+to reopen `SIMILAR.md`. For full fixes and separate PR/MR follow-up commits
+outside a sandbox, the default Claude
 preset uses [`--permission-mode auto`](https://code.claude.com/docs/en/permission-modes)
 so Claude can review build, test and Git commands in noninteractive runs.
 Claude can still deny commands, and auto mode requires a supported model and

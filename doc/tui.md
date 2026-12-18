@@ -116,7 +116,10 @@ the final reply automatically. The default saves a draft for confirmation.
 See [protected environments](ai-agent.md#protected-environments).
 
 For `M` in PRs/MRs, the launch choices apply to local checkouts and worktrees,
-with `s` for an optional local agent sandbox. The PR/MR row and status line show
+with `s` for an optional local agent sandbox. Press `o` to keep the original
+squash intact and commit review fixes separately as the local Git author.
+After a foreground failure in the current checkout, `u` inspects saved work
+and `w` retries in a fresh worktree. The PR/MR row and status line show
 🤖 while a merge is running, ✅ on completion, 🛑 on interruption or ❌ on failure.
 The status names the agent, and `W` opens its exact run in Agents. When several
 runs exist for the same request, the newest active run takes precedence.

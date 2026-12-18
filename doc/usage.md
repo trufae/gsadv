@@ -178,6 +178,7 @@ terminal from the PR/MR worktree.
 
 ```sh
 gsadv pr-merge 42 'Keep the current parser API when resolving conflicts' --worktree
+gsadv pr-merge 42 'Address the review comments' --follow-up-commit --worktree
 gsadv pr-merge 42 --worktree --detach --json
 ```
 
@@ -192,12 +193,29 @@ commit's author for merge-only history. gsadv credits additional authors and
 existing `Co-authored-by` contributors from those commits in the squash message.
 Git uses the local committer identity.
 
+For a separate follow-up, press `o` in the merge launch panel or use
+`--follow-up-commit`. gsadv reads the discussion through `gh` or `glab` before
+applying the squash. It saves the conflict-free squash tree before starting
+the agent. The first commit contains exactly that tree with the original
+authorship. The second contains the staged follow-up with your local Git
+identity. Describe the requested changes in the context field with `e`.
+The default Claude preset uses `--permission-mode auto` for this option
+outside a sandbox so it can review build, test and staging commands.
+
+Conflicts, unstaged tracked edits, missing follow-up changes or a missing
+commit message stop this mode before either commit. If Git accepts the squash
+and then rejects the follow-up, the first commit remains on the branch.
+Review the staged follow-up with `git diff --cached` before finishing it.
+
 Use `--sandbox` for a supported local agent sandbox. With `--detach`, use
 `gsadv agent-log <id> --follow` to monitor progress. An interrupted or failed run
 can leave staged changes or conflicts in its checkout. Use `gsadv resume <directory>`
 to read the saved result or reply, and inspect Git status in the checkout to finish
 the changes by hand. Both the checkout and recovery directory are listed by
-`gsadv agent-show <id>`.
+`gsadv agent-show <id>`. When another attempt finds an unfinished squash,
+gsadv leaves it intact. Press `u` to inspect the tracked files and saved
+reply, or `w` to retry a foreground merge in a new worktree from `HEAD`.
+The new worktree excludes staged and unstaged edits in the original checkout.
 
 ## Typical flow
 

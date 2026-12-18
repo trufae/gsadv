@@ -168,6 +168,11 @@ pub fn (api Repository) source_text(s Source, with_patch bool) !string {
 	return api.forge().source_text(s, with_patch)
 }
 
+pub fn (api Repository) source_comments(s Source) !string {
+	api.check_source(s, true)!
+	return api.forge().source_comments(s)
+}
+
 pub fn (api Repository) source_field(s Source, field SourceField) !string {
 	api.check_source(s, true)!
 	return api.forge().source_field(s, field)

@@ -25,6 +25,7 @@ pub:
 	isolation AgentIsolation
 	recovery string
 	detached bool
+	follow_up_commit bool
 	started i64
 	parent_pid int
 	base_commit string
@@ -154,7 +155,9 @@ pub fn agent_checkout_diff(run AgentRun) !string {
 	if !run.has_checkout_diff() { return error('No local checkout changes for this run') }
 	git := ['git', '-C', run.cwd]
 	commit := (os.read_file(os.join_path(run.recovery, 'result.commit')) or { '' }).trim_space()
-	result := if is_full_commit_sha(commit) {
+	result := if is_full_commit_sha(commit) && run.kind == 'pr-merge' && run.follow_up_commit {
+		os.exec([...git, '--no-pager', 'log', '-2', '--reverse', '--patch', '--no-color', commit, '--'])
+	} else if is_full_commit_sha(commit) {
 		os.exec([...git, '--no-pager', 'show', '--no-color', commit, '--'])
 	} else {
 		base := if is_full_commit_sha(run.base_commit) { run.base_commit } else { 'HEAD' }

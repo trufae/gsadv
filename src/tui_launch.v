@@ -29,6 +29,7 @@ mut:
 	background bool
 	worktree bool
 	post_review bool
+	follow_up_commit bool
 	fix_mode FixMode
 	isolation string
 	box string
@@ -55,6 +56,7 @@ fn (launch LaunchSettings) options() []string {
 		if launch.post_review { options << '--yes' }
 	}
 	if launch.worktree { options << '--worktree' }
+	if launch.follow_up_commit { options << '--follow-up-commit' }
 	if launch.fix_mode == .local { options << '--no-pr' }
 	if launch.fix_mode == .edits { options << '--no-commit' }
 	match launch.isolation {
@@ -93,7 +95,7 @@ fn workflow_launch(args []string, initial []string) ?WorkflowLaunch {
 	branch_lookup := os.exec(['git', 'branch', '--show-current'])
 	branch := if branch_lookup.exit_code == 0 { branch_lookup.output.trim_space() } else { '' }
 	title := match command {
-		'pr-merge' { 'Merge with AI into one local commit' }
+		'pr-merge' { 'Merge with AI locally' }
 		'pr-review' { if '--quick' in initial { 'Quick review from description and diff' } else { 'Review the PR/MR for its contributor with AI' } }
 		'issue-review' { 'Investigate this issue and draft a comment' }
 		'issue-fix' { 'Implement the issue locally' }
@@ -123,6 +125,9 @@ fn workflow_launch(args []string, initial []string) ?WorkflowLaunch {
 		if background_review {
 			lines.insert(2, 'o  Posting      ' + if launch.post_review { 'Post final reply automatically' } else { 'Save draft for confirmation' })
 		}
+		if command == 'pr-merge' {
+			lines.insert(2, 'o  Commits      ' + if launch.follow_up_commit { 'Squash + follow-up as local author' } else { 'One squash commit' })
+		}
 		boxed := launch.isolation == 'box' || (launch.isolation == 'sandbox' && pmai_sandbox(agent))
 		box_merge := command == 'pr-merge' && boxed
 		if boxed && !box_merge { lines << 'p  Pmai box     ${launch.box}' }
@@ -151,6 +156,7 @@ fn workflow_launch(args []string, initial []string) ?WorkflowLaunch {
 			'c' { launch.worktree = !launch.worktree }
 			'o' {
 				if background_review { launch.post_review = !launch.post_review }
+				if command == 'pr-merge' { launch.follow_up_commit = !launch.follow_up_commit }
 				if report_fix { launch.fix_mode = launch.fix_mode.next(ant_fix && !boxed) }
 			}
 			'w', 'd', 'b' {

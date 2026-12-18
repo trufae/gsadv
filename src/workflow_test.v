@@ -239,6 +239,22 @@ fn test_claude_session_takes_the_newest_run() ! {
 	assert claude_session(log) == 'second'
 }
 
+fn test_pr_merge_requires_one_message_per_commit() ! {
+	first := 'Commit message:\nApply the parser change'
+	second := '\n\nFollow-up message:\nHandle old syntax'
+	message, follow_up := pr_merge_messages(first + second, true)!
+	assert message == 'Apply the parser change'
+	assert follow_up == 'Handle old syntax'
+	for bad in [first, 'Commit message:' + second, first + second + second, first + '\nFollow-up message:\n```'] {
+		if _, _ := pr_merge_messages(bad, true) {
+			assert false, 'accepted incomplete or ambiguous messages: ${bad}'
+		}
+	}
+	if _, _ := pr_merge_messages(first + second, false) {
+		assert false, 'accepted an unsolicited second commit'
+	}
+}
+
 fn test_agent_command_resumes_a_saved_conversation() {
 	invocation := AgentInvocation{edits: true, add_dir: '/tmp/report', resume: 'abc123'}
 	resumed := invocation.agent_command(AgentRun{agent: gsadv.agents[0], kind: 'fix'})
@@ -248,6 +264,11 @@ fn test_agent_command_resumes_a_saved_conversation() {
 	assert invocation.agent_command(sandbox).contains('--permission-mode acceptEdits')
 	assert !invocation.agent_command(sandbox).contains('--add-dir')
 	assert invocation.agent_command(AgentRun{agent: gsadv.agents[0], kind: 'quickfix'}).contains('--permission-mode acceptEdits')
+	merge := AgentRun{agent: gsadv.agents[0], kind: 'pr-merge'}
+	assert invocation.agent_command(merge).contains('--permission-mode acceptEdits')
+	separate := AgentRun{...merge, follow_up_commit: true}
+	assert invocation.agent_command(separate).contains('--permission-mode auto')
+	assert invocation.agent_command(AgentRun{...separate, isolation: sandbox.isolation}).contains('--permission-mode acceptEdits')
 	assert !invocation.agent_command(AgentRun{agent: gsadv.agents[1]}).contains('--resume')
 	assert invocation.agent_command(AgentRun{agent: 'claude -p --model custom', kind: 'fix'}) == 'claude -p --model custom'
 }

@@ -356,8 +356,9 @@ fn workflow_pause_options(api Repository, pause bool, initial []string, args ...
 			// Continuing replays the saved Claude conversation; other agents start over.
 			saved := if resume == '' { '' } else { claude_session(os.join_path(resume, 'claude.jsonl')) }
 			keep := saved != '' && agent == gsadv.agents[0] && args[0] != 'pr-merge'
-			match failure_prompt(cmd[0], err.msg(), resume != '', keep) {
+			match failure_prompt(cmd[0], err.msg(), resume != '', keep, cmd[0] == 'pr-merge' && '--worktree' !in options) {
 				'r' { continue }
+				'w' { options << '--worktree'; continue }
 				'u' { cmd = ['resume', resume]; options = []; continue }
 				'c' { cmd = ['continue', resume]; options = []; continue }
 				else {}
@@ -389,7 +390,7 @@ fn resume_dir(msg string) string {
 }
 
 // Highlight a failure below the action output; Enter or Esc returns.
-fn failure_prompt(name string, msg string, can_resume bool, can_continue bool) string {
+fn failure_prompt(name string, msg string, can_resume bool, can_continue bool, can_worktree bool) string {
 	w, _ := terminal_size()
 	println('')
 	println(term.bold(term.red('✗ ${name} failed')))
@@ -403,19 +404,17 @@ fn failure_prompt(name string, msg string, can_resume bool, can_continue bool) s
 		})
 	}
 	mut hints := ['r retry']
-	if can_resume { hints << 'u resume without AI' }
+	if can_worktree { hints << 'w retry in new worktree' }
+	if can_resume { hints << if name == 'pr-merge' { 'u inspect squash' } else { 'u resume without AI' } }
 	if can_continue { hints << 'c continue with the AI' }
+	keys := hints.map(it.all_before(' '))
 	hints << 'Enter return'
 	println(key_hints(hints, line_width(w)))
-	for {
-		k := pause_key('> ')
-		if k == '' || k == 'r' || (k == 'u' && can_resume) || (k == 'c' && can_continue) { return k }
-	}
-	return ''
+	return pause_key('> ', ...keys)
 }
 
 // Read one key; Enter, Esc and Ctrl+C return an empty string.
-fn pause_key(prompt string) string {
+fn pause_key(prompt string, allowed ...string) string {
 	terminal := os.exec(['stty', '-g'])
 	if terminal.exit_code != 0 { return '' }
 	os.system_args(['stty', '-icanon', '-echo', '-isig', 'min', '0', 'time', '2'])
@@ -428,8 +427,8 @@ fn pause_key(prompt string) string {
 	for {
 		w, h := terminal_size()
 		k := key(w, h)
-		if k in ['\n', '\r', '\x1b', '\x03', '\x04'] { return '' }
-		if k != '' { return k }
+		if k in ['\n', '\r', '\x1b', '\x03', '\x04'] || (allowed.len > 0 && k == 'q') { return '' }
+		if k != '' && (allowed.len == 0 || k in allowed) { return k }
 	}
 	return ''
 }

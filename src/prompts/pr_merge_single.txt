@@ -1,0 +1,3 @@
+gsadv will create one local squash commit. Stage all requested edits in that commit.
+If the user requests a separate commit, leave the checkout unchanged and reply only
+with `Blocked: Select the follow-up commit option (o or --follow-up-commit).`
