@@ -90,9 +90,9 @@ fn choose_work_link(targets []WorkTarget, entries [][][]string, source string) ?
 			1 { 'Commits', '${r[0]#[..10]}  ${r[1]}  ${r[2]}' }
 			else { 'Reports', '${r[3]}  ${r[2]}  ${r[9]} ${r[10]}  ${r[4]}' }
 		}
-		choices << TuiAction{key: (i + 1).str(), group: group, label: label}
+		choices << TuiAction{key: choice_key(i), group: group, label: label}
 	}
 	choice := action_panel('Links for ${source}', 'Enter opens the linked item. Hidden destinations have their filters cleared.', choices)
 	if choice == '' { return none }
-	return targets[choice.int() - 1]
+	return targets[choices.map(it.key).index(choice)]
 }

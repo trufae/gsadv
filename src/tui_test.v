@@ -23,6 +23,17 @@ fn test_close_only_open_tracker_items_even_with_a_linked_advisory() {
 	}
 }
 
+fn test_numbered_choices_show_only_single_key_shortcuts() {
+	mut choices := []TuiAction{}
+	for i in 0 .. 12 { choices << TuiAction{key: choice_key(i), label: 'item'} }
+	assert choices[..10].map(it.key).join('') == '1234567890'
+	assert choices[9].hint() == '0 item'
+	assert choices[9].accepts('0')
+	assert choices[10].hint() == '  item'
+	assert !choices[10].accepts('1')
+	assert choices.map(it.key).index(choices[11].key) == 11
+}
+
 fn test_tab_actions_have_unique_keys_and_match_help() {
 	for provider in ['github', 'gitlab'] {
 		api := Repository{repo: 'org/project', provider: provider}

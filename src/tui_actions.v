@@ -13,6 +13,11 @@ struct TuiAction {
 
 const tui_fix_key = '\x06'
 
+// Keep a unique return value for rows beyond the ten digit shortcuts.
+fn choice_key(index int) string {
+	return if index == 9 { '0' } else { (index + 1).str() }
+}
+
 fn action_rows(group string, items ...string) []TuiAction {
 	return items.map(TuiAction{
 		key: match it.all_before(' ') {
@@ -26,6 +31,7 @@ fn action_rows(group string, items ...string) []TuiAction {
 }
 
 fn (action TuiAction) hint() string {
+	if action.key.len > 1 { return '  ${action.label}' }
 	name := match action.key {
 		tui_fix_key { 'Ctrl+F' }
 		'\x12' { 'Ctrl+R' }
@@ -35,7 +41,7 @@ fn (action TuiAction) hint() string {
 }
 
 fn (action TuiAction) accepts(k string) bool {
-	return action.key == k || (action.key == '=' && k in ['f', 'F'])
+	return (action.key.len == 1 && action.key == k) || (action.key == '=' && k in ['f', 'F'])
 }
 
 struct TuiActionContext {

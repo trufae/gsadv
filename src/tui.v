@@ -248,10 +248,10 @@ fn tui_dialog(text string) string {
 
 fn tui_choice(title string, choices []string, current string) ?string {
 	mut actions := []TuiAction{cap: choices.len}
-	for i, option in choices { actions << TuiAction{key: '${i + 1}', label: option} }
+	for i, option in choices { actions << TuiAction{key: choice_key(i), label: option} }
 	pressed := action_panel(title, '', actions, choices.index(current))
 	if pressed == '' { return none }
-	return choices[pressed.int() - 1]
+	return choices[actions.map(it.key).index(pressed)]
 }
 
 // Suggested actions depend on the advisory lifecycle, independently of CVE assignment.
@@ -723,8 +723,7 @@ fn credit_login(current string) ?string {
 fn credit_role_picker(current string) ?string {
 	mut options := []TuiAction{cap: gsadv.credit_roles.len}
 	for i, role in gsadv.credit_roles {
-		digit := if i == 9 { '0' } else { '${i + 1}' }
-		options << TuiAction{key: digit, label: '${role.typ:-23} ${role.description}', detail: role.description}
+		options << TuiAction{key: choice_key(i), label: '${role.typ:-23} ${role.description}', detail: role.description}
 	}
 	selected := action_panel('Available credit roles', '', options, gsadv.credit_roles.map(it.typ).index(current))
 	i := options.map(it.key).index(selected)

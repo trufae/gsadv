@@ -99,7 +99,9 @@ from the selected commit, issue or PR/MR (`gsadv new <commit|url>`). The menu an
 the list both use `N` for a manual draft and `+` to import an available `ADVISORY.md`.
 The list footer shows navigation, filters and how to open Actions. Press `a` in
 any tab or split preview for the actions panel. Move with the arrows and press
-Enter, or use the displayed keys. The panel and `?` help show actions that apply
+Enter, or use the displayed keys. Numbered menus use `1` through `9`, then `0`
+for the tenth row. Use arrows and Enter for later rows.
+The panel and `?` help show actions that apply
 to the selection. Use `/` to filter by text or `=` to choose a state wherever the
 tab supports state filters. Use `f` and `F` to cycle states in lists, split
 previews and Actions. `Ctrl+F` starts a fix in Issues, Reports and Follow-ups.
