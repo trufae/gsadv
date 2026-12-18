@@ -172,6 +172,13 @@ def checks(binary, root):
             assert any(f'{selected:02} Vulnerability' in row for row in screen.rows), screen.rows
 
         ui.send('m')
+        marks = ui.expect('f ✓ fixed')
+        assert '* important' in marks and 'i ! invalid' in marks and '- ignore' in marks
+        ui.send('i')
+        ui.expect('Reason:')
+        ui.send('\x1b')
+        ui.expect('a actions')
+        ui.send('m')
         ui.expect('f ✓ fixed')
         ui.send('f')
         ui.expect('Note (optional):')

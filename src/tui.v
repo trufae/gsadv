@@ -1790,14 +1790,14 @@ fn tui(label_override ?string) {
 			}
 			screen.width = 0
 			mut kinds := {
-				'i': 'important'
+				'*': 'important'
 				'w': 'wip'
 				'p': 'pin'
-				'x': 'ignore'
-				'!': 'invalid'
+				'-': 'ignore'
+				'i': 'invalid'
 			}
-			mut options := action_rows('', 'i * important', 'w @ work in progress', 'p 📌 pin to the top of the list',
-				'x - ignore (dim, sort last)', '! ! invalid (requires a reason)')
+			mut options := action_rows('', '* important', 'w @ work in progress', 'p 📌 pin to the top of the list',
+				'- ignore (dim, sort last)', 'i ! invalid (requires a reason)')
 			if view in [0, tui_follow_ups] {
 				kinds['f'] = 'fixed'
 				options << action_rows('', 'f ✓ fixed')
@@ -2176,12 +2176,12 @@ fn tui(label_override ?string) {
 						k, show_input = 'import', draft
 					} else {
 						from := if input == '' { 'a commit, issue or PR/MR' } else { input }
-						mut choices := action_rows('', 'a generate with AI', 'm write manually from the template')
-						if draft != '' { choices << action_rows('', 'i import ${draft}') }
+						mut choices := action_rows('', 'a generate with AI', 'N write manually from the template')
+						if draft != '' { choices << action_rows('', '+ import ${draft}') }
 						choice := action_panel('New advisory', 'Source: ${from}', choices)
-						if choice == 'm' {
+						if choice == 'N' {
 							k = 'N'
-						} else if choice == 'i' && draft != '' {
+						} else if choice == '+' && draft != '' {
 							k = 'import'
 							show_input = draft
 						} else if choice != 'a' {

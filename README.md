@@ -94,9 +94,9 @@ Advisories or Disclosures unless you've already interacted with it.
 Press `N` to write a draft by hand in `$EDITOR`, starting from an advisory template.
 Fill in the fields and sections or paste a complete advisory; leaving the template
 unchanged or emptying it cancels. `gsadv new` opens the same template from the CLI.
-In the list, `n` opens a menu: `a` generates a new advisory with AI from the selected
-commit, issue or PR/MR (`gsadv new <commit|url>`), `m` writes a manual draft like `N`,
-and `i` imports an `ADVISORY.md` when one is available (see the Reports tab below).
+In the list, `n` opens the new advisory menu. Press `a` to generate a draft with AI
+from the selected commit, issue or PR/MR (`gsadv new <commit|url>`). The menu and
+the list both use `N` for a manual draft and `+` to import an available `ADVISORY.md`.
 The list footer shows navigation, filters and how to open Actions. Press `a` in
 any tab or split preview for the actions panel. Move with the arrows and press
 Enter, or use the displayed keys. The panel and `?` help show actions that apply
@@ -422,7 +422,7 @@ in the commits tab or `gsadv new <commit>`), gsadv takes the finding ID from the
 commit message (`* OSS-SCAN - ANT-...`), finds the finding under `antfind`, attic
 included, and gives the agent its `ADVISORY.md` to trust as the starting point, or
 its `REPORT.md` as evidence when there is no draft.
-To skip the AI, press `n` then `i` on the fix commit (or on the report): gsadv opens
+To skip the AI, press `+` on the fix commit or report. gsadv opens
 that `ADVISORY.md` in `$EDITOR` and creates the draft when you save it. From the CLI,
 `gsadv import <commit|ADVISORY.md|REPORT.md>` does the same. The commits tab and
 `gsadv log` show the linked advisory ID, with a 📝 when a local draft exists.
@@ -477,8 +477,8 @@ A project can override it with `ai_execution` in Settings or `gsadv.ai-execution
 local Git config. `GSADV_AI_EXECUTION` takes precedence for the current process.
 
 Press `m` to mark the selected item. Use `p` to pin it to the top of the list (📌).
-Other marks are `*` important, `@` work in progress, `-` ignore (dimmed, listed
-last) and `!` invalid (requires a reason).
+In the mark menu, use `*` for important, `w` for work in progress, `-` to ignore
+(dimmed, listed last), `i` for invalid (requires a reason) and `u` to remove a mark.
 In Advisories/Disclosures, press `m` then `f` to mark the selected advisory or
 disclosure fixed (`✓`).
 Each item has one mark, with an optional note and the user and time that set it,
@@ -487,7 +487,7 @@ directory per repository and item, and every running `gsadv` for the repository
 picks up changes within about a second, so analysts in several terminals see who
 is working on what. Reports are marked by finding ID, which survives moving them to
 the attic. Marks are manual triage decisions, separate from advisory and release
-state. `i` and `I` remain shortcuts to set an invalid reason and remove a mark.
+state. In the list, `i` sets or edits the invalid reason and `I` removes an invalid mark.
 From the CLI, `gsadv ls`, `log` and `issues` show the mark symbols,
 `gsadv invalid <id|commit|url>` reads an invalid reason and
 `gsadv unmark <id|commit|url>` removes a mark.

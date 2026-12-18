@@ -273,7 +273,7 @@ def github_patch_checks(binary, root):
         ui.expect('Test advisory')
         ui.expect('a actions')
         ui.send('n')
-        ui.expect('Choose a key')
+        assert 'N write manually' in ui.expect('Choose a key')
         ui.send('a')
         ui.expect('commit or issue/PR URL')
         ui.send('abcdef1234\n')

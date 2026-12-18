@@ -64,7 +64,7 @@ Keys:
 | `tab` / `shift-tab` | cycle views forward / backward, or cycle Description, Comments, Diff and Agent inside a PR/MR preview |
 | Enter | preview the selected advisory, commit, issue, PR/MR or report below the list |
 | `v` | open the selected item in the full-screen viewer |
-| `n` | draft from the selected commit or issue/PR; in the advisory view, prompt for a commit or URL and optional context |
+| `n` | open the new advisory menu. Use `a` to generate with AI, `N` to write manually or `+` to import a draft when available. |
 | `N` | write a draft manually in `$EDITOR` from a template; no AI or source selection needed |
 | `e` | edit the linked advisory |
 | `r` | AI-review the selected advisory or source, including sources without a linked advisory |
@@ -85,7 +85,7 @@ Keys:
 | `b` | find similar bugs using the selected advisory or source as a template |
 | `C` | manage credited people and roles for the linked advisory |
 | `a` | open the actions panel, including from split preview and empty tabs |
-| `m` | mark the selected item |
+| `m` | mark the selected item with `*` important, `w` work in progress, `p` pin, `-` ignore or `i` invalid. Use `u` to remove a mark. |
 | `V` / `Y` | view / AI-review the advisory linked to the selected source |
 | `+` | import the available local advisory draft for a report or commit |
 | `z` | inspect the local checkout changes associated with the source |
