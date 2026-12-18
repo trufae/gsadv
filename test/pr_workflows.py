@@ -73,6 +73,14 @@ def agent():
         print(os.environ.get('PR_FIXTURE_REVIEW', REVIEW))
         return
     assert TOPIC in prompt and 'git merge --squash' in prompt, prompt
+    branch = subprocess.check_output(['git', 'symbolic-ref', 'HEAD'], text=True).strip()
+    mode = 'Separate worktree' if branch.startswith('refs/heads/gsadv/') else 'Current checkout'
+    assert f'{mode}: {Path.cwd()}\nTarget branch: {branch}\n' in prompt, prompt
+    assert 'another worktree, branch or clone' in prompt
+    if os.environ.get('PR_FIXTURE_SWITCH'):
+        subprocess.run(['git', 'switch', '-qc', 'unexpected'], check=True)
+        print(f'Commit message:\n{SUBJECT}')
+        return
     parser = Path('parser.txt')
     if 'https://gitlab.com/' in prompt:
         assert '<<<<<<< HEAD' in parser.read_text()
@@ -208,30 +216,33 @@ def check(binary, root):
         ui.send('M')
         ui.expect('AI run [Merge with AI')
         ui.expect('Execution    Background')
+        ui.expect('Current checkout, commit directly to main')
         ui.send('e')
         ui.expect('Extra context:')
         ui.send(TOPIC + '\n')
         ui.expect('AI run [')
-        ui.send('c\n')
+        ui.send('c')
+        ui.expect('New worktree, separate branch (main stays unchanged)')
+        ui.send('\n')
         screen = ui.expect('Started background run')
         assert '[PRs 1 (open)]' in screen, screen
         merge, = json.loads(run('agents', '--running', '--json'))
         assert merge['target'] == PR and merge['detached'] and Path(merge['worktree']).is_dir(), merge
         ui.send('H\t\t')
-        ui.expect('🤖 Merge in progress | W agent')
+        ui.expect('🤖 Merge in progress · separate worktree | W agent')
         ui.send('Q')
         ui.expect('Execution    Background')
         ui.send('\n')
         screen = ui.expect('Started background run')
         assert '[PRs 1 (open)]' in screen, screen
         ui.send('H\t\t')
-        ui.expect('🤖 Merge in progress | W agent')
+        ui.expect('🤖 Merge in progress · separate worktree | W agent')
         ui.send('W')
         ui.expect(merge['id'])
         (root / 'release').touch()
         assert '✅ Squashed' in run('agent-log', merge['id'], '--follow')
         ui.send('H\t\t')
-        ui.expect('✅ Merge completed | W agent')
+        ui.expect('✅ Merge completed · separate worktree | W agent')
         ui.send('z')
         ui.expect('+compatible parser')
         ui.send('q')
@@ -246,7 +257,8 @@ def check(binary, root):
     assert git('rev-list', '--count', f'{base}..HEAD', cwd=worktree) == '1'
     assert git('rev-parse', 'HEAD^', cwd=worktree) == base
     assert git('status', '--porcelain', cwd=worktree) == ''
-    assert '✅ Squashed' in run('resume', merge['recovery'])
+    result = run('resume', merge['recovery'])
+    assert '✅ Squashed' in result and 'The original branch was left unchanged.' in result
 
     (root / 'release').unlink()
     stopped = json.loads(run('pr-merge', PR, TOPIC, '--worktree', '--detach', '--json'))
@@ -265,6 +277,7 @@ def check(binary, root):
     parser.write_text('old parser\n')
     env['PR_FIXTURE_UNSTAGED'] = '1'
     failed = json.loads(run('pr-merge', PR, TOPIC, '--detach', '--json'))
+    assert failed['branch'] == 'main' and not failed['worktree']
     assert 'unstaged tracked changes' in run('agent-log', failed['id'], '--follow')
     del env['PR_FIXTURE_UNSTAGED']
     staged = git('write-tree')
@@ -338,6 +351,63 @@ def check(binary, root):
     assert git('rev-parse', 'HEAD') == base and git('write-tree') == staged
     assert parser.read_text() == 'unverified cleanup\n' and marker.read_bytes() == squash_message
     git('reset', '--hard', base)
+
+    # Do not silently adopt a different branch, even at the same commit.
+    foreground = env | {'GSADV_AI_EXECUTION': 'foreground'}
+    with Terminal(binary, repo, 'tui', foreground, size=(140, 30), controlling=True) as ui:
+        ui.expect('Reports')
+        ui.send('H\t\t')
+        ui.expect('Compatible parser')
+        ui.send('M')
+        ui.expect('commit directly to main')
+        git('switch', '-qc', 'master')
+        ui.send('\n')
+        assert 'branch changed since the merge panel opened' in ui.expect('Enter return')
+        ui.send('\n')
+        ui.expect('[PRs 1 (open)]')
+        ui.send('q')
+        ui.finish()
+    assert git('status', '--porcelain') == '' and git('rev-parse', 'master') == base
+
+    env['PR_FIXTURE_SWITCH'] = '1'
+    switched = json.loads(run('pr-merge', PR, TOPIC, '--worktree', '--detach', '--json'))
+    assert 'branch or HEAD changed' in run('agent-log', switched['id'], '--follow')
+    del env['PR_FIXTURE_SWITCH']
+    assert git('rev-parse', 'unexpected') == git('rev-parse', switched['branch']) == base
+
+    # Explicitly selecting the current checkout overrides a worktree default.
+    # Both commits go to master and no extra worktree is created.
+    before = git('worktree', 'list', '--porcelain').splitlines()
+    with Terminal(binary, repo, 'tui', foreground | {'GSADV_AI_CHECKOUT': 'worktree'},
+                  size=(140, 30), controlling=True) as ui:
+        ui.expect('Reports')
+        ui.send('H\t\t')
+        ui.expect('Compatible parser')
+        ui.send('M')
+        ui.expect('New worktree, separate branch (master stays unchanged)')
+        ui.send('co')
+        ui.expect('Squash + follow-up as local author')
+        ui.expect('Current checkout, commit directly to master')
+        ui.send('e')
+        ui.expect('Extra context:')
+        ui.send(TOPIC + '\n')
+        ui.expect('commit directly to master')
+        ui.send('\n')
+        result = ui.expect('Press Enter to return')
+        assert ' on master' in result and f'Current checkout: {repo.resolve()}' in result, result
+        assert 'Follow-up commit:' in result, result
+        ui.send('\n')
+        ui.expect('[PRs 1 (open)]')
+        ui.send('q')
+        ui.finish()
+    assert git('branch', '--show-current') == 'master' and git('rev-parse', 'master~2') == base
+    assert git('rev-parse', 'master~1^{tree}') == staged and git('rev-parse', 'main') == base
+    assert git('log', '-1', '--format=%s') == FOLLOW_UP
+    check_attribution(repo, 'master^')
+    assert git('status', '--porcelain') == ''
+    after = git('worktree', 'list', '--porcelain').splitlines()
+    assert [s for s in before if s.startswith('worktree ')] == [s for s in after if s.startswith('worktree ')]
+    git('switch', '-q', 'main')
 
     parser.write_text('local behavior\n')
     git('commit', '-qam', 'Keep local behavior')

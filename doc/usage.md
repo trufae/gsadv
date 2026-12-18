@@ -178,13 +178,19 @@ terminal from the PR/MR worktree.
 
 ```sh
 gsadv pr-merge 42 'Keep the current parser API when resolving conflicts' --worktree
-gsadv pr-merge 42 'Address the review comments' --follow-up-commit --worktree
+gsadv pr-merge 42 'Address the review comments' --follow-up-commit
 gsadv pr-merge 42 --worktree --detach --json
 ```
 
 Run from a checkout with a remote for the selected repository. The current checkout
-needs a branch and clean tracked files and index. `--worktree` creates a new branch
-from the current `HEAD`. gsadv fetches the PR/MR head using the Git remote's credentials
+needs a branch and clean tracked files and index. By default the CLI commits directly
+to that branch. For example, on `master` the second command above puts both commits
+on `master`. `--worktree` creates a new branch from the current `HEAD` and puts all
+commits there. The original branch stays unchanged. gsadv tells the agent which
+checkout and branch to use and checks both before staging and committing. A branch
+switch during launch or execution stops the merge.
+
+gsadv fetches the PR/MR head using the Git remote's credentials
 and stages a squash. The agent
 can resolve conflicts and adjust the staged changes according to your instructions.
 gsadv uses the agent's message to create one local commit and prints its hash.

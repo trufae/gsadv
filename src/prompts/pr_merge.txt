@@ -1,6 +1,15 @@
 Prepare the local squash commit for {{url}}. Git has already applied the cumulative changes
-from {{head}} onto {{base}} on {{branch}} with git merge --squash. Keep the current branch and
-HEAD in place. Leave all commits, author information and Co-authored-by trailers to gsadv.
+from {{head}} onto {{base}} with git merge --squash.
+
+The user selected this destination for every commit in this run.
+{{destination}}: {{checkout}}
+Target branch: {{branch}}
+Before editing, verify that `git rev-parse --show-toplevel` returns the path above,
+`git symbolic-ref HEAD` returns {{branch}} and `git rev-parse HEAD` returns {{base}}.
+Keep all edits, staging and tests in that checkout. Do not create, switch to or use
+another worktree, branch or clone. If anything differs or the requested work needs a
+different destination, stop and reply with `Blocked:` and the reason.
+Leave all commits, author information and Co-authored-by trailers to gsadv.
 
 {{mode}}
 

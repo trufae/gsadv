@@ -8,6 +8,7 @@ struct WorkflowLaunch {
 	options []string
 	args []string
 	agent string
+	branch string
 }
 
 enum FixMode {
@@ -116,9 +117,20 @@ fn workflow_launch(args []string, initial []string) ?WorkflowLaunch {
 		layout := tui_layout(h, 2, 1)
 		width := line_width(w)
 		mode := if launch.background { 'Background' } else { 'Foreground' }
-		where := if launch.worktree { 'New worktree from HEAD' } else { 'Current checkout' }
+		mut where := if launch.worktree { 'New worktree from HEAD' } else { 'Current checkout' }
+		if command == 'pr-merge' {
+			where = if launch.worktree {
+				'New worktree, separate branch' + if branch == '' { '' } else { ' (${branch} stays unchanged)' }
+			} else if branch == '' {
+				'Current checkout (no branch checked out)'
+			} else {
+				'Current checkout, commit directly to ${branch}'
+			}
+		} else if branch != '' {
+			where += ' (${branch})'
+		}
 		agent_line := if launch.isolation == 'box' { '   Agent        Pmai (box)' } else { 'a  Agent        ${agent}' }
-		mut lines := ['f  Execution    ${mode}', 'c  Checkout     ${where}${if branch == '' { '' } else { ' (${branch})' }}',
+		mut lines := ['f  Execution    ${mode}', 'c  Checkout     ${where}',
 			's  Isolation    ${launch.isolation}', agent_line,
 			'e  Context      ${if ctx == '' { 'optional' } else { ctx }}']
 		background_review := command == 'pr-review' && launch.background
@@ -147,7 +159,8 @@ fn workflow_launch(args []string, initial []string) ?WorkflowLaunch {
 		match pressed {
 			'\n', '\r' {
 				if box_merge { continue }
-				return WorkflowLaunch{args: [...args[..int_min(ctx_index, args.len)], ctx], options: [...initial, ...launch.options()], agent: agent_override}
+				return WorkflowLaunch{args: [...args[..int_min(ctx_index, args.len)], ctx], options: [...initial, ...launch.options()],
+					agent: agent_override, branch: branch}
 			}
 			'\x1b', '\x03', '\x04', 'q' { return none }
 			'j', '\x1b[B' { top++ }

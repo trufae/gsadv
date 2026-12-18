@@ -292,7 +292,7 @@ fn key_hints(items []string, width int) string {
 // handler resets on exec, so the child and its AI/editor still receive Ctrl+C.
 fn wait_for_workflow(_ os.Signal) {}
 
-fn tui_workflow(api Repository, agent string, options []string, args ...string) !string {
+fn tui_workflow(api Repository, launch WorkflowLaunch, options []string, args ...string) !string {
 	terminal := os.exec(['stty', '-g'])
 	if terminal.exit_code != 0 { return error('workflow requires an interactive terminal') }
 	previous := os.signal_opt(.int, wait_for_workflow)!
@@ -304,7 +304,8 @@ fn tui_workflow(api Repository, agent string, options []string, args ...string) 
 	mut env := os.environ()
 	env['_GSADV_TUI_CHANGE'] = change_file
 	env['GSADV_ERROR_FILE'] = failure
-	if agent != '' { env['GSADV_AI'] = agent }
+	if launch.agent != '' { env['GSADV_AI'] = launch.agent }
+	if args[0] == 'pr-merge' { env['_GSADV_MERGE_BRANCH'] = launch.branch }
 	repo_args := if api.repo == '' { []string{} } else { ['--provider', api.provider, '-r', api.url()] }
 	mut process := os.new_process(os.executable())
 	process.set_args([...repo_args, args[0], ...options, '--', ...args[1..]])
@@ -349,7 +350,7 @@ fn workflow_pause_options(api Repository, pause bool, initial []string, args ...
 	mut cmd := launch.args.clone()
 	mut options := launch.options.clone()
 	for {
-		change := tui_workflow(api, launch.agent, options, ...cmd) or {
+		change := tui_workflow(api, launch, options, ...cmd) or {
 			if err.code() == 130 { return err }
 			resume := resume_dir(err.msg())
 			agent := if launch.agent == '' { gsadv.project_setting('ai') } else { launch.agent }
@@ -404,7 +405,7 @@ fn failure_prompt(name string, msg string, can_resume bool, can_continue bool, c
 		})
 	}
 	mut hints := ['r retry']
-	if can_worktree { hints << 'w retry in new worktree' }
+	if can_worktree { hints << 'w retry in new worktree (separate branch)' }
 	if can_resume { hints << if name == 'pr-merge' { 'u inspect squash' } else { 'u resume without AI' } }
 	if can_continue { hints << 'c continue with the AI' }
 	keys := hints.map(it.all_before(' '))
@@ -1377,7 +1378,10 @@ fn tui(label_override ?string) {
 			agent_name := term.strip_ansi(linked_run.agent).replace('\n', ' ').replace('\r', ' ')
 			merge_state := if pending_drafts_by_run[linked_run.id] { 'ready for review' } else if linked_run.state == 'running' { 'in progress' } else { linked_run.state }
 			job_label := if linked_run.kind == 'pr-merge' { 'Merge' } else { linked_run.kind }
-			'${run_badge} ${job_label} ${merge_state} | W agent | ${agent_name}'
+			destination := if linked_run.kind != 'pr-merge' { '' } else if linked_run.worktree != '' {
+				' · separate worktree'
+			} else if linked_run.branch != '' { ' · ${linked_run.branch}' } else { '' }
+			'${run_badge} ${job_label} ${merge_state}${destination} | W agent | ${agent_name}'
 		} else if id != '' {
 			cve := match advs[ai][2] {
 				'requested*' { 'CVE request recorded locally. Ctrl+R reload, s status' }

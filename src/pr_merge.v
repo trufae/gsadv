@@ -12,14 +12,33 @@ const prompt_pr_follow_up = $embed_file('prompts/pr_merge_follow_up.txt').to_str
 
 fn start_pr_merge(api Repository, input string, ctx string, follow_up_commit bool) !string {
 	s := api.discussion_source(input, .pulls)!
-	api.checkout_remote(os.getwd()) or {
+	root := gsadv.git_checkout_root() or { return error('pr-merge requires a Git checkout with a commit') }
+	api.checkout_remote(root) or {
 		return error('Run pr-merge in a Git checkout with a remote for ${api.url()}')
+	}
+	branch := pr_merge_git('branch', '--show-current')!
+	if selected := os.getenv_opt('_GSADV_MERGE_BRANCH') {
+		os.unsetenv('_GSADV_MERGE_BRANCH')
+		if selected != branch {
+			return error('The branch changed since the merge panel opened. Reopen it to select the destination.')
+		}
 	}
 	target := api.discussion_source(s.ref.u64().str(), .pulls)!
 	return gsadv.start_session(EditSession{
 		repo: api.repo, id: target.url, kind: 'pr-merge', provider: api.provider, host: api.host
+		cwd: os.real_path(root), branch: branch
 		advisory_label: gsadv.gitlab_advisory_label(), follow_up_commit: follow_up_commit
 	}, ctx, '')
+}
+
+// The launch panel selects the destination. A worker or saved retry must never
+// adopt a different checkout or branch just because it has the same HEAD.
+fn verify_pr_merge_target(checkout string, branch string, head string) ! {
+	root := gsadv.git_checkout_root() or { return error('The selected checkout is no longer available: ${checkout}') }
+	if os.real_path(root) != checkout || pr_merge_git('symbolic-ref', 'HEAD')! != branch
+		|| pr_merge_git('rev-parse', '--verify', 'HEAD')! != head {
+		return error('The selected checkout, branch or HEAD changed. Expected ${branch} at ${head} in ${checkout}.')
+	}
 }
 
 fn pr_merge_git(args ...string) !string {
@@ -154,8 +173,11 @@ fn fetch_pr_merge_head(path string, run AgentRun, remote string, source string, 
 fn run_pr_merge(path string, mut run AgentRun, session EditSession) ! {
 	api := gsadv.repository_location(session.repo, session.provider, session.host)!
 	target := api.discussion_source(session.id, .pulls)!
-	checkout := gsadv.git_checkout_root() or { return error('pr-merge requires a Git checkout with a commit') }
-	os.chdir(checkout)!
+	checkout := run.cwd
+	if run.branch == '' { return error('Check out a branch and relaunch the merge or choose a new worktree') }
+	branch := 'refs/heads/${run.branch}'
+	base := run.base_commit
+	verify_pr_merge_target(checkout, branch, base)!
 	git_dir := os.real_path(pr_merge_git('rev-parse', '--absolute-git-dir')!)
 	lock_path := os.join_path(gsadv.agent_runs_dir(), 'checkout-locks', sha256.hexhash(git_dir))
 	os.mkdir_all(os.dir(lock_path), mode: 0o700)!
@@ -165,11 +187,11 @@ fn run_pr_merge(path string, mut run AgentRun, session EditSession) ! {
 	if !guard.try_acquire() { return error('A PR/MR merge is already running in ${checkout}') }
 	defer { guard.release() }
 	check_pr_merge_checkout(git_dir, session)!
-	branch := pr_merge_git('symbolic-ref', 'HEAD') or { return error('Check out a branch or choose a new worktree') }
-	base := pr_merge_git('rev-parse', '--verify', 'HEAD')!
 	remote := api.checkout_remote(checkout) or { return error('No remote for ${api.url()} in ${checkout}') }
 	ref := 'refs/gsadv/${run.id}'
 	defer { pr_merge_git('update-ref', '-d', ref) or {} }
+	destination := if run.worktree == '' { 'Current checkout' } else { 'Separate worktree' }
+	println('${destination}: ${checkout} (commit to ${run.branch})')
 	println('Fetching ${target.url} into ${checkout}')
 	fetch_pr_merge_head(path, run, remote, api.pr_head_ref(target.ref), ref)!
 	head := pr_merge_git('rev-parse', '--verify', '${ref}^{commit}')!
@@ -178,9 +200,7 @@ fn run_pr_merge(path string, mut run AgentRun, session EditSession) ! {
 	} else { '' }
 	if stop_requested(run, path) { return error_with_code('Merge interrupted', 130) }
 	check_pr_merge_checkout(git_dir, session)!
-	if pr_merge_git('symbolic-ref', 'HEAD')! != branch || pr_merge_git('rev-parse', 'HEAD')! != base {
-		return error('The checked-out branch or its HEAD changed while fetching')
-	}
+	verify_pr_merge_target(checkout, branch, base)!
 	squash := os.exec(['git', 'merge', '--squash', '--no-commit', '--no-autostash', '--no-overwrite-ignore', '--', head])
 	println(squash.output.trim_space())
 	conflicts := pr_merge_git('diff', '--name-only', '--diff-filter=U')!
@@ -203,16 +223,17 @@ fn run_pr_merge(path string, mut run AgentRun, session EditSession) ! {
 		'head': head
 		'base': base
 		'branch': branch
+		'checkout': checkout
+		'destination': destination
 		'conflicts': if conflicts == '' { 'None' } else { conflicts }
 		'mode': if session.follow_up_commit { prompt_pr_follow_up } else { prompt_pr_single }
 		'discussion': comments
 		'ctx': ctx
 	}))!
+	verify_pr_merge_target(checkout, branch, base)!
 	run_agent(path, mut run, AgentInvocation{edits: true})!
 	if stop_requested(run, path) { return error_with_code('Merge interrupted', 130) }
-	if pr_merge_git('symbolic-ref', 'HEAD')! != branch || pr_merge_git('rev-parse', 'HEAD')! != base {
-		return error('The agent changed the branch or HEAD. Inspect ${checkout} before continuing.')
-	}
+	verify_pr_merge_target(checkout, branch, base)!
 	check_pr_merge_operations(git_dir)!
 	reply := os.read_file(os.join_path(dir, 'reply.txt'))!.replace('\r\n', '\n').trim_space()
 	if reply.starts_with('Blocked:') { return error(reply) }
@@ -233,18 +254,22 @@ fn run_pr_merge(path string, mut run AgentRun, session EditSession) ! {
 	follow_up_path := os.join_path(dir, 'follow-up.md')
 	if session.follow_up_commit { gsadv.write_private_file(follow_up_path, follow_up + '\n')! }
 	if stop_requested(run, path) { return error_with_code('Merge interrupted', 130) }
+	verify_pr_merge_target(checkout, branch, base)!
 	commit_pr_squash(squash_tree, authors[0], message_path)!
 	commit := pr_merge_result(branch, base, squash_tree)!
 	saved_message := pr_merge_git('log', '-1', '--format=%B', commit)!
-	mut result := '✅ Squashed ${target.url} into ${commit} on ${branch.all_after_first('refs/heads/')}\nCheckout: ${checkout}\n\n${saved_message}\n'
+	location := if run.worktree == '' { 'Current checkout: ${checkout}' } else {
+		'Separate worktree: ${checkout}\nThe original branch was left unchanged.'
+	}
+	mut result := '✅ Squashed ${target.url} into ${commit} on ${run.branch}\n${location}\n\n${saved_message}\n'
 	mut last := commit
 	if session.follow_up_commit {
 		println('Squash committed as ${commit}. Preparing the local follow-up in ${checkout}.')
 		gsadv.write_private_file(os.join_path(dir, 'squash.commit'), commit)!
 		check_pr_merge_operations(git_dir)!
-		if pr_merge_git('write-tree')! != final_tree || pr_merge_git('symbolic-ref', 'HEAD')! != branch
-			|| pr_merge_git('rev-parse', 'HEAD')! != commit {
-			return error('The index, branch or HEAD changed after the squash. Inspect ${checkout} before committing the follow-up.')
+		verify_pr_merge_target(checkout, branch, commit)!
+		if pr_merge_git('write-tree')! != final_tree {
+			return error('The index changed after the squash. Inspect ${checkout} before committing the follow-up.')
 		}
 		if stop_requested(run, path) { return error_with_code('Interrupted after the squash. Review the staged follow-up in ${checkout}.', 130) }
 		output := pr_merge_git('commit', '--cleanup=whitespace', '--file', follow_up_path) or {

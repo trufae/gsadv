@@ -67,7 +67,9 @@ fn agent_details(run AgentRun) string {
 		'Started: ${time.unix(run.started).local().format_ss()}',
 		'Checkout: ${run.cwd}',
 	]
-	if run.branch != '' { lines << 'Worktree branch: ${run.branch}' }
+	if run.branch != '' {
+		lines << if run.worktree == '' { 'Current branch: ${run.branch}' } else { 'Worktree branch: ${run.branch}' }
+	}
 	if run.isolation.kind != '' { lines << 'Isolation: ${run.isolation.describe()}' }
 	if run.finished > 0 { lines << 'Finished: ${time.unix(run.finished).local().format_ss()} | Exit: ${run.exit_code}' }
 	if run.message != '' { lines << run.message }

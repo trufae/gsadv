@@ -160,11 +160,14 @@ For a background classification, press `r` on the finished run in Agents to revi
 
 Press `M` in PRs/MRs to squash the selected request into one local commit by default. Add
 optional instructions for conflict resolution, adjustments, or the commit message.
-Choose the current checkout or a new worktree from `HEAD`, and run in the foreground
-or background. The agent writes a commit message from the staged squash. gsadv
+Press `c` to choose where to commit. **Current checkout** commits directly to the
+displayed branch, such as `master`. **New worktree** commits only to a separate
+`gsadv/…` branch from `HEAD` and leaves the original branch unchanged. The choice
+applies to foreground and background runs, including any follow-up commit.
+The agent writes a commit message from the staged squash. gsadv
 keeps the first source commit's author and credits additional contributors with
 `Co-authored-by` trailers. To keep review fixes separate, press `o` in the launch
-panel or run `gsadv pr-merge 42 --follow-up-commit --worktree`. This requires a
+panel or run `gsadv pr-merge 42 --follow-up-commit` in the current checkout. This requires a
 conflict-free squash. gsadv supplies the discussion to the agent and commits
 the follow-up using your local Git identity. Both commits stay local.
 A background merge shows 🤖 on the
