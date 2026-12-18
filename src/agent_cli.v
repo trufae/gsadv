@@ -71,6 +71,7 @@ fn agent_details(run AgentRun) string {
 		lines << if run.worktree == '' { 'Current branch: ${run.branch}' } else { 'Worktree branch: ${run.branch}' }
 	}
 	if run.isolation.kind != '' { lines << 'Isolation: ${run.isolation.describe()}' }
+	if run.follow_up_author != '' { lines << 'Follow-up author: ${run.follow_up_author}' }
 	if run.finished > 0 { lines << 'Finished: ${time.unix(run.finished).local().format_ss()} | Exit: ${run.exit_code}' }
 	if run.message != '' { lines << run.message }
 	if os.is_file(os.join_path(run.recovery, 'session.json')) { lines << 'Recovery files: ${run.recovery}' }

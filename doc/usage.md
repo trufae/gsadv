@@ -181,6 +181,7 @@ terminal from the PR/MR worktree.
 ```sh
 gsadv pr-merge 42 'Keep the current parser API when resolving conflicts' --worktree
 gsadv pr-merge 42 'Address the review comments' --follow-up-commit
+gsadv pr-merge 42 'Add the missing test' --follow-up-author 'Alex Chen <alex@example.com>'
 gsadv pr-merge 42 --worktree --detach --json
 ```
 
@@ -209,6 +210,12 @@ authorship. The second contains the staged follow-up with your local Git
 identity. Describe the requested changes in the context field with `e`.
 The default Claude preset uses `--permission-mode auto` for this option
 outside a sandbox so it can review build, test and staging commands.
+
+`--follow-up-author "Name <email>"` enables the second commit and sets its Git
+author. Use the full identity to avoid matching a different author from Git
+history. The first commit retains its original attribution. Both commits use
+your usual committer identity. The setting applies only to this merge and
+leaves Git configuration unchanged.
 
 Conflicts, unstaged tracked edits, missing follow-up changes or a missing
 commit message stop this mode before either commit. If Git accepts the squash

@@ -10,8 +10,23 @@ const prompt_pr_merge = $embed_file('prompts/pr_merge.txt').to_string().trim_rig
 const prompt_pr_single = $embed_file('prompts/pr_merge_single.txt').to_string().trim_right('\n')
 const prompt_pr_follow_up = $embed_file('prompts/pr_merge_follow_up.txt').to_string().trim_right('\n')
 
-fn start_pr_merge(api Repository, input string, ctx string, follow_up_commit bool) !string {
-	s := api.discussion_source(input, .pulls)!
+// A bare name passed to git commit --author can match an unrelated author
+// in the repository history. Require an explicit identity instead.
+fn follow_up_identity(value string) !string {
+	author := value.trim_space()
+	name := author.all_before('<').trim_space()
+	email := author.all_after_first('<').all_before('>')
+	if value.bytes().any(it < 32 || it == 127) || name == '' || author.count('<') != 1
+		|| author.count('>') != 1 || !author.ends_with('>') || email.contains(' ')
+		|| email.count('@') != 1 || email.starts_with('@') || email.ends_with('@') {
+		return error('Use Name <email> for the follow-up author, for example Alex Chen <alex@example.com>')
+	}
+	return '${name} <${email}>'
+}
+
+fn start_pr_merge(api Repository, cli Cli) !string {
+	s := api.discussion_source(cli.target(), .pulls)!
+	author := if value := cli.options['follow-up-author'] { follow_up_identity(value)! } else { '' }
 	root := gsadv.git_checkout_root() or { return error('pr-merge requires a Git checkout with a commit') }
 	api.checkout_remote(root) or {
 		return error('Run pr-merge in a Git checkout with a remote for ${api.url()}')
@@ -27,8 +42,10 @@ fn start_pr_merge(api Repository, input string, ctx string, follow_up_commit boo
 	return gsadv.start_session(EditSession{
 		repo: api.repo, id: target.url, kind: 'pr-merge', provider: api.provider, host: api.host
 		cwd: os.real_path(root), branch: branch
-		advisory_label: gsadv.gitlab_advisory_label(), follow_up_commit: follow_up_commit
-	}, ctx, '')
+		advisory_label: gsadv.gitlab_advisory_label()
+		follow_up_commit: cli.has('follow-up-commit') || author != ''
+		follow_up_author: author
+	}, cli.context(), '')
 }
 
 // The launch panel selects the destination. A worker or saved retry must never
@@ -128,7 +145,9 @@ fn check_pr_merge_checkout(git_dir string, session EditSession) ! {
 	check_pr_merge_operations(git_dir)!
 	if os.exists(os.join_path(git_dir, 'SQUASH_MSG')) {
 		checkout := os.getwd()
-		extra := if session.follow_up_commit { ' --follow-up-commit' } else { '' }
+		extra := if session.follow_up_author != '' {
+			' --follow-up-author ${os.quoted_path(session.follow_up_author)}'
+		} else if session.follow_up_commit { ' --follow-up-commit' } else { '' }
 		mut msg := 'An unfinished squash exists in ${checkout}. Inspect git status, git diff --cached and git diff.\n' +
 			'To start separately: gsadv pr-merge ${os.quoted_path(session.id)} --worktree${extra}'
 		if previous := previous_pr_merge(checkout, session.id) {
@@ -236,7 +255,11 @@ fn run_pr_merge(path string, mut run AgentRun, session EditSession) ! {
 		'checkout': checkout
 		'destination': destination
 		'conflicts': if conflicts == '' { 'None' } else { conflicts }
-		'mode': if session.follow_up_commit { prompt_pr_follow_up } else { prompt_pr_single }
+		'mode': if session.follow_up_commit {
+			render(prompt_pr_follow_up, {
+				'author': if session.follow_up_author == '' { 'the local Git author' } else { session.follow_up_author }
+			})
+		} else { prompt_pr_single }
 		'discussion': comments
 		'ctx': ctx
 	}))!
@@ -282,12 +305,14 @@ fn run_pr_merge(path string, mut run AgentRun, session EditSession) ! {
 			return error('The index changed after the squash. Inspect ${checkout} before committing the follow-up.')
 		}
 		if stop_requested(run, path) { return error_with_code('Interrupted after the squash. Review the staged follow-up in ${checkout}.', 130) }
-		output := pr_merge_git('commit', '--cleanup=whitespace', '--file', follow_up_path) or {
+		mut args := ['commit', '--cleanup=whitespace', '--file', follow_up_path]
+		if session.follow_up_author != '' { args << ['--author', session.follow_up_author] }
+		output := pr_merge_git(...args) or {
 			return error('Squash ${commit} succeeded. The follow-up commit failed in ${checkout}: ${err}')
 		}
 		println(output)
 		last = pr_merge_result(branch, commit, final_tree)!
-		result += '\nFollow-up commit: ${last}\n\n' + pr_merge_git('log', '-1', '--format=%B', last)! + '\n'
+		result += '\nFollow-up commit: ${last}\n' + pr_merge_git('log', '-1', '--format=Follow-up author: %an <%ae>%n%n%B', last)! + '\n'
 	}
 	gsadv.write_private_file(os.join_path(dir, 'result.md'), result)!
 	gsadv.write_private_file(os.join_path(dir, 'result.commit'), last) or { eprintln('Could not save result commit reference: ${err}') }
@@ -299,6 +324,7 @@ fn show_pr_merge(dir string, session EditSession) ! {
 	if result != '' { return write_cli_output(result) }
 	checkout := session.agent_cwd()
 	println('Checkout: ${checkout}')
+	if session.follow_up_author != '' { println('Follow-up author: ${session.follow_up_author}') }
 	squash := os.read_file(os.join_path(dir, 'squash.commit')) or { '' }
 	if squash != '' { println('Squash committed as ${squash}. Check the follow-up before continuing.') }
 	status := os.exec(['git', '-C', checkout, '--no-optional-locks', 'status', '--short', '--untracked-files=no'])

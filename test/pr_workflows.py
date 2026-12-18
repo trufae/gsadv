@@ -18,6 +18,7 @@ MR = 'https://gitlab.com/group/repo/-/merge_requests/42'
 TOPIC = 'Keep the compatible parser behavior'
 SUBJECT = 'Add the compatible parser behavior'
 FOLLOW_UP = 'Handle the review feedback'
+OTHER_AUTHOR = "Alex O'Neil <alex+review@example.invalid>"
 DESCRIPTION = 'The parser should keep accepting fixtures.'
 DIFF = 'diff --git a/parser.txt b/parser.txt\n-old parser\n+compatible parser'
 REVIEW = 'Please include a fixture covering the old parser behavior.'
@@ -329,6 +330,23 @@ def check(binary, root):
     assert git('show', 'HEAD:parser.txt', cwd=separate) == 'compatible parser and old syntax'
     assert git('status', '--porcelain', cwd=separate) == ''
     assert 'Follow-up commit:' in run('resume', split['recovery'])
+
+    # Explicit authorship implies two commits. The squash and committer are unchanged.
+    before = git('worktree', 'list', '--porcelain')
+    assert 'Name <email>' in run('pr-merge', PR, TOPIC, '--follow-up-author', 'Alex', '--worktree', expected=1)
+    assert git('worktree', 'list', '--porcelain') == before
+    custom = json.loads(run('pr-merge', PR, TOPIC, '--follow-up-author', OTHER_AUTHOR, '--worktree', '--detach', '--json'))
+    assert custom['follow_up_commit'] and custom['follow_up_author'] == OTHER_AUTHOR
+    assert 'Follow-up commit:' in run('agent-log', custom['id'], '--follow')
+    custom_tree = custom['worktree']
+    assert git('rev-parse', 'HEAD^^', cwd=custom_tree) == base
+    assert git('rev-parse', 'HEAD~1^{tree}', cwd=custom_tree) == staged
+    check_attribution(custom_tree, 'HEAD^')
+    assert git('log', '-1', '--format=%an <%ae>%n%cn <%ce>', cwd=custom_tree).splitlines() == [
+        OTHER_AUTHOR, 'Fixture <fixture@example.invalid>']
+    assert git('config', 'user.name', cwd=custom_tree) == 'Fixture'
+    assert OTHER_AUTHOR in (Path(custom['recovery']) / 'prompt.txt').read_text()
+    assert 'Follow-up author: ' + OTHER_AUTHOR in run('resume', custom['recovery'])
 
     args = ('pr-merge', PR, TOPIC, '--follow-up-commit', '--worktree', '--detach', '--json')
     env['PR_FIXTURE_EMPTY'] = '1'

@@ -239,6 +239,14 @@ fn test_claude_session_takes_the_newest_run() ! {
 	assert claude_session(log) == 'second'
 }
 
+fn test_follow_up_author_requires_one_git_identity() ! {
+	assert follow_up_identity('  Alex Pérez <alex+test@example.com>  ')! == 'Alex Pérez <alex+test@example.com>'
+	for bad in ['', 'Alex', '<a@b>', 'Alex <>', 'Alex <a@>', 'Alex <a b@c>', 'Alex <a@b> other',
+		'Alex <a@b>\nOther <b@c>', 'Alex\r <a@b>', 'Alex <a@b><b@c>'] {
+		if _ := follow_up_identity(bad) { assert false, 'accepted invalid author: ${bad}' }
+	}
+}
+
 fn test_pr_merge_requires_one_message_per_commit() ! {
 	assert !prompt_pr_single.contains('Blocked: Select the follow-up')
 	assert pr_merge_blocked('Blocked: Select the follow-up commit option (o or --follow-up-commit).', false) == merge_mode_conflict

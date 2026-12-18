@@ -43,6 +43,7 @@ const help = 'Usage: gsadv [-r namespace/repo|url] [--provider github|gitlab] [-
   pr-chat <PR URL|number> [context] open an interactive chat in a worktree at the PR/MR head
   pr-merge <PR URL|number> [context] squash locally with an AI-written commit message
                            --follow-up-commit keeps requested edits in a second local commit
+                           --follow-up-author "Name <email>" creates a second commit by this author
   classify <issue|PR URL> [context] propose GitHub labels and confirm changes
   comment <issue|PR URL> [text] edit a discussion comment, then confirm posting
   comment <issue|PR URL> --file <path|-> --yes  post prepared text
@@ -114,7 +115,7 @@ const cli_globals = {
 
 const cli_flags = ['json', 'batch', 'yes', 'diff', 'include-existing', 'new-only', 'worktree', 'detach',
 	'follow', 'stdout', 'running', 'detached', 'sandbox', 'include-attic', 'quick', 'no-pr', 'no-commit', 'follow-up-commit']
-const cli_values = ['kind', 'state', 'name', 'file', 'mark', 'box', 'keyword']
+const cli_values = ['kind', 'state', 'name', 'file', 'mark', 'box', 'keyword', 'follow-up-author']
 
 struct Cli {
 mut:
@@ -139,7 +140,7 @@ fn cli_options(command string) []string {
 		'draft', 'publish', 'reopen' { ['json', 'batch', 'yes'] }
 		'review', 'issue-review' { ['json', 'batch', 'worktree', 'detach', 'sandbox', 'box'] }
 		'pr-review' { ['json', 'batch', 'worktree', 'detach', 'sandbox', 'box', 'quick', 'yes'] }
-		'pr-merge' { ['json', 'batch', 'worktree', 'detach', 'sandbox', 'follow-up-commit'] }
+		'pr-merge' { ['json', 'batch', 'worktree', 'detach', 'sandbox', 'follow-up-commit', 'follow-up-author'] }
 		'resume', 'apply-review' { ['json', 'batch'] }
 		'fix' { ['json', 'batch', 'worktree', 'detach', 'sandbox', 'box', 'no-pr', 'no-commit'] }
 		'quickfix' { ['json', 'batch', 'worktree', 'detach', 'sandbox', 'box', 'no-commit'] }

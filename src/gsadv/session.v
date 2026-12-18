@@ -43,6 +43,7 @@ pub:
 	isolation AgentIsolation
 	post_review bool
 	follow_up_commit bool
+	follow_up_author string
 	pr_report_id string
 	no_commit bool
 }

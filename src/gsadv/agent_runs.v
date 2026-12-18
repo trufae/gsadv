@@ -26,6 +26,7 @@ pub:
 	recovery string
 	detached bool
 	follow_up_commit bool
+	follow_up_author string
 	started i64
 	parent_pid int
 	base_commit string
