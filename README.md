@@ -180,8 +180,10 @@ For a background classification, press `r` on the finished run in Agents to revi
 
 Press `M` in PRs/MRs to squash the selected request into one local commit by default. Add
 optional instructions for conflict resolution, adjustments, or the commit message.
-Requested fixes go into that squash by default. If your instructions explicitly
-require two commits, choose the separate follow-up option before launching.
+Requested fixes go into that squash by default. To split them out, press `e`
+and write “Add the missing test in a second commit as Alex Chen <alex@example.com>”
+or “Add the missing test in a separate commit as me”. Check the commit mode
+and author in the panel before pressing Enter.
 Press `c` to choose where to commit. **Current checkout** commits directly to the
 displayed branch, such as `master`. **New worktree** commits only to a separate
 `gsadv/…` branch from `HEAD` and leaves the original branch unchanged. The choice

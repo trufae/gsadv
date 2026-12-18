@@ -247,6 +247,47 @@ fn test_follow_up_author_requires_one_git_identity() ! {
 	}
 }
 
+fn test_only_user_requests_select_a_separate_merge_commit() ! {
+	author := "Alex O'Neil <alex+test@example.com>"
+	for ctx in ['Make a second commit as ${author}.', 'Put the test in a separate commit by ${author}',
+		'Use two commits. The second commit as ${author} should fix the tests.',
+		'Do not touch docs. Make a separate commit with author ${author}.',
+		'Please create a 2nd commit as "${author}" to add tests.',
+		'Add the fixture in a follow-up commit authored by ${author}'] {
+		assert requested_follow_up(ctx)? == author
+	}
+	for ctx in ['Make a second commit as me.', 'Create another commit for the test',
+		'Add the tests in their own commit.', 'Use two commits', 'Do a followup commit'] {
+		assert requested_follow_up(ctx)? == ''
+	}
+	for ctx in ['', 'Add tests', 'Do not make a second commit', "Don't use two commits",
+		'Review the second commit as ${author}', 'Squash the two commits', 'See another commit',
+		'Check the fixes in the second commit',
+		'Mention ${author} in the squash message'] {
+		assert requested_follow_up(ctx) == none, ctx
+	}
+	assert requested_follow_up('Make a second commit as @alex')? == '@alex'
+}
+
+fn test_merge_context_updates_author_and_respects_panel_edits() {
+	mut launch := LaunchSettings{}
+	request := 'Add tests in a second commit as Alex <a@example.com>'
+	launch.merge_context('', request)
+	assert launch.follow_up_commit && launch.follow_up_author == 'Alex <a@example.com>'
+	launch.merge_context(request, 'Add tests')
+	assert !launch.follow_up_commit && launch.follow_up_author == ''
+	launch.merge_context('', request)
+	launch.follow_up_author = 'Another <b@example.com>'
+	launch.merge_context(request, request + '. Run the tests.')
+	assert launch.options() == ['--follow-up-author', 'Another <b@example.com>']
+	launch.merge_context('Add tests', 'Add tests in a second commit')
+	assert launch.follow_up_author == 'Another <b@example.com>'
+	launch.merge_context('Make a second commit as @alex', 'Make a second commit as @alex and test')
+	assert launch.follow_up_author == 'Another <b@example.com>'
+	launch.follow_up_commit = false
+	assert launch.options().len == 0
+}
+
 fn test_pr_merge_requires_one_message_per_commit() ! {
 	assert !prompt_pr_single.contains('Blocked: Select the follow-up')
 	assert pr_merge_blocked('Blocked: Select the follow-up commit option (o or --follow-up-commit).', false) == merge_mode_conflict

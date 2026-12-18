@@ -10,6 +10,47 @@ const prompt_pr_merge = $embed_file('prompts/pr_merge.txt').to_string().trim_rig
 const prompt_pr_single = $embed_file('prompts/pr_merge_single.txt').to_string().trim_right('\n')
 const prompt_pr_follow_up = $embed_file('prompts/pr_merge_follow_up.txt').to_string().trim_right('\n')
 
+// Only the user's merge context can request another commit or supply its
+// author. An empty identity means the local Git author, none means no request.
+fn requested_follow_up(ctx string) ?string {
+	words := ctx.fields()
+	tokens := words.map(it.to_lower().trim('.,:;!?'))
+	mut requested := false
+	mut sentence := 0
+	for i, word in tokens {
+		if i > 0 && words[i - 1].trim_right('.!?;') != words[i - 1] { sentence = i }
+		if i == sentence || word !in ['commit', 'commits'] { continue }
+		if word == 'commits' {
+			if tokens[i - 1] !in ['two', '2'] { continue }
+		} else if tokens[i - 1] !in ['second', '2nd', 'follow-up', 'followup', 'separate', 'another', 'extra', 'own'] {
+			continue
+		}
+		mut start := i - 1
+		if start > sentence && tokens[start - 1] in ['a', 'an', 'the', 'its', 'their'] { start-- }
+		// Require a directive, not a reference to a commit in PR history.
+		if start > sentence && tokens[start - 1] !in ['make', 'create', 'add', 'write', 'do', 'use', 'want',
+			'need', 'prepare', 'in', 'into', 'as'] { continue }
+		if !requested && start > sentence && tokens[start - 1] == 'in' && tokens[start] == 'the' { continue }
+		if tokens[sentence..start].any(it in ['no', 'not', "don't", 'never', 'avoid', 'without']) { continue }
+		requested = true
+		mut rest := i + 1
+		if rest + 1 < tokens.len && tokens[rest] == 'with' && tokens[rest + 1] == 'author' {
+			rest += 2
+		} else {
+			if rest < tokens.len && tokens[rest] == 'authored' { rest++ }
+			if rest >= tokens.len || tokens[rest] !in ['as', 'by'] { continue }
+			rest++
+		}
+		if rest < tokens.len && tokens[rest] in ['me', 'myself'] { return '' }
+		// Keep incomplete identities visible for correction before launching.
+		value := words[rest..].join(' ').trim_left("`'\"")
+		if end := value.index('>') { return value[..end + 1] }
+		return if value == '' { '?' } else { value }
+	}
+	if requested { return '' }
+	return none
+}
+
 // A bare name passed to git commit --author can match an unrelated author
 // in the repository history. Require an explicit identity instead.
 fn follow_up_identity(value string) !string {
@@ -26,7 +67,9 @@ fn follow_up_identity(value string) !string {
 
 fn start_pr_merge(api Repository, cli Cli) !string {
 	s := api.discussion_source(cli.target(), .pulls)!
-	author := if value := cli.options['follow-up-author'] { follow_up_identity(value)! } else { '' }
+	ctx := cli.context()
+	mut split := cli.has('follow-up-commit', 'follow-up-author')
+	mut author := if value := cli.options['follow-up-author'] { follow_up_identity(value)! } else { '' }
 	root := gsadv.git_checkout_root() or { return error('pr-merge requires a Git checkout with a commit') }
 	api.checkout_remote(root) or {
 		return error('Run pr-merge in a Git checkout with a remote for ${api.url()}')
@@ -37,15 +80,21 @@ fn start_pr_merge(api Repository, cli Cli) !string {
 		if selected != branch {
 			return error('The branch changed since the merge panel opened. Reopen it to select the destination.')
 		}
+	} else if !cli.has('follow-up-author') {
+		// The TUI already applied the context and let the user override it.
+		if requested := requested_follow_up(ctx) {
+			split = true
+			if requested != '' { author = follow_up_identity(requested)! }
+		}
 	}
 	target := api.discussion_source(s.ref.u64().str(), .pulls)!
 	return gsadv.start_session(EditSession{
 		repo: api.repo, id: target.url, kind: 'pr-merge', provider: api.provider, host: api.host
 		cwd: os.real_path(root), branch: branch
 		advisory_label: gsadv.gitlab_advisory_label()
-		follow_up_commit: cli.has('follow-up-commit') || author != ''
+		follow_up_commit: split
 		follow_up_author: author
-	}, cli.context(), '')
+	}, ctx, '')
 }
 
 // The launch panel selects the destination. A worker or saved retry must never
@@ -70,7 +119,7 @@ fn pr_merge_index_git(index string, args ...string) !string {
 }
 
 const merge_mode_conflict = 'One squash commit was selected, but the agent requested two. No commit was made.\n' +
-	'Revise the context with e or choose a separate follow-up with o in the launch panel (--follow-up-commit).'
+	'Use o for a local follow-up (--follow-up-commit) or u in the launch panel to set its author (--follow-up-author "Name <email>").'
 
 fn pr_merge_blocked(reply string, split bool) string {
 	if !split && reply.starts_with('Blocked: Select the follow-up commit option') {

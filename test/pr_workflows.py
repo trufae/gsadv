@@ -334,6 +334,7 @@ def check(binary, root):
     # Explicit authorship implies two commits. The squash and committer are unchanged.
     before = git('worktree', 'list', '--porcelain')
     assert 'Name <email>' in run('pr-merge', PR, TOPIC, '--follow-up-author', 'Alex', '--worktree', expected=1)
+    assert 'Name <email>' in run('pr-merge', PR, TOPIC + ' in a second commit as @alex', '--worktree', expected=1)
     assert git('worktree', 'list', '--porcelain') == before
     custom = json.loads(run('pr-merge', PR, TOPIC, '--follow-up-author', OTHER_AUTHOR, '--worktree', '--detach', '--json'))
     assert custom['follow_up_commit'] and custom['follow_up_author'] == OTHER_AUTHOR
@@ -347,6 +348,16 @@ def check(binary, root):
     assert git('config', 'user.name', cwd=custom_tree) == 'Fixture'
     assert OTHER_AUTHOR in (Path(custom['recovery']) / 'prompt.txt').read_text()
     assert 'Follow-up author: ' + OTHER_AUTHOR in run('resume', custom['recovery'])
+
+    # Context alone selects the split prompt and sets the second author.
+    request = TOPIC + ' in a second commit as ' + OTHER_AUTHOR + '.'
+    inferred = json.loads(run('pr-merge', PR, request, '--worktree', '--detach', '--json'))
+    assert inferred['follow_up_commit'] and inferred['follow_up_author'] == OTHER_AUTHOR
+    assert 'Follow-up commit:' in run('agent-log', inferred['id'], '--follow')
+    prompt = (Path(inferred['recovery']) / 'prompt.txt').read_text()
+    assert 'one local squash commit' not in prompt and 'using ' + OTHER_AUTHOR in prompt
+    assert git('log', '-1', '--format=%an <%ae>', cwd=inferred['worktree']) == OTHER_AUTHOR
+    check_attribution(inferred['worktree'], 'HEAD^')
 
     args = ('pr-merge', PR, TOPIC, '--follow-up-commit', '--worktree', '--detach', '--json')
     env['PR_FIXTURE_EMPTY'] = '1'
@@ -404,10 +415,9 @@ def check(binary, root):
         ui.expect('New worktree, separate branch')
         ui.send('e')
         ui.expect('Extra context: ' + TOPIC)
-        ui.send(' and add a test\n')
-        ui.expect('and add a test')
-        ui.send('o')
-        ui.expect('Squash + follow-up as local author')
+        ui.send(' and add a test in a second commit as ' + OTHER_AUTHOR + '\n')
+        ui.expect('Squash + follow-up')
+        ui.expect('u  Author       ' + OTHER_AUTHOR)
         ui.send('\n')
         result = ui.expect('Press Enter to return')
         assert 'Follow-up commit:' in result and 'Separate worktree' in result, result
@@ -417,6 +427,7 @@ def check(binary, root):
         ui.finish()
     retried = json.loads(run('agents', '--json'))[0]
     assert retried['agent'] == env['GSADV_AI'] and retried['worktree']
+    assert git('log', '-1', '--format=%an <%ae>', cwd=retried['worktree']) == OTHER_AUTHOR
     assert TOPIC + ' and add a test' in (Path(retried['recovery']) / 'prompt.txt').read_text()
     assert git('write-tree') == staged and git('rev-parse', 'HEAD') == base and marker.exists()
 
@@ -507,15 +518,22 @@ def check(binary, root):
         ui.expect('Compatible parser')
         ui.send('M')
         ui.expect('New worktree, separate branch (master stays unchanged)')
-        ui.send('cu')
-        ui.expect('Author: ')
-        ui.send(OTHER_AUTHOR + '\n')
+        ui.send('ce')
+        ui.expect('Extra context:')
+        ui.send(TOPIC + ' in a separate commit as @alex\n')
+        ui.expect('u  Author       @alex')
+        ui.send('\n')
+        ui.expect('Press u to edit the follow-up author.')
+        ui.send('u')
+        ui.expect('Author: @alex')
+        ui.send('\x15' + OTHER_AUTHOR + '\n')
         ui.expect('Squash + follow-up')
         ui.expect('u  Author       ' + OTHER_AUTHOR)
         ui.expect('Current checkout, commit directly to master')
         ui.send('e')
         ui.expect('Extra context:')
-        ui.send(TOPIC + '\n')
+        ui.send(' and run tests\n')
+        ui.expect('u  Author       ' + OTHER_AUTHOR)
         ui.expect('commit directly to master')
         ui.send('\n')
         result = ui.expect('Press Enter to return')

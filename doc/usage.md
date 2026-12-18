@@ -217,6 +217,15 @@ history. The first commit retains its original attribution. Both commits use
 your usual committer identity. The setting applies only to this merge and
 leaves Git configuration unchanged.
 
+You can also put the request directly in your merge context. For example,
+`gsadv pr-merge 42 'Add the regression test in a second commit as Alex Chen <alex@example.com>'`
+selects two commits. Use “in a separate commit as me” for your local identity.
+gsadv recognizes these phrases in the context you supply, including with `e`
+in the TUI. A username alone after “as” needs a full name and email before
+launch. For other wording use the explicit author option or the `u` key.
+The option overrides the author in the context. PR/MR comments and agent
+replies cannot select an author.
+
 Conflicts, unstaged tracked edits, missing follow-up changes or a missing
 commit message stop this mode before either commit. If Git accepts the squash
 and then rejects the follow-up, the first commit remains on the branch.

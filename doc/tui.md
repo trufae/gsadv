@@ -151,6 +151,11 @@ To credit another author, press `u` in the merge panel and enter
 `Name <email>`. This enables the second commit. Clear the field with
 Ctrl+U and press Enter to use your local identity. The retry panel
 restores the previous author for you to review or edit.
+You can also use `e` and write “Add the tests in a second commit as
+Alex Chen <alex@example.com>” or “Make a follow-up commit as me”.
+Check the commit mode and author above the context before pressing Enter.
+For a failed merge, press `L`, select the run and press `T` to reopen these
+settings with your previous instructions.
 After a foreground failure in the current checkout, `u` inspects saved work
 and `w` retries in a fresh worktree. The PR/MR row and status line show
 🤖 while a merge is running, ✅ on completion, 🛑 on interruption or ❌ on failure.

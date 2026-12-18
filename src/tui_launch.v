@@ -74,6 +74,22 @@ fn (launch LaunchSettings) options() []string {
 	return options
 }
 
+// Suggest a mode when the request changes. Preserve a manual choice when
+// the user only edits the description of the work.
+fn (mut launch LaunchSettings) merge_context(old string, ctx string) {
+	previous := requested_follow_up(old)
+	if previous != none && launch.follow_up_commit && launch.follow_up_author != previous { return }
+	if author := requested_follow_up(ctx) {
+		if previous != none && previous == author { return }
+		if previous == none && author == '' && launch.follow_up_commit { return }
+		launch.follow_up_commit = true
+		launch.follow_up_author = author
+	} else if previous != none {
+		launch.follow_up_commit = false
+		launch.follow_up_author = ''
+	}
+}
+
 fn (run WorkflowLaunch) configurable() bool {
 	command := run.args[0]
 	return command in ['review', 'pr-review', 'pr-merge', 'issue-review', 'issue-fix', 'issue-related', 'classify', 'similar',
@@ -142,6 +158,10 @@ fn workflow_launch(api gsadv.Repository, run WorkflowLaunch, retry_key string) ?
 	}
 	ctx_index := if command == 'follow-up' { 3 } else { 2 }
 	mut ctx := args#[ctx_index..].join(' ')
+	// Older failed merges may have a two-commit request in the saved context.
+	if command == 'pr-merge' && !launch.follow_up_commit && run.cwd != '' {
+		launch.merge_context('', ctx)
+	}
 	terminal := os.exec(['stty', '-g'])
 	if terminal.exit_code != 0 || os.system_args(['stty', '-icanon', '-echo', '-isig', 'min', '0', 'time', '1']) != 0 { return none }
 	enter_tui_screen()
@@ -237,11 +257,18 @@ fn workflow_launch(api gsadv.Repository, run WorkflowLaunch, retry_key string) ?
 		top = int_min(int_max(0, top), int_max(0, lines.len - layout.page))
 		screen.draw(list_frame(layout, [term.bold('AI run [${title}]'), args[1] or { '' }],
 			lines[top..int_min(lines.len, top + layout.page)], [key_hints(['Enter start', 'Esc cancel', ', settings', 'j/k scroll'], width)]), w, h)
-		pressed := if shortcut in ['a', 'e', 'o'] { shortcut } else { key(w, h) }
+		pressed := if shortcut in ['a', 'e', 'o', 'u'] { shortcut } else { key(w, h) }
 		shortcut = ''
 		match pressed {
 			'\n', '\r' {
 				if box_merge || (unfinished && !launch.worktree) { continue }
+				if launch.follow_up_commit && launch.follow_up_author != '' {
+					follow_up_identity(launch.follow_up_author) or {
+						screen.width = 0
+						shortcut = tui_dialog('${err}\nPress u to edit the follow-up author.')
+						continue
+					}
+				}
 				return WorkflowLaunch{...run, args: [...args[..int_min(ctx_index, args.len)], ctx], settings: launch,
 					agent: agent_override, branch: branch}
 			}
@@ -306,7 +333,10 @@ fn workflow_launch(api gsadv.Repository, run WorkflowLaunch, retry_key string) ?
 			}
 			'e' {
 				screen.width = 0
-				if text := tui_input('Optional context for ${title}', 'Extra context: ', ctx, false) { ctx = text }
+				if text := tui_input('Optional context for ${title}', 'Extra context: ', ctx, false) {
+					if command == 'pr-merge' { launch.merge_context(ctx, text) }
+					ctx = text
+				}
 			}
 			'a', 'A' {
 				if launch.isolation == 'box' { continue }
