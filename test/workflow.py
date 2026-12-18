@@ -369,11 +369,16 @@ def tui_checks(binary, root):
         run_foreground(ui)
         screen = ui.expect('Enter return')
         assert 'Execution error' in screen
+        assert 'L opens Failed' in screen
         assert 'No changes saved to the server.' in screen
         assert 'Saved changes to' not in screen
         assert not (root / 'editor-buffer').exists()
         ui.send('\n')
         ui.expect('a actions')
+        ui.send('L')
+        ui.expect('[Failed ')
+        ui.expect('review GHSA-test')
+        ui.expect('T retry')
         ui.send('q')
         ui.finish()
 

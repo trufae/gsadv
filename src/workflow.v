@@ -86,6 +86,7 @@ fn start_ai_workflow(dir string, cli Cli) ! {
 // Files survive aborts, editor failures and API errors. Reports are always kept.
 fn resume_edit(dir string, run_ai bool) ! {
 	continue_edit(dir, run_ai, '') or {
+		if run_ai { record_workflow_failure(dir, err.msg()) }
 		return error('${err}\nResume without AI: gsadv resume ${os.quoted_path(dir)}')
 	}
 }
@@ -106,6 +107,7 @@ fn cmd_continue(id string) ! {
 	}
 	os.write_file(os.join_path(dir, 'prompt.continue.txt'), prompt_continue)!
 	continue_edit(dir, true, session) or {
+		record_workflow_failure(dir, err.msg())
 		return error('${err}\nResume without AI: gsadv resume ${os.quoted_path(dir)}')
 	}
 }

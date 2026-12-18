@@ -236,7 +236,8 @@ From Agents, use `O` to return to the source or `u` for its pending draft.
 Use `z` to open a local implementation run's checkout diff from Agents or
 its source. `P` filters Agents to this project.
 Press `L` to jump to **Failed**, even after restarting gsadv. It lists failed,
-interrupted and lost agent runs. Use `v` for the log, `r` to resume saved work
+interrupted and lost agent runs, including tasks where processing the agent's
+reply failed. Use `v` for the log, `r` to resume saved work
 without running the AI, or `T` to retry. For a merge, `r` inspects the squash
 and saved reply. Press `T` on a failed merge to reopen the launch panel
 with its saved repository, agent, instructions and commit mode. A retry

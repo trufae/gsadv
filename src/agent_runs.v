@@ -154,6 +154,26 @@ fn note_agent_sigint(sig os.Signal) {
 	C.gsadv_agent_sigint(int(sig))
 }
 
+// Foreground workers finish before the CLI validates and saves the reply.
+// Only change the run started by this process, never an older saved session.
+fn record_workflow_failure(dir string, reason string) {
+	mut runs := gsadv.agent_runs() or { return }
+	for mut run in runs {
+		if run.detached || run.parent_pid != os.getpid() || run.recovery != dir || run.state != 'completed' { continue }
+		path := gsadv.agent_run_dir(run.id) or { return }
+		mut guard := filelock.new_file(os.join_path(path, gsadv.agent_lock))
+		if !guard.try_acquire() { return }
+		defer { guard.release() }
+		run.state = 'failed'
+		run.exit_code = 1
+		run.message = reason.all_before('\n')
+		run.finished = time.now().unix()
+		run.save(path) or { eprintln('Could not update failed task: ${err}'); return }
+		append_text(os.join_path(path, gsadv.agent_progress), '\n${run.message}\n')
+		return
+	}
+}
+
 fn copy_agent_progress(log os.File, start u64) u64 {
 	mut offset := start
 	for _ in 0 .. 64 {
