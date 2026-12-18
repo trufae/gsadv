@@ -873,7 +873,7 @@ fn credits_tui(api Repository, id string) ! {
 	}
 }
 
-const tui_background_run_hint = '🤖 Started background run | W run · L Agents'
+const tui_background_run_hint = '🤖 Started background run | W run · L Failed'
 
 fn tui(label_override ?string) {
 	mut api := Repository{}
@@ -954,7 +954,8 @@ fn tui(label_override ?string) {
 		mut agents_refreshed := false
 		if pr_reviews.poll() { lists[3].formatted.clear() }
 		if job_started {
-			status = tui_background_run_hint
+			status = if view == tui_failed { '🤖 Started background run | Shift-Tab Agents' }
+				else if view == tui_agents { '🤖 Started background run' } else { tui_background_run_hint }
 			agents_checked = time.now().add(-time.second)
 			job_started = false
 		}
@@ -1570,7 +1571,7 @@ fn tui(label_override ?string) {
 			}
 			continue
 		}
-		list_action := k in ['a', '\t', '\x1b[Z'] ||
+		list_action := k in ['a', 'H', 'L', '\t', '\x1b[Z'] ||
 			(!scrolls_preview(view, k) && entry_actions.any(it.accepts(k)))
 		if split && (preview.doc.entering || !list_action) {
 			if !preview.doc.entering && k in ['j', 'k', '\x1b[A', '\x1b[B'] {
@@ -2213,7 +2214,7 @@ fn tui(label_override ?string) {
 					preview_up := if view == tui_unstaged { '' } else { ' · p scrolls up' }
 					tui_dialog('Keys for ${tabs[view].title}\n\n${action_help}\n\n' +
 						'List navigation · Tab/Shift-Tab or h/l change tabs · j/k or arrows move · J/K jump ten rows · g/G first/last\n' +
-						'Enter opens a preview · / filters the list\n' +
+						'H Commits · L Failed · Enter opens a preview · / filters the list\n' +
 						'In a preview, Enter/n scroll down${preview_up}.\n' +
 						if view == 3 { 'Inside a PR/MR preview, Tab/Shift-Tab cycle Description, Comments, Diff and Agent.\n' } else { '' } +
 						'a actions · q back or quit\n\nAgent: ${gsadv.project_setting('ai')}${review_help}')

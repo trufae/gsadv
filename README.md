@@ -209,7 +209,7 @@ Use `g`/`G` to jump to the first/last row in the current list. `Ctrl+R` reloads 
 Press `Ctrl+Z` to suspend the interface and return to the shell; use `fg` to resume.
 Switch to the next/previous tab with Tab/Shift-Tab or `l`/`h`.
 The left and right arrows are ignored in the tab lists.
-`H`/`L` jump to the first/last tab.
+`H` and `L` jump to Commits and Failed from lists and split previews.
 The tabs are ordered Commits, Issues, PRs/MRs, Advisories/Disclosures, Reports,
 Follow-ups, Unstaged, Agents and Failed. Each tab has an icon. The selected tab shows
 its count and status details, and the other tabs shorten to their icons as space

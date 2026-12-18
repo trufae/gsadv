@@ -155,14 +155,14 @@ by the agent name. Press `W` to open its exact run in Agents. When several
 runs exist for the same request, the newest active run takes precedence.
 
 Background launches keep the current tab, selection and preview. Press `W` to
-open the selected item's run or `L` to open the **Agents** tab. It lists runs
+open the selected item's run or `L` then Shift-Tab to open **Agents**. It lists runs
 across projects and refreshes as their status changes. The first column shows
 each run's local start date (`YYYY-MM-DD`).
 Use `/` to find a task and `f`/`F` to cycle through states.
-Press `L` from a list to jump to Failed. It shares the actions below with
+Press `L` from a list or split preview to jump to Failed. It shares the actions below with
 Agents and keeps its own filters. Press `r` to resume a saved task without
 AI or inspect a failed squash. Use `v` for the log if the recovery files
-are no longer available. Press `h` to return to Agents.
+are no longer available. Press Shift-Tab to return to Agents.
 
 In Failed or Agents, `T` opens retry options for a stopped task. For a merge
 this opens the launch panel with the saved context. Other tasks reuse the
