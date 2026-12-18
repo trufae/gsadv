@@ -209,7 +209,10 @@ PR/MR row and in the status line. Press `W` to see its run in **Agents**. Use
 `gsadv pr-merge <PR URL|number> [context] --worktree --detach` for the same workflow
 from the CLI. If a foreground merge fails in the current checkout, press `u` to
 inspect the saved work or `w` to retry in a new worktree without touching the
-existing squash. [Merge and recovery details](doc/usage.md#merge-a-pr-or-mr-locally).
+existing squash. To retry in the same checkout, run
+`gsadv pr-merge 42 --reuse-squash`. gsadv verifies that the staged changes
+match the latest PR/MR and that there are no unstaged tracked edits.
+[Merge and recovery details](doc/usage.md#merge-a-pr-or-mr-locally).
 
 Unposted comments and advisory proposals appear under **Unstaged**. Press `u`
 on a commit, issue, PR/MR or advisory to focus its drafts. Enter previews the

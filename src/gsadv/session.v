@@ -42,6 +42,7 @@ pub:
 	agent string
 	isolation AgentIsolation
 	post_review bool
+	reuse_squash bool
 	follow_up_commit bool
 	follow_up_author string
 	pr_report_id string

@@ -224,6 +224,8 @@ def check(binary, root):
 
     parser.write_text('uncommitted local changes\n')
     assert 'Clean the tracked changes' in run('pr-merge', PR, expected=1)
+    assert 'No unfinished squash' in run('pr-merge', PR, '--reuse-squash', expected=1)
+    assert 'cannot be used with --worktree' in run('pr-merge', PR, '--reuse-squash', '--worktree', expected=1)
     assert parser.read_text() == 'uncommitted local changes\n' and git('rev-parse', 'HEAD') == base
 
     with Terminal(binary, repo, 'tui', env, size=(140, 30), controlling=True) as ui:
@@ -324,6 +326,8 @@ def check(binary, root):
     saved = run('resume', retry_dir)
     assert 'MM parser.txt' in saved and 'Left the follow-up unstaged.' in saved, saved
     assert failed['id'] not in run('pr-merge', '43', TOPIC, expected=1)
+    assert 'unstaged edits' in run('pr-merge', PR, TOPIC, '--reuse-squash', expected=1)
+    assert git('write-tree') == staged and parser.read_text() == 'unverified cleanup\n'
 
     with Terminal(binary, repo, 'tui', env | {'GSADV_AI_EXECUTION': 'foreground'},
                   size=(140, 30), controlling=True) as ui:
@@ -515,6 +519,24 @@ def check(binary, root):
         ui.finish()
     assert git('write-tree') == staged and git('rev-parse', 'HEAD') == base and marker.exists()
     assert (Path(failed['recovery']) / 'original.md').read_text() == TOPIC
+
+    # Even a fully staged index can include unrelated work. Reuse requires
+    # exactly the tree Git would create from the current base and PR head.
+    parser.write_text('a different staged edit\n')
+    git('add', 'parser.txt')
+    modified = git('write-tree')
+    original_marker = marker.read_bytes()
+    assert 'do not match' in run('pr-merge', PR, TOPIC, '--reuse-squash', expected=1)
+    assert git('write-tree') == modified and git('rev-parse', 'HEAD') == base
+    assert marker.read_bytes() == original_marker
+    parser.write_text('compatible parser\n')
+    git('add', 'parser.txt')
+    assert git('write-tree') == staged
+    (root / 'release').touch()
+    assert '✅ Squashed' in run('pr-merge', PR, TOPIC, '--reuse-squash')
+    assert git('rev-parse', 'HEAD^') == base and git('rev-parse', 'HEAD^{tree}') == staged
+    assert not marker.exists() and git('status', '--porcelain') == ''
+    check_attribution()
     git('reset', '--hard', base)
 
     # Do not silently adopt a different branch, even at the same commit.

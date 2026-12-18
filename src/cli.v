@@ -42,6 +42,7 @@ const help = 'Usage: gsadv [-r namespace/repo|url] [--provider github|gitlab] [-
                            --detach --yes posts the completed review automatically
   pr-chat <PR URL|number> [context] open an interactive chat in a worktree at the PR/MR head
   pr-merge <PR URL|number> [context] squash locally with an AI-written commit message
+                           --reuse-squash continues an unchanged staged squash in this checkout
                            --follow-up-commit keeps requested edits in a second local commit
                            --follow-up-author "Name <email>" creates a second commit by this author
   classify <issue|PR URL> [context] propose GitHub labels and confirm changes
@@ -114,7 +115,7 @@ const cli_globals = {
 }
 
 const cli_flags = ['json', 'batch', 'yes', 'diff', 'include-existing', 'new-only', 'worktree', 'detach',
-	'follow', 'stdout', 'running', 'detached', 'sandbox', 'include-attic', 'quick', 'no-pr', 'no-commit', 'follow-up-commit']
+	'follow', 'stdout', 'running', 'detached', 'sandbox', 'include-attic', 'quick', 'no-pr', 'no-commit', 'follow-up-commit', 'reuse-squash']
 const cli_values = ['kind', 'state', 'name', 'file', 'mark', 'box', 'keyword', 'follow-up-author']
 
 struct Cli {
@@ -140,7 +141,7 @@ fn cli_options(command string) []string {
 		'draft', 'publish', 'reopen' { ['json', 'batch', 'yes'] }
 		'review', 'issue-review' { ['json', 'batch', 'worktree', 'detach', 'sandbox', 'box'] }
 		'pr-review' { ['json', 'batch', 'worktree', 'detach', 'sandbox', 'box', 'quick', 'yes'] }
-		'pr-merge' { ['json', 'batch', 'worktree', 'detach', 'sandbox', 'follow-up-commit', 'follow-up-author'] }
+		'pr-merge' { ['json', 'batch', 'worktree', 'detach', 'sandbox', 'follow-up-commit', 'follow-up-author', 'reuse-squash'] }
 		'resume', 'apply-review' { ['json', 'batch'] }
 		'fix' { ['json', 'batch', 'worktree', 'detach', 'sandbox', 'box', 'no-pr', 'no-commit'] }
 		'quickfix' { ['json', 'batch', 'worktree', 'detach', 'sandbox', 'box', 'no-commit'] }
@@ -232,6 +233,9 @@ fn parse_cli(args []string) !Cli {
 	}
 	if cli.has('sandbox') && cli.has('box') {
 		return error('choose --sandbox for the configured agent or --box for an explicit pmai box')
+	}
+	if cli.has('reuse-squash') && cli.has('worktree') {
+		return error('--reuse-squash requires the current checkout and cannot be used with --worktree')
 	}
 	if cli.command in ['pr-merge', 'issue-fix', 'issue-related', 'classify', 'similar', 'fix', 'quickfix', 'follow-up']
 		&& cli.has('batch', 'json') && !cli.has('detach') {

@@ -93,6 +93,7 @@ fn start_pr_merge(api Repository, cli Cli) !string {
 		repo: api.repo, id: target.url, kind: 'pr-merge', provider: api.provider, host: api.host
 		cwd: os.real_path(root), branch: branch
 		advisory_label: gsadv.gitlab_advisory_label()
+		reuse_squash: cli.has('reuse-squash')
 		follow_up_commit: split
 		follow_up_author: author
 	}, ctx, '')
@@ -193,12 +194,21 @@ fn previous_pr_merge(checkout string, target string) ?AgentRun {
 
 fn check_pr_merge_checkout(git_dir string, session EditSession) ! {
 	check_pr_merge_operations(git_dir)!
-	if os.exists(os.join_path(git_dir, 'SQUASH_MSG')) {
+	pending := os.is_file(os.join_path(git_dir, 'SQUASH_MSG'))
+	if session.reuse_squash {
+		if !pending { return error('No unfinished squash in this checkout. Launch a new merge instead.') }
+		if pr_merge_git('ls-files', '--unmerged')! != '' || pr_merge_git('diff', '--name-only', '--ignore-submodules=none')! != '' {
+			return error('Cannot reuse a squash with conflicts or unstaged edits. Inspect git status or choose a new worktree.')
+		}
+		return
+	}
+	if pending {
 		checkout := os.getwd()
 		extra := if session.follow_up_author != '' {
 			' --follow-up-author ${os.quoted_path(session.follow_up_author)}'
 		} else if session.follow_up_commit { ' --follow-up-commit' } else { '' }
 		mut msg := 'An unfinished squash exists in ${checkout}. Inspect git status, git diff --cached and git diff.\n' +
+			'To continue an unchanged squash here: gsadv pr-merge ${os.quoted_path(session.id)} --reuse-squash${extra}\n' +
 			'To start separately: gsadv pr-merge ${os.quoted_path(session.id)} --worktree${extra}'
 		if previous := previous_pr_merge(checkout, session.id) {
 			msg += '\nEarlier run ${previous.id}: gsadv resume ${os.quoted_path(previous.recovery)}'
@@ -207,6 +217,17 @@ fn check_pr_merge_checkout(git_dir string, session EditSession) ! {
 	}
 	if pr_merge_git('status', '--porcelain', '--untracked-files=no', '--ignore-submodules=none')! != '' {
 		return error('Clean the tracked changes in this checkout or choose a new worktree')
+	}
+}
+
+// Compare the entire index with a fresh merge of the fetched head. This
+// also protects older attempts that never saved a squash tree or agent reply.
+fn verify_staged_squash(base string, head string) ! {
+	expected := pr_merge_git('merge-tree', '--write-tree', base, head) or {
+		return error('Could not verify a clean squash with git merge-tree. Choose a new worktree or inspect the checkout.\n${err}')
+	}
+	if expected != pr_merge_git('write-tree')! || expected == pr_merge_git('rev-parse', '${base}^{tree}')! {
+		return error('The staged changes do not match the current PR/MR squash. Inspect git diff --cached or choose a new worktree.')
 	}
 }
 
@@ -339,7 +360,13 @@ fn run_pr_merge(path string, mut run AgentRun, session EditSession) ! {
 	authors := pr_merge_authors(base, head)!
 	dir := run.recovery
 	ctx := os.read_file(os.join_path(dir, 'original.md'))!
-	commits := pr_replay_commits(base, head)!
+	commits := if session.reuse_squash {
+		verify_staged_squash(base, head)!
+		println('Continuing the verified staged squash on ${run.branch}.')
+		[]string{}
+	} else {
+		pr_replay_commits(base, head)!
+	}
 	marker := os.join_path(git_dir, 'SQUASH_MSG')
 	for i, commit in commits {
 		if stop_requested(run, path) { return error_with_code('Merge interrupted', 130) }
