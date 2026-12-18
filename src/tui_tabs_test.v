@@ -12,6 +12,7 @@ fn test_tab_bar_fits_all_icons_and_prioritizes_selected_text() {
 		TuiTab{'Follow-ups', '📌', 'F', '1 (all)'},
 		TuiTab{'Unstaged', '✏️', 'U', '0'},
 		TuiTab{'Agents', '🤖', 'A', '1 (running)'},
+		TuiTab{'Failed', '❌', '!', '3 (all)'},
 	]
 	icons := tabs.map(status_icon(it.emoji, it.initial))
 	wide := tui_tabs(tabs, 2, 140)

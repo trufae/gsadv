@@ -203,7 +203,7 @@ def checks(binary, root):
         ui.send('d\n')
         screen = ui.expect('Started background run')
         assert '[commits 1]' in screen, screen
-        ui.send('L')
+        ui.send('Lh')
         ui.expect('[Agents ')
         ui.expect('pmai box ' + BOX_ID)
         ui.send('q')

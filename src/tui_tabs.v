@@ -7,7 +7,10 @@ import term
 const tui_follow_ups = 5
 const tui_unstaged = 6
 const tui_agents = 7
-const tui_tab_order = [1, 2, 3, 0, 4, tui_follow_ups, tui_unstaged, tui_agents]
+const tui_failed = 8
+const tui_run_tabs = [tui_agents, tui_failed]
+const tui_failed_states = ['failed', 'interrupted', 'lost']
+const tui_tab_order = [1, 2, 3, 0, 4, tui_follow_ups, tui_unstaged, tui_agents, tui_failed]
 const pr_preview_tabs = [PrDocumentKind.description, .comments, .diff, .agent]
 
 fn pr_preview_tab_line(active PrDocumentKind, width int) string {

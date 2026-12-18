@@ -873,7 +873,7 @@ fn tui(label_override ?string) {
 	mut agents_checked := time.now().add(-time.second)
 	mut agent_focus := ''
 	mut agent_reveal := ''
-	mut agent_project_only := false
+	mut project_only := []bool{len: tui_tab_order.len}
 	mut linked_project := ''
 	mut job_started := false
 	mut draft_source := ''
@@ -889,7 +889,7 @@ fn tui(label_override ?string) {
 	action_results := chan TuiActionResult{cap: 1}
 	mut pending_action := ''
 	mut loaded := []bool{len: tui_tab_order.len}
-	loaded[tui_agents] = true
+	for v in tui_run_tabs { loaded[v] = true }
 	mut lists := []TuiList{len: tui_tab_order.len}
 	mut changed := []bool{len: tui_tab_order.len, init: true}
 	mut links := TuiLinks{}
@@ -931,6 +931,7 @@ fn tui(label_override ?string) {
 			4: if view_chosen { lists[4].selected_id(reports, sel[4]) } else { '' }
 			tui_follow_ups: lists[tui_follow_ups].selected_id(follow_ups, sel[tui_follow_ups])
 			tui_agents: if focus_agent { agent_focus } else { lists[tui_agents].selected_id(agent_rows, sel[tui_agents]) }
+			tui_failed: lists[tui_failed].selected_id(agent_rows, sel[tui_failed])
 			tui_unstaged: draft_focus
 		}
 		if focus_agent {
@@ -1147,7 +1148,8 @@ fn tui(label_override ?string) {
 						if entry[10] != '' { pending_drafts_by_run[entry[0]] = true }
 					}
 					for v in [0, 1, 2, 3, 4, tui_follow_ups] { lists[v].formatted.clear() }
-					agent_rows, changed[tui_agents] = fresh.clone(), true
+					agent_rows = fresh.clone()
+					for v in tui_run_tabs { changed[v] = true }
 				}
 			} else {
 				status = 'Agent runs: ${err}'
@@ -1163,7 +1165,7 @@ fn tui(label_override ?string) {
 		width := line_width(w)
 		list_h := if split { int_min(int_max(1, h / 3), h - 1) } else { h }
 		layout := if list_h == 0 { TuiLayout{} } else if split { tui_layout(list_h, 2, 0) } else { tui_layout(h, 3, 2) }
-		entries_by_view := [advs, cms, items, prs, reports, follow_ups, drafts, agent_rows]
+		entries_by_view := [advs, cms, items, prs, reports, follow_ups, drafts, agent_rows, agent_rows]
 		refresh_progress := progress.active && (changed[view] || progress.rows.len == 0)
 		for v, entries in entries_by_view {
 			if changed[v] {
@@ -1174,7 +1176,7 @@ fn tui(label_override ?string) {
 			}
 			lists[v].filter(entries, if v == tui_unstaged && draft_source != '' { '' } else { queries[v] }, tui_states(api, v)[state_filters[v]],
 				if v == tui_unstaged { draft_source } else { '' },
-				if v == tui_agents && agent_project_only { '${api.provider}:${api.host}/${api.repo}\n${local_project}' } else { '' },
+				if v in tui_run_tabs && project_only[v] { '${api.provider}:${api.host}/${api.repo}\n${local_project}' } else { '' },
 				if v == tui_agents { agent_reveal } else { '' })
 			if changed[v] || (v == tui_agents && focus_agent) || (v == tui_unstaged && draft_focus != '') {
 				if keep[v] != '' {
@@ -1217,7 +1219,7 @@ fn tui(label_override ?string) {
 				preview = updated
 			}
 		}
-		if view == tui_agents && split && preview.ref != '' && agents_refreshed {
+		if view in tui_run_tabs && split && preview.ref != '' && agents_refreshed {
 			if selected >= 0 {
 				update_agent_doc(mut preview.doc, agent_preview_text(preview.ref))
 			} else {
@@ -1270,6 +1272,7 @@ fn tui(label_override ?string) {
 			TuiTab{'Follow-ups', '📌', 'F', '${visible[tui_follow_ups].len} (${lists[tui_follow_ups].state})'},
 			TuiTab{'Unstaged', '✏️', 'U', '${visible[tui_unstaged].len}'},
 			TuiTab{'Agents', '🤖', 'A', '${visible[tui_agents].len} (${lists[tui_agents].state})'},
+			TuiTab{'Failed', '❌', '!', '${visible[tui_failed].len} (${lists[tui_failed].state})'},
 		]
 		repo_pending := loader.running(.repository)
 		for v in 0 .. tabs.len {
@@ -1290,7 +1293,7 @@ fn tui(label_override ?string) {
 			loading = 'Scanning RESULT.md files (${loader.seconds(.follow_ups)}s)'
 		} else if view == 1 && loader.running(.commits) {
 			loading = 'Reading Git history (${loader.seconds(.commits)}s)'
-		} else if view !in [1, 4, tui_follow_ups, tui_agents] && repo_pending {
+		} else if view !in [1, 4, tui_follow_ups, tui_agents, tui_failed] && repo_pending {
 			loading = repo_name
 		} else if view == 0 && loader.running(.advisories) {
 			loading = 'Fetching ${records_title} and release status (${loader.seconds(.advisories)}s)'
@@ -1315,7 +1318,7 @@ fn tui(label_override ?string) {
 			if w < 60 { 'ITEM' } else { '${"SOURCE FINDING":-20} ITEM' }
 		} else if view == tui_unstaged {
 			'SOURCE / REVIEW'
-		} else if view == tui_agents {
+		} else if view in tui_run_tabs {
 			'${'DATE':-10} ${'STATE':-12} TASK / TARGET'
 		} else if view == 1 {
 			commit_columns(w)
@@ -1351,6 +1354,8 @@ fn tui(label_override ?string) {
 				'No REPORT.md files under ${reports_dir}. Press , to change antfind/attic or Ctrl+R to reload.'
 			} else if view == tui_follow_ups {
 				'No follow-up items in this filter. Press f/F to change it or Ctrl+R to reload RESULT.md files.'
+			} else if view == tui_failed {
+				'No failed, interrupted or lost runs in this view. Press h for all Agents.'
 			} else if view == tui_agents {
 				'No agent runs in this view. Start an AI task or change the state filter with f/F.'
 			} else if view == tui_unstaged && draft_source != '' {
@@ -1382,10 +1387,10 @@ fn tui(label_override ?string) {
 			'Check antfind and attic in settings (,)'
 		} else if view == tui_unstaged {
 			if selected >= 0 { active_entries[selected][0] } else { 'Review drafts for this repository' }
-		} else if view == tui_agents {
+		} else if view in tui_run_tabs {
 			if selected >= 0 {
 				entry := active_entries[selected]
-				[agent_status_line(entry), if agent_project_only { 'project' } else { '' }].filter(it != '').join(' | ')
+				[if view == tui_failed { entry[14] } else { '' }, agent_status_line(entry), if project_only[view] { 'project' } else { '' }].filter(it != '').join(' | ')
 			} else { 'Agent runs across all projects' }
 		} else if linked_run.id != '' {
 			agent_name := term.strip_ansi(linked_run.agent).replace('\n', ' ').replace('\r', ' ')
@@ -1452,6 +1457,10 @@ fn tui(label_override ?string) {
 			mark: current, draft_source: draft_source, state_count: filters.len,
 		})
 		mut list_hints := ['a actions', 'Tab tabs', '/ filter']
+		if view == tui_failed {
+			if entry_actions.any(it.key == 'r') { list_hints << if active_entries[selected][2] == 'pr-merge' { 'r inspect squash' } else { 'r resume' } }
+			if entry_actions.any(it.key == 'T') { list_hints << 'T retry' }
+		}
 		if view in [0, 1, 4] { list_hints << 'P progress' }
 		if view in [0, 1, 4] && selected >= 0 { list_hints << 'O links' }
 		if view in [0, 4] { list_hints << 'S sort' }
@@ -1597,8 +1606,8 @@ fn tui(label_override ?string) {
 				crash: view != 4 && (queries[view].starts_with('##crash') || (view == 1 && queries[view] == ''))}
 			continue
 		}
-		if view == tui_agents && k == 'P' {
-			agent_project_only = !agent_project_only
+		if view in tui_run_tabs && k == 'P' {
+			project_only[view] = !project_only[view]
 			agent_reveal = ''
 			sel[view], top[view] = 0, 0
 			preview = TuiPreview{}
@@ -1616,7 +1625,7 @@ fn tui(label_override ?string) {
 			preview = TuiPreview{}
 			continue
 		}
-		if view == tui_agents && k in ['v', 'x', 'd', 'r', 'C', 'z', 'u', 'O', 'T'] {
+		if view in tui_run_tabs && k in ['v', 'x', 'd', 'r', 'C', 'z', 'u', 'O', 'T'] {
 			if selected < 0 { status = 'Select an agent run'; continue }
 			entry := active_entries[selected]
 			id_run := entry[0]
@@ -1675,7 +1684,7 @@ fn tui(label_override ?string) {
 						continue
 					}
 					if record.active() { status = 'Wait for the agent to stop before resuming'; continue }
-					if !os.is_file(os.join_path(record.recovery, 'session.json')) { status = 'No recovery files for ${id_run}'; continue }
+					if !os.is_file(os.join_path(record.recovery, 'session.json')) { status = 'No recovery files for ${id_run}. Press v for the log.'; continue }
 					cooked()
 					outcome := workflow_pause(api, true, if k == 'C' { 'continue' } else { 'resume' }, record.recovery) or { status = err.msg(); WorkflowResult{} }
 					raw()
@@ -1686,7 +1695,7 @@ fn tui(label_override ?string) {
 			agents_checked = time.now().add(-time.second)
 			continue
 		}
-		if view == tui_agents && k in ['a', 'm', 'i', 'I', 'c', 'p', 'e', 'b', 'n', 'N', 's', 'C', 'M', 'R', tui_fix_key, 'B'] {
+		if view in tui_run_tabs && k in ['a', 'm', 'i', 'I', 'c', 'p', 'e', 'b', 'n', 'N', 's', 'C', 'M', 'R', tui_fix_key, 'B'] {
 			continue
 		}
 		if k == 'u' && api.repo != '' && view in [0, 1, 2, 3] && target != '' {
@@ -1982,7 +1991,7 @@ fn tui(label_override ?string) {
 				}
 				view = next
 				if split { preview = TuiPreview{} }
-				if next == tui_agents {
+				if next in tui_run_tabs {
 					agents_checked = time.now().add(-time.second)
 				}
 			}

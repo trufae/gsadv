@@ -7,7 +7,8 @@ import time
 
 fn agent_tui_rows(runs []AgentRun) [][]string {
 	return runs.map([it.id, it.state, it.kind, it.target, it.project, it.agent, it.isolation.describe(),
-		it.cwd, it.started.str(), it.finished.str(), gsadv.agent_draft_id(it), it.recovery, it.isolation.kind, it.source_key])
+		it.cwd, it.started.str(), it.finished.str(), gsadv.agent_draft_id(it), it.recovery, it.isolation.kind, it.source_key,
+		term.strip_ansi(it.message.all_before('\n')).replace('\r', ' ')])
 }
 
 fn agent_tui_row(entry []string) string {

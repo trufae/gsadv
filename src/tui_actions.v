@@ -92,7 +92,7 @@ fn tui_actions(api Repository, ctx TuiActionContext) []TuiAction {
 				actions << action_rows('Edit', 'e edit draft', 'd discard draft')
 				actions << action_rows('Submit', if selected[4] in ['new', 'review'] { 'p apply advisory draft' } else { 'p post comment' })
 			}
-			tui_agents {
+			tui_agents, tui_failed {
 				actions << action_rows('View', 'v live log', 'O open source')
 				if gsadv.has_local_checkout_diff(selected[2], selected[12]) {
 					actions << action_rows('View', 'z view checkout diff')
@@ -101,12 +101,15 @@ fn tui_actions(api Repository, ctx TuiActionContext) []TuiAction {
 					actions << action_rows('Run', 'x interrupt')
 				} else {
 					if selected[10] != '' { actions << action_rows('Run', 'u open saved draft in Unstaged') }
-					if os.is_file(os.join_path(selected[11], 'session.json')) { actions << action_rows('Run', 'r open saved result') }
-					if selected[1] in ['failed', 'interrupted', 'lost'] && selected[5] == gsadv.agents[0]
+					can_resume := os.is_file(os.join_path(selected[11], 'session.json'))
+					if can_resume {
+						actions << action_rows('Run', if selected[2] == 'pr-merge' { 'r inspect saved squash' } else { 'r resume without AI' })
+					}
+					if can_resume && selected[1] in tui_failed_states && selected[5] == gsadv.agents[0]
 						&& selected[2] != 'pr-merge' && os.is_file(os.join_path(selected[11], 'claude.jsonl')) {
 						actions << action_rows('Run', 'C continue saved conversation')
 					}
-					if selected[1] in ['failed', 'interrupted', 'lost'] && os.is_file(os.join_path(selected[11], 'prompt.txt')) {
+					if can_resume && selected[1] in tui_failed_states && os.is_file(os.join_path(selected[11], 'prompt.txt')) {
 						actions << action_rows('Run', 'T retry saved task')
 					}
 					actions << action_rows('Run', 'd delete run')
@@ -153,7 +156,7 @@ fn tui_actions(api Repository, ctx TuiActionContext) []TuiAction {
 		if ctx.linked_run.id != '' { actions << action_rows('View', 'W open run in Agents') }
 		if ctx.linked_run.has_checkout_diff() { actions << action_rows('View', 'z view checkout diff') }
 		if connected && tui_import_path(view, selected) != '' { actions << action_rows('Advisory drafts', '+ import existing ADVISORY.md') }
-		if connected && view !in [tui_unstaged, tui_agents] {
+		if connected && view !in [tui_unstaged, tui_agents, tui_failed] {
 			actions << action_rows('Edit', 'm mark')
 			if ctx.mark.kind == 'invalid' {
 				actions << action_rows('Edit', 'i view or edit invalid reason', 'I remove invalid mark')
@@ -165,14 +168,14 @@ fn tui_actions(api Repository, ctx TuiActionContext) []TuiAction {
 	if view in [0, 1, 4] {
 		actions << action_rows('View', if view == 4 { 'P progress by report type' } else { 'P advisory links and CVE progress' })
 	}
-	if connected && view !in [tui_agents, tui_unstaged, tui_follow_ups] {
+	if connected && view !in [tui_agents, tui_failed, tui_unstaged, tui_follow_ups] {
 		actions << action_rows('Advisory drafts', 'n draft or import an advisory', 'N write a draft manually')
 	}
 	if view == tui_unstaged && ctx.draft_source != '' && selected.len == 0 { actions << action_rows('View', 'O return to source') }
 	actions << action_rows('Filter', '/ filter text')
 	if view in [0, 4] { actions << action_rows('Filter', 'S sort by last worked on or priority') }
 	if ctx.state_count > 1 { actions << action_rows('Filter', '= choose state (f next state, F previous state)') }
-	if view == tui_agents { actions << action_rows('Filter', 'P toggle current project') }
+	if view in tui_run_tabs { actions << action_rows('Filter', 'P toggle current project') }
 	actions << action_rows('Project', ', settings', 'Ctrl+R reload', '? help')
 	return actions
 }

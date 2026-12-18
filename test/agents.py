@@ -21,6 +21,7 @@ def fixture_agent():
     mode = os.environ.get('AGENT_MODE')
     prompt = sys.stdin.read()
     if mode == 'fail':
+        print('Partial implementation notes')
         print('Fixture error', file=sys.stderr, flush=True)
         sys.exit(7)
     if mode == 'hold':
@@ -160,6 +161,25 @@ esac
         assert 'Fixture error' in run('agent-log', job['id'], '--follow')
         failure = job_info(job)
         assert failure['state'] == 'failed' and failure['exit_code'] == 7, failure
+        # A fresh UI finds a failed task and can resume its saved output directly.
+        with Terminal(binary, repo, 'tui', env | {'PAGER': 'cat'}, size=(140, 30), controlling=True) as ui:
+            ui.expect('Reports')
+            ui.send('L')
+            ui.expect('[Failed 1 (all)]')
+            ui.expect('r resume')
+            ui.expect('T retry')
+            ui.send('f')
+            ui.expect('[Failed 1 (failed)]')
+            ui.send('\n')
+            ui.expect('Fixture error')
+            ui.send('r')
+            ui.expect('Partial implementation notes')
+            ui.expect('Press Enter to return')
+            ui.send('\n')
+            ui.expect('[Failed 1 (failed)]')
+            ui.send('qq')
+            ui.finish()
+        assert len(json.loads(run('agents', '--json'))) == 1
         run('agent-delete', job['id'], '--yes')
         assert json.loads(run('agents', '--json', cwd=root)) == []
 
@@ -196,7 +216,7 @@ esac
         assert tracked.read_text() == 'uncommitted\n'
         with Terminal(binary, root, 'tui', env, size=(140, 30), repo='') as ui:
             ui.expect('Agents')
-            ui.send('L')
+            ui.send('Lh')
             ui.expect('[Agents 1 (all)]')
             ui.expect(f'{"DATE":<10} {"STATE":<12} TASK / TARGET')
             started = time.strftime('%Y-%m-%d', time.localtime(job['started']))

@@ -211,7 +211,7 @@ Switch to the next/previous tab with Tab/Shift-Tab or `l`/`h`.
 The left and right arrows are ignored in the tab lists.
 `H`/`L` jump to the first/last tab.
 The tabs are ordered Commits, Issues, PRs/MRs, Advisories/Disclosures, Reports,
-Follow-ups, Unstaged, and Agents. Each tab has an icon. The selected tab shows
+Follow-ups, Unstaged, Agents and Failed. Each tab has an icon. The selected tab shows
 its count and status details, and the other tabs shorten to their icons as space
 runs out.
 
@@ -227,6 +227,10 @@ run, or `r` to open saved output. `W` opens the linked run from any source tab.
 From Agents, use `O` to return to the source or `u` for its pending draft.
 Use `z` to open a local implementation run's checkout diff from Agents or
 its source. `P` filters Agents to this project.
+Press `L` to jump to **Failed**, even after restarting gsadv. It lists failed,
+interrupted and lost agent runs. Use `v` for the log, `r` to resume saved work
+without running the AI, or `T` to retry. For a merge, `r` inspects the squash
+and saved reply. Recovery actions require the saved files. Press `h` for all Agents.
 Use `+` on a report or commit that has an `ADVISORY.md` to import it directly.
 
 In extra-context prompts, forms, and viewer commands, use Left/Right to move and

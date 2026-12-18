@@ -23,6 +23,22 @@ fn test_close_only_open_tracker_items_even_with_a_linked_advisory() {
 	}
 }
 
+fn test_failed_tab_only_has_unfinished_runs_and_respects_search() {
+	rows := ['completed', 'failed', 'running', 'interrupted', 'lost'].map([it, it])
+	mut list := TuiList{}
+	list.rebuild(rows, [], TuiLinks{}, tui_failed)
+	list.filter(rows, '', 'all')
+	assert list.visible == [1, 3, 4]
+	list.filter(rows, 'inter', 'all')
+	assert list.visible == [3]
+	list.filter(rows, '', 'lost')
+	assert list.visible == [4]
+	entry := ['example', 'failed', 'pr-merge', '', '', '', '', '', '', '', '', '/missing/recovery', '']
+	actions := tui_actions(Repository{}, TuiActionContext{view: tui_failed, selected: entry})
+	assert !actions.any(it.key in ['r', 'T', 'C'])
+	assert actions.any(it.key == 'v')
+}
+
 fn test_numbered_choices_show_only_single_key_shortcuts() {
 	mut choices := []TuiAction{}
 	for i in 0 .. 12 { choices << TuiAction{key: choice_key(i), label: 'item'} }

@@ -30,6 +30,7 @@ Views, switched forward with `tab` and backward with `shift-tab`:
 | Follow-ups | items left unfixed in report results |
 | Unstaged | comments awaiting posting and advisory proposals awaiting application |
 | Agents | running and completed AI tasks, logs and recovery options |
+| Failed | failed, interrupted and lost runs, including earlier sessions |
 
 The issues and PRs/MRs tabs keep their own state filter, search, selection and scroll
 position. They request open items at startup. Press `f` for closed items or `F` for
@@ -150,6 +151,10 @@ open the selected item's run or `L` to open the **Agents** tab. It lists runs
 across projects and refreshes as their status changes. The first column shows
 each run's local start date (`YYYY-MM-DD`).
 Use `/` to find a task and `f`/`F` to cycle through states.
+Press `L` from a list to jump to Failed. It shares the actions below with
+Agents and keeps its own filters. Press `r` to resume a saved task without
+AI or inspect a failed squash. Use `v` for the log if the recovery files
+are no longer available. Press `h` to return to Agents.
 
 | Key | Action |
 | --- | --- |
