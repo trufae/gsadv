@@ -5,6 +5,20 @@ import encoding.utf8
 import os
 import term
 
+fn test_close_only_open_tracker_items_even_with_a_linked_advisory() {
+	api := Repository{repo: 'owner/repo'}
+	for view in [2, 3] {
+		for state in ['open', 'opened', 'closed', 'merged'] {
+			kind := if view == 2 { 'issue' } else { 'PR' }
+			context := TuiActionContext{view: view, input: 'url', id: 'GHSA-test',
+				selected: ['url', '42', kind, state, 'Example'], lifecycle: ['x close']}
+			actions := tui_actions(api, context)
+			assert actions.any(it.key == 'X') == (state in ['open', 'opened'])
+			assert actions.any(it.key == 'x')
+		}
+	}
+}
+
 fn test_report_fix_checkout_diff_actions_match_agents_and_source() {
 	api := Repository{}
 	for kind in ['fix', 'quickfix'] {

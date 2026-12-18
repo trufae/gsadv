@@ -99,7 +99,12 @@ fn tui_actions(api Repository, ctx TuiActionContext) []TuiAction {
 					actions << action_rows('View', if input == '' { 'v view advisory' } else { 'V view linked advisory' }, 's status details')
 					actions << action_rows('Advisory lifecycle', ...ctx.lifecycle)
 				}
-				if view in [2, 3] { actions << action_rows('Post', 'D post a discussion comment') }
+				if view in [2, 3] {
+					actions << action_rows('Post', 'D post a discussion comment')
+					if connected && input != '' && (selected[3] or { '' }) in ['open', 'opened'] {
+						actions << action_rows('Post', 'X close ${selected[2]} with optional comment')
+					}
+				}
 				if view == 2 {
 					actions << action_rows('AI', 'S implement the issue locally with AI', 'R investigate requirements and draft a comment', 'B find related issues and draft cross-references')
 				}

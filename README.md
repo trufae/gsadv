@@ -133,6 +133,9 @@ Panels use colors for action groups and state, and document views support `[` an
 In Issues and PRs/MRs, choose `t` to change the title or `E` to edit the
 description in `$EDITOR`. Both actions start with the current text and ask for
 confirmation before saving.
+Press `X` on an open issue or PR/MR to close it from the list or preview.
+Type a comment or leave it blank, press Enter, then confirm with `y`.
+Esc cancels. Lowercase `x` controls the linked advisory or disclosure.
 In Issues, `S` asks the agent to implement the issue in the
 local checkout, `R` investigates requirements against `AGENTS.md` and drafts a
 recommendation, and `B` searches for related issues and drafts useful cross-references.

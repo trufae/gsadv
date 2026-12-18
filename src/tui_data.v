@@ -151,6 +151,25 @@ struct TuiActionResult {
 	key string
 	message string
 	state string
+	source ?gsadv.Source
+}
+
+fn tui_close_tracker(api Repository, target gsadv.Source, text string, results chan TuiActionResult) {
+	api.close_tracker(target, text) or {
+		results <- TuiActionResult{source: target, message: 'error: ' + err.msg().replace('\n', ' ')}
+		return
+	}
+	results <- TuiActionResult{source: target, message: 'Closed ${target.url}', state: 'closed'}
+}
+
+fn mark_tracker_closed(mut rows [][]string, url string) bool {
+	for mut row in rows {
+		if row[0] == url {
+			row[3] = 'closed'
+			return true
+		}
+	}
+	return false
 }
 
 fn tui_action(api Repository, k string, id string, results chan TuiActionResult) {
@@ -169,7 +188,7 @@ fn perform_tui_action(api Repository, k string, id string) !TuiActionResult {
 		else { return error('unknown action: ${k}') }
 	}
 	state := api.advisory_action(action, id)!
-	return TuiActionResult{id, k, 'advisory updated; press s for status', state}
+	return TuiActionResult{id: id, key: k, message: 'advisory updated; press s for status', state: state}
 }
 
 fn tui_status_load(api Repository, id string, cve bool, results chan string) {

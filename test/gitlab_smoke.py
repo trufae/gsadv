@@ -1417,6 +1417,19 @@ if path.name == 'view.md':
             {'description': description}, {'title': 'Fix parser on empty input'}]
         mr = json.loads((root / 'merge-request.json').read_text())
         assert mr['description'] == '**Merge request report**' and mr['state'] == 'merged', mr
+        os.write(master, b'\x1b[Z')
+        until('[issues ')
+        os.write(master, b'X')
+        until('Comment (optional)')
+        os.write(master, b'Fixed in #43\r')
+        confirmation = until('Post this comment and close https://gitlab.com/group/sub/repo/-/issues/42?')
+        assert 'Fixed in #43' in confirmation
+        os.write(master, b'y')
+        until('Closed https://gitlab.com/group/sub/repo/-/issues/42')
+        writes = [json.loads(line) for line in calls_path.read_text().splitlines()[len(mutations):]]
+        assert [c['payload'] for c in writes if c['method'] != 'GET'] == [
+            {'body': 'Fixed in #43'}, {'state_event': 'close'}]
+        assert json.loads((root / 'issues.json').read_text())['42'] == dict(original_issue, description=description, state='closed')
         os.write(master, b'q')
         assert process.wait(timeout=10) == 0
     finally:

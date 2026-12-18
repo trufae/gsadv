@@ -59,11 +59,16 @@ def forge():
     endpoint = next(arg for arg in args if arg.startswith('repos/'))
     if '/issues?' in endpoint:
         comments = generation + posted(root, 42)
-        print(f'{PR}\t42\tPR\topen\tImprove parser\t{comments}\t{updated}\talice')
+        if not (root / 'closed').exists():
+            print(f'{PR}\t42\tPR\topen\tImprove parser\t{comments}\t{updated}\talice')
         print(f'{OTHER}\t43\tPR\topen\tDraft parser\t0\t2026-01-01T00:00:00Z\tbob')
         print(f'{ISSUE}\t44\tissue\topen\tParser follow-up\t0\t{updated}\talice')
     elif endpoint == 'repos/owner/repo/pulls/42':
-        if 'Accept: application/vnd.github.diff' in args:
+        if 'PATCH' in args:
+            assert json.loads(Path(args[args.index('--input') + 1]).read_text()) == {'state': 'closed'}
+            (root / 'closed').touch()
+            print('42')
+        elif 'Accept: application/vnd.github.diff' in args:
             record(root, 'diff')
             print(f'diff --git a/parser b/parser\n@@ -1 +1 @@\n-old\n+patch-generation-{generation}')
         else:
@@ -242,6 +247,26 @@ def checks(binary, root):
         ui.expect(COMMENT)
         ui.send('qq')
         ui.finish()
+    with Terminal(binary, root, 'tui', env, size=(140, 30), repo=REPO) as ui:
+        open_pr(ui)
+        ui.send('\n')
+        ui.expect('Description generation 3')
+        ui.send('a')
+        ui.expect('X close PR with optional comment')
+        ui.send('X')
+        ui.expect('Comment (optional)')
+        ui.send('Never posted\n')
+        ui.expect(f'Post this comment and close {PR}?')
+        ui.send('n')
+        ui.expect('Description generation 3')
+        ui.send('X\n')
+        ui.expect(f'Close {PR} without a comment?')
+        ui.send('y')
+        ui.expect(f'Closed {PR}')
+        ui.expect('[PRs 1 (open)]')
+        ui.send('q')
+        ui.finish()
+    assert (root / 'closed').exists()
     calls = (root / 'reads').read_text().splitlines()
     for number in [42, 44]:
         assert calls.count(comment_path(number)) == 1, calls

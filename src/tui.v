@@ -945,6 +945,20 @@ fn tui(label_override ?string) {
 		if action_results.try_pop(mut completed) == .success {
 			pending_action = ''
 			status = completed.message
+			if source := completed.source {
+				if completed.state == 'closed' {
+					if source.kind == 'issues' {
+						if mark_tracker_closed(mut items, source.url) { changed[2] = true }
+					} else if mark_tracker_closed(mut prs, source.url) { changed[3] = true }
+				}
+				// A comment may have succeeded even if the close failed.
+				sources.request(api, label, state_filters, true)
+				if api.provider == 'gitlab' && source.kind == 'issues' {
+					content_cache.delete('0:GL-${source.ref}:')
+					loader.request(api, .advisories, true)
+				}
+				continue
+			}
 			content_cache.delete('0:${completed.id}:')
 			if status.starts_with('CVE request accepted;') || status.starts_with('advisory updated;') {
 				// Apply confirmed changes by ID even if the subsequent refresh fails.
@@ -1814,7 +1828,7 @@ fn tui(label_override ?string) {
 			changed = []bool{len: tui_tab_order.len, init: true}
 			continue
 		}
-		if pending_action != '' && (fix_command != '' || follow_up_fix || k in ['q', '\x03', 'c', 'd', 'p', 'x', 't', 'E', 'e', 'r', 'n', 'N', '+', 'C', 'M', 'Q', 'A', 'D', 'R', 'S', 'B', 'T', 'b', 'v']) {
+		if pending_action != '' && (fix_command != '' || follow_up_fix || k in ['q', '\x03', 'c', 'd', 'p', 'x', 'X', 't', 'E', 'e', 'r', 'n', 'N', '+', 'C', 'M', 'Q', 'A', 'D', 'R', 'S', 'B', 'T', 'b', 'v']) {
 			continue
 		}
 		if view == tui_follow_ups && (follow_up_fix || k in ['v', 'o']) {
@@ -2088,6 +2102,25 @@ fn tui(label_override ?string) {
 				marks = api.marks() or { status = 'error: ${err}'; continue }
 				marks_stamp = api.marks_stamp()
 				changed = []bool{len: tui_tab_order.len, init: true}
+			}
+			'X' {
+				if !entry_actions.any(it.key == 'X') { continue }
+				source := api.discussion_source(input, if view == 2 { .issues } else { .pulls }) or {
+					status = err.msg()
+					continue
+				}
+				screen.width = 0
+				comment := tui_input('Close ${source.url}', 'Comment (optional): ', '', false) or { continue }
+				text := comment.trim_space()
+				prompt := if text == '' { 'Close ${source.url} without a comment? [y/N]' } else {
+					'Post this comment and close ${source.url}? [y/N]\n\n${text}'
+				}
+				if tui_dialog(prompt) != 'y' { continue }
+				split = false
+				preview = TuiPreview{}
+				content_cache.delete(preview_cache_key(view, active_entries[selected]))
+				pending_action = source.url
+				spawn tui_close_tracker(api, source, text, action_results)
 			}
 			't', 'E' {
 				if view !in [2, 3] { continue }

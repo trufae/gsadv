@@ -70,6 +70,7 @@ Keys:
 | `r` | AI-review the selected advisory or source, including sources without a linked advisory |
 | `M` | squash the selected PR/MR locally with AI, or compose a comment in Issues |
 | `D` | compose an issue or PR/MR comment in `$EDITOR` from the list or split preview, then confirm posting |
+| `X` | close the selected open issue or PR/MR. Type an optional comment, press Enter and confirm with `y`. Esc cancels. |
 | `Q` | draft a quick PR/MR review from the description and diff |
 | `A` in PRs/MRs | open an interactive AI chat in a new worktree at the request head |
 | `T` in GitHub Issues / PRs | classify the item with AI, then review and confirm label additions |
@@ -92,7 +93,7 @@ Keys:
 | `c` | request a CVE when the selected advisory supports it |
 | `d` | accept a triage report or reopen a closed advisory as draft |
 | `p` | confirm publishing a draft advisory, including from the Actions menu for a linked commit |
-| `x` | close (asks `[y/N]`) |
+| `x` | close the selected or linked advisory or disclosure after confirmation |
 | `s` | show lifecycle, CVE, private-report status, timestamps and URL |
 | `f` / `F` | cycle all / triage / draft / published / closed forward / backward, wrapping at either end |
 | `/` | enter a case-insensitive text filter for the current list; empty input clears it |
