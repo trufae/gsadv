@@ -33,6 +33,7 @@ mut:
 	worktree bool
 	post_review bool
 	follow_up_commit bool
+	follow_up_author string
 	fix_mode FixMode
 	isolation string
 	box string
@@ -59,7 +60,10 @@ fn (launch LaunchSettings) options() []string {
 		if launch.post_review { options << '--yes' }
 	}
 	if launch.worktree { options << '--worktree' }
-	if launch.follow_up_commit { options << '--follow-up-commit' }
+	if launch.follow_up_commit {
+		if launch.follow_up_author == '' { options << '--follow-up-commit' }
+		else { options << ['--follow-up-author', launch.follow_up_author] }
+	}
 	if launch.fix_mode == .local { options << '--no-pr' }
 	if launch.fix_mode == .edits { options << '--no-commit' }
 	match launch.isolation {
@@ -115,6 +119,7 @@ fn retry_saved_merge(id string) !WorkflowResult {
 			background: previous.detached
 			worktree: previous.worktree != ''
 			follow_up_commit: session.follow_up_commit
+			follow_up_author: session.follow_up_author
 			isolation: if previous.isolation.kind == '' { 'default' } else { 'sandbox' }
 		}
 	}
@@ -203,7 +208,13 @@ fn workflow_launch(api gsadv.Repository, run WorkflowLaunch, retry_key string) ?
 			lines.insert(2, 'o  Posting      ' + if launch.post_review { 'Post final reply automatically' } else { 'Save draft for confirmation' })
 		}
 		if command == 'pr-merge' {
-			lines.insert(2, 'o  Commits      ' + if launch.follow_up_commit { 'Squash + follow-up as local author' } else { 'One squash commit' })
+			commits := if !launch.follow_up_commit { 'One squash commit' }
+				else if launch.follow_up_author == '' { 'Squash + follow-up as local author' }
+				else { 'Squash + follow-up' }
+			lines.insert(2, 'o  Commits      ${commits}')
+			author := if launch.follow_up_commit && launch.follow_up_author != '' { launch.follow_up_author }
+				else { 'Set follow-up author (Name <email>)' }
+			lines.insert(3, 'u  Author       ${author}')
 		}
 		boxed := launch.isolation == 'box' || (launch.isolation == 'sandbox' && pmai_sandbox(agent))
 		box_merge := command == 'pr-merge' && boxed
@@ -257,6 +268,20 @@ fn workflow_launch(api gsadv.Repository, run WorkflowLaunch, retry_key string) ?
 				if background_review { launch.post_review = !launch.post_review }
 				if command == 'pr-merge' { launch.follow_up_commit = !launch.follow_up_commit }
 				if report_fix { launch.fix_mode = launch.fix_mode.next(ant_fix && !boxed) }
+			}
+			'u' {
+				if command != 'pr-merge' { continue }
+				screen.width = 0
+				if value := tui_input('Follow-up author, Name <email>. Blank uses your Git identity.',
+					'Author: ', launch.follow_up_author, false) {
+					launch.follow_up_author = if value.trim_space() == '' { '' } else {
+						follow_up_identity(value) or {
+							tui_dialog(err.msg())
+							continue
+						}
+					}
+					launch.follow_up_commit = true
+				}
 			}
 			'w', 'd', 'b' {
 				if unfinished && pressed == 'd' { continue }

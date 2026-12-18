@@ -350,7 +350,7 @@ def check(binary, root):
 
     args = ('pr-merge', PR, TOPIC, '--follow-up-commit', '--worktree', '--detach', '--json')
     env['PR_FIXTURE_EMPTY'] = '1'
-    empty = json.loads(run(*args))
+    empty = json.loads(run(*args, '--follow-up-author', OTHER_AUTHOR))
     assert 'No follow-up changes' in run('agent-log', empty['id'], '--follow')
     assert git('rev-parse', 'HEAD', cwd=empty['worktree']) == base
     del env['PR_FIXTURE_EMPTY']
@@ -437,6 +437,18 @@ def check(binary, root):
         ui.expect('[Failed 1 (all)]')
         ui.send('/')
         ui.expect('Filter text:')
+        ui.send(empty['id'] + '\n')
+        ui.expect('[Failed 1 (all)]')
+        ui.send('T')
+        ui.expect('u  Author       ' + OTHER_AUTHOR)
+        ui.send('u')
+        ui.expect('Author: ' + OTHER_AUTHOR)
+        ui.send('\x15\n')
+        ui.expect('Squash + follow-up as local author')
+        ui.send('q')
+        ui.expect('[Failed 1 (all)]')
+        ui.send('/')
+        ui.expect('Filter text:')
         ui.send(failed['id'] + '\n')
         ui.expect('[Failed 1 (all)]')
         ui.expect('r inspect squash')
@@ -495,8 +507,11 @@ def check(binary, root):
         ui.expect('Compatible parser')
         ui.send('M')
         ui.expect('New worktree, separate branch (master stays unchanged)')
-        ui.send('co')
-        ui.expect('Squash + follow-up as local author')
+        ui.send('cu')
+        ui.expect('Author: ')
+        ui.send(OTHER_AUTHOR + '\n')
+        ui.expect('Squash + follow-up')
+        ui.expect('u  Author       ' + OTHER_AUTHOR)
         ui.expect('Current checkout, commit directly to master')
         ui.send('e')
         ui.expect('Extra context:')
@@ -513,6 +528,7 @@ def check(binary, root):
     assert git('branch', '--show-current') == 'master' and git('rev-parse', 'master~2') == base
     assert git('rev-parse', 'master~1^{tree}') == staged and git('rev-parse', 'main') == base
     assert git('log', '-1', '--format=%s') == FOLLOW_UP
+    assert git('log', '-1', '--format=%an <%ae>') == OTHER_AUTHOR
     check_attribution(repo, 'master^')
     assert git('status', '--porcelain') == ''
     after = git('worktree', 'list', '--porcelain').splitlines()

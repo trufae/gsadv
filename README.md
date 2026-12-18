@@ -192,7 +192,8 @@ keeps the first source commit's author and credits additional contributors with
 panel or run `gsadv pr-merge 42 --follow-up-commit` in the current checkout. This requires a
 conflict-free squash. gsadv supplies the discussion to the agent and commits
 the follow-up using your local Git identity. Both commits stay local.
-To credit a different author for the follow-up, use
+To credit a different author for the follow-up, press `u` in the merge panel
+and enter `Name <email>`, or run
 `gsadv pr-merge 42 "Add the missing test" --follow-up-author "Alex Chen <alex@example.com>"`.
 This selects two commits. The squash keeps its PR/MR attribution and your
 local Git identity remains the committer for both.
