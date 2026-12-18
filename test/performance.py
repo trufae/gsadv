@@ -71,7 +71,7 @@ def setup(root):
         f'GHSA-{i:04}\tdraft\tCVE-2026-{i:04}\thigh\tAdvisory {i}\t{i+3000:040x}\t\n'
         for i in range(500)))
     (root / 'commits').write_text(''.join(
-        f'{i:040x}\t2026-11-09\tcommit-{i:04} Fix bounds check 界 é ##security\t\0'
+        f'{i:040x}\x1f2026-11-09\x1fFixture Author\x1fcommit-{i:04} Fix bounds check 界 é ##security\x1f\0'
         for i in range(2000)))
     (root / 'issues').write_text('https://github.com/owner/repo/issues/1\t1\tissue\topen\tIssue one\n')
 

@@ -68,7 +68,7 @@ def checks(binary, root):
         f'\thttps://github.com/owner/repo/issues/{i},https://github.com/owner/repo/pull/{i}\n'
         for i, (name, state, title) in enumerate(rows, 1)))
     (root / 'commits').write_text(''.join(
-        f'{str(i) * 40}\t2026-01-01\t{title} fix\t\0'
+        f'{str(i) * 40}\x1f2026-01-01\x1fFixture Author\x1f{title} fix\x1f\0'
         for i, (_, _, title) in enumerate(rows, 1)))
     (root / 'issues').write_text(''.join(
         f'https://github.com/owner/repo/issues/{i}\t{i}\tissue\topen\t{title} report\n'

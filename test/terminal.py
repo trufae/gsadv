@@ -26,7 +26,7 @@ assert '--method' not in args and '--input' not in args, args
 if Path(sys.argv[0]).name == 'git':
     if args[:2] == ['log', '-z']:
         for i in range(30):
-            print(f'{i:040x}\\t2026-11-09\\t{i:02} Fix 界 é ' + 'long subject ' * 30 + '\\t', end='\\0')
+            print(f'{i:040x}\\x1f2026-11-09\\x1fFixture Author\\x1f{i:02} Fix 界 é ' + 'long subject ' * 30 + '\\x1f', end='\\0')
     elif args[:2] == ['--no-pager', 'show']:
         print('Fixture commit diff')
     elif args[0] != 'log':

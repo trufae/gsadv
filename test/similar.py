@@ -225,8 +225,8 @@ if __name__ == '__main__':
         (root / 'advisories').write_text(
             f'GHSA-test\tpublished\tCVE-2026-12345\thigh\tTemplate bounds bug\t{COMMIT}\t\n')
         (root / 'commits').write_text(
-            f'\0{COMMIT}\t2026-01-01\tLinked fix\t\0'
-            f'\0{UNLINKED}\t2026-01-02\tUnlinked fix\t\0')
+            f'\0{COMMIT}\x1f2026-01-01\x1fFixture Author\x1fLinked fix\x1f\0'
+            f'\0{UNLINKED}\x1f2026-01-02\x1fFixture Author\x1fUnlinked fix\x1f\0')
         (root / 'patch').write_text(PATCH)
         (root / 'reply').write_text(REPORT)
         cli_checks(binary, root)
