@@ -194,8 +194,16 @@ checkout and branch to use and checks both before staging and committing. A bran
 switch during launch or execution stops the merge.
 
 gsadv fetches the PR/MR head using the Git remote's credentials
-and stages a squash. The agent
-can resolve conflicts and adjust the staged changes according to your instructions.
+and replays its commits in order with `git cherry-pick --no-commit` onto the
+selected local HEAD. This rebases the changes in the index without moving either
+branch during replay. If the source range contains merges, gsadv replays the net
+change from the common ancestor once to preserve manual merge resolutions.
+Multiple merge bases require rebasing the source branch first.
+
+At each conflict, the agent resolves and stages the affected paths before
+gsadv proceeds. Unresolved entries, staged conflict markers or unstaged tracked
+edits stop the run for inspection. After replay, the agent can adjust the staged
+changes according to your instructions.
 gsadv uses the agent's message to create one local commit and prints its hash.
 The squash uses the first non-merge commit's author in PR/MR history, or the head
 commit's author for merge-only history. gsadv credits additional authors and
@@ -204,11 +212,11 @@ Git uses the local committer identity.
 
 For a separate follow-up, press `o` in the merge launch panel or use
 `--follow-up-commit`. gsadv reads the discussion through `gh` or `glab` before
-applying the squash. It saves the conflict-free squash tree before starting
-the agent. The first commit contains exactly that tree with the original
+applying the squash. It saves the resolved squash tree before asking
+the agent for review fixes. The first commit contains exactly that tree with the original
 authorship. The second contains the staged follow-up with your local Git
 identity. Describe the requested changes in the context field with `e`.
-The default Claude preset uses `--permission-mode auto` for this option
+The default Claude preset uses `--permission-mode auto` for conflict resolution and follow-ups
 outside a sandbox so it can review build, test and staging commands.
 
 `--follow-up-author "Name <email>"` enables the second commit and sets its Git
@@ -226,7 +234,7 @@ launch. For other wording use the explicit author option or the `u` key.
 The option overrides the author in the context. PR/MR comments and agent
 replies cannot select an author.
 
-Conflicts, unstaged tracked edits, missing follow-up changes or a missing
+Unresolved conflicts, unstaged tracked edits, missing follow-up changes or a missing
 commit message stop this mode before either commit. If Git accepts the squash
 and then rejects the follow-up, the first commit remains on the branch.
 Review the staged follow-up with `git diff --cached` before finishing it.

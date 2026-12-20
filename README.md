@@ -180,6 +180,10 @@ For a background classification, press `r` on the finished run in Agents to revi
 
 Press `M` in PRs/MRs to squash the selected request into one local commit by default. Add
 optional instructions for conflict resolution, adjustments, or the commit message.
+gsadv replays linear PR commits in order onto the selected local HEAD, pausing
+for the agent to resolve conflicts before continuing. For PRs containing merges,
+it replays the net change once to preserve earlier merge resolutions. The result
+has one parent. gsadv leaves the source branch and remote unchanged.
 Requested fixes go into that squash by default. To split them out, press `e`
 and write “Add the missing test in a second commit as Alex Chen <alex@example.com>”
 or “Add the missing test in a separate commit as me”. Check the commit mode
@@ -191,8 +195,8 @@ applies to foreground and background runs, including any follow-up commit.
 The agent writes a commit message from the staged squash. gsadv
 keeps the first source commit's author and credits additional contributors with
 `Co-authored-by` trailers. To keep review fixes separate, press `o` in the launch
-panel or run `gsadv pr-merge 42 --follow-up-commit` in the current checkout. This requires a
-conflict-free squash. gsadv supplies the discussion to the agent and commits
+panel or run `gsadv pr-merge 42 --follow-up-commit` in the current checkout. gsadv saves
+the resolved squash before asking for review fixes. It supplies the discussion to the agent and commits
 the follow-up using your local Git identity. Both commits stay local.
 To credit a different author for the follow-up, press `u` in the merge panel
 and enter `Name <email>`, or run

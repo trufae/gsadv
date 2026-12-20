@@ -20,6 +20,7 @@ const agent_poll = 100 * time.millisecond
 struct AgentInvocation {
 	advisory bool
 	edits bool
+	resolving bool
 	tee string
 	add_dir string
 	resume string
@@ -119,7 +120,7 @@ fn start_detached_agent(dir string) !AgentRun {
 }
 
 fn ask_ai(dir string, advisory bool, edits bool, tee string, add_dir string, resume string) !AgentRun {
-	path, initial := create_agent_run(dir, false, AgentInvocation{advisory, edits, tee, add_dir, resume})!
+	path, initial := create_agent_run(dir, false, AgentInvocation{advisory: advisory, edits: edits, tee: tee, add_dir: add_dir, resume: resume})!
 	mut log := os.open(os.join_path(path, gsadv.agent_progress))!
 	defer { log.close() }
 	previous := os.signal_opt(.int, note_agent_sigint)!

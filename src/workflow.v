@@ -399,8 +399,8 @@ fn (invocation AgentInvocation) agent_command(run AgentRun) string {
 	extra := if host && invocation.add_dir != '' { ' --add-dir "\$3"' } else { '' }
 	if ai == gsadv.agents[0] {
 		// In print mode acceptEdits can write files but cannot approve project
-		// builds, tests or Git commands for full fixes and separate PR follow-ups.
-		full_fix := run.kind == 'fix' || (run.kind == 'pr-merge' && run.follow_up_commit)
+		// builds, tests or Git commands for full fixes and PR conflict resolution or follow-ups.
+		full_fix := run.kind == 'fix' || (run.kind == 'pr-merge' && (run.follow_up_commit || invocation.resolving))
 		permission := if !invocation.edits { '' } else if host && full_fix {
 			' --permission-mode auto'
 		} else { ' --permission-mode acceptEdits' }

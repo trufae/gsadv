@@ -320,6 +320,9 @@ fn test_agent_command_resumes_a_saved_conversation() {
 	assert invocation.agent_command(AgentRun{agent: gsadv.agents[0], kind: 'quickfix'}).contains('--permission-mode acceptEdits')
 	merge := AgentRun{agent: gsadv.agents[0], kind: 'pr-merge'}
 	assert invocation.agent_command(merge).contains('--permission-mode acceptEdits')
+	resolver := AgentInvocation{edits: true, resolving: true}
+	assert resolver.agent_command(merge).contains('--permission-mode auto')
+	assert resolver.agent_command(AgentRun{...merge, isolation: sandbox.isolation}).contains('--permission-mode acceptEdits')
 	separate := AgentRun{...merge, follow_up_commit: true}
 	assert invocation.agent_command(separate).contains('--permission-mode auto')
 	assert invocation.agent_command(AgentRun{...separate, isolation: sandbox.isolation}).contains('--permission-mode acceptEdits')

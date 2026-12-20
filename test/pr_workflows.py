@@ -75,7 +75,7 @@ def agent():
             assert os.environ['PR_FIXTURE_CONTEXT'] in prompt, prompt
         print(os.environ.get('PR_FIXTURE_REVIEW', REVIEW))
         return
-    assert TOPIC in prompt and 'git merge --squash' in prompt, prompt
+    assert TOPIC in prompt, prompt
     branch = subprocess.check_output(['git', 'symbolic-ref', 'HEAD'], text=True).strip()
     mode = 'Separate worktree' if branch.startswith('refs/heads/gsadv/') else 'Current checkout'
     assert f'{mode}: {Path.cwd()}\nTarget branch: {branch}\n' in prompt, prompt
@@ -85,19 +85,30 @@ def agent():
         print(f'Commit message:\n{SUBJECT}')
         return
     parser = Path('parser.txt')
-    if 'https://gitlab.com/' in prompt:
+    if prompt.startswith('Resolve only the conflicts'):
+        assert 'Conflicted paths:\nparser.txt' in prompt and not Path('fixture.txt').exists()
+        if os.environ.get('PR_FIXTURE_MARKERS'):
+            subprocess.run(['git', 'add', '--', str(parser)], check=True)
+            print('Resolved')
+            return
         assert '<<<<<<< HEAD' in parser.read_text()
         parser.write_text('compatible parser and local behavior\n')
         subprocess.run(['git', 'add', '--', str(parser)], check=True)
+        print('Resolved')
+        return
+    assert 'staged the rebased result' in prompt
+    if 'https://gitlab.com/' in prompt:
+        assert parser.read_text() == 'compatible parser and local behavior\n'
+        assert Path('fixture.txt').read_text() == 'new fixture\n'
     else:
-        assert parser.read_text() == 'compatible parser\n'
+        assert parser.read_text() in ('compatible parser\n', 'compatible parser and local behavior\n')
         assert Path('fixture.txt').read_text() == 'new fixture\n'
         assert subprocess.check_output(['git', 'diff', '--cached', '--name-only'], text=True).splitlines() == [
-            'fixture.txt', 'parser.txt']
+            'fixture.txt', 'parser.txt'] + (['resolution.txt'] if '/pull/43' in prompt else [])
         if 'Follow-up message:' in prompt:
             assert 'Fixture discussion' in prompt and 'Keep the old syntax too.' in prompt, prompt
             if not os.environ.get('PR_FIXTURE_EMPTY'):
-                parser.write_text('compatible parser and old syntax\n')
+                parser.write_text(parser.read_text().rstrip() + ' and old syntax\n')
                 subprocess.run(['git', 'add', '--', str(parser)], check=True)
             print(f'Commit message:\n{SUBJECT}\n\nFollow-up message:\n{FOLLOW_UP}')
             return
@@ -185,6 +196,27 @@ def check(binary, root):
     head = git('rev-parse', 'HEAD')
     git('push', '-q', str(upstream), 'feature:refs/pull/42/head', 'feature:refs/merge-requests/42/head')
     git('switch', '-q', 'main')
+
+    # A merged side branch may include hand edits made in the merge commit.
+    git('switch', '-qc', 'combined', base)
+    git('merge', '--no-ff', '--no-commit', 'feature')
+    (repo / 'resolution.txt').write_text('manual merge edit\n')
+    git('add', 'resolution.txt')
+    git('commit', '-qm', 'Merge feature with a manual edit')
+    git('push', '-q', str(upstream), 'combined:refs/pull/43/head')
+    git('switch', '-q', 'main')
+    (repo / '.git' / 'info' / 'exclude').write_text('resolution.txt\n')
+    (repo / 'resolution.txt').write_text('ignored local data\n')
+    assert 'untracked or ignored' in run('pr-merge', '43', TOPIC, expected=1)
+    assert (repo / 'resolution.txt').read_text() == 'ignored local data\n'
+    assert git('status', '--porcelain') == ''
+    (repo / 'resolution.txt').unlink()
+    (root / 'release').touch()
+    combined = json.loads(run('pr-merge', '43', TOPIC, '--worktree', '--detach', '--json'))
+    assert '✅ Squashed' in run('agent-log', combined['id'], '--follow')
+    assert git('rev-parse', 'HEAD^{tree}', cwd=combined['worktree']) == git('rev-parse', 'combined^{tree}')
+    assert git('log', '-1', '--format=%P', cwd=combined['worktree']) == base
+    (root / 'release').unlink()
 
     draft = json.loads(run('pr-review', '42', '--quick', '--batch', '--json'))
     assert 'old parser behavior' in Path(draft['file']).read_text()
@@ -556,6 +588,19 @@ def check(binary, root):
     parser.write_text('local behavior\n')
     git('commit', '-qam', 'Keep local behavior')
     base = git('rev-parse', 'HEAD')
+    env['PR_FIXTURE_MARKERS'] = '1'
+    bad = json.loads(run(*args))
+    assert 'still contain conflict markers' in run('agent-log', bad['id'], '--follow')
+    assert git('rev-parse', 'HEAD', cwd=bad['worktree']) == base
+    del env['PR_FIXTURE_MARKERS']
+    resolved = json.loads(run(*args))
+    assert 'Follow-up commit:' in run('agent-log', resolved['id'], '--follow')
+    dest = resolved['worktree']
+    assert git('rev-list', '--merges', base + '..HEAD', cwd=dest) == ''
+    assert git('rev-parse', 'HEAD^^', cwd=dest) == base
+    assert git('show', 'HEAD^:parser.txt', cwd=dest) == 'compatible parser and local behavior'
+    assert git('show', 'HEAD:parser.txt', cwd=dest) == 'compatible parser and local behavior and old syntax'
+    check_attribution(dest, 'HEAD^')
     out = run('pr-merge', 'https://gitlab.com/group/repo/-/merge_requests/42', TOPIC)
     assert '✅ Squashed https://gitlab.com/' in out, out
     assert git('rev-parse', 'HEAD^') == base and git('log', '-1', '--format=%s') == SUBJECT

@@ -1,5 +1,5 @@
-Prepare the local squash commit for {{url}}. Git has already applied the cumulative changes
-from {{head}} onto {{base}} with git merge --squash.
+Prepare the local squash commit for {{url}}. gsadv has replayed the changes
+from {{head}} onto {{base}} and staged the rebased result.
 
 The user selected this destination for every commit in this run.
 {{destination}}: {{checkout}}
@@ -25,9 +25,6 @@ the affected paths, preserve the intent of the PR and the local branch, stage on
 paths, and use focused regression tests to verify the changes you make. Keep security
 analysis defensive.
 Do not commit, amend, reset, change branches, push, or update the PR remotely.
-
-Conflicted paths reported by Git:
-{{conflicts}}
 
 Start your reply with `Commit message:` on its own line, then the plain text squash message. Use one
 subject under 70 characters starting with a direct verb. Describe what changes for users.

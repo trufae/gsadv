@@ -6,6 +6,7 @@ import os
 import os.filelock
 import time
 
+const prompt_pr_resolve = $embed_file('prompts/pr_resolve.txt').to_string().trim_right('\n')
 const prompt_pr_merge = $embed_file('prompts/pr_merge.txt').to_string().trim_right('\n')
 const prompt_pr_single = $embed_file('prompts/pr_merge_single.txt').to_string().trim_right('\n')
 const prompt_pr_follow_up = $embed_file('prompts/pr_merge_follow_up.txt').to_string().trim_right('\n')
@@ -248,6 +249,62 @@ fn fetch_pr_merge_head(path string, run AgentRun, remote string, source string, 
 	if process.code != 0 { return error('Could not fetch ${source} from ${remote} (git exit ${process.code})') }
 }
 
+// Replay onto the index without moving HEAD or creating a sequencer. A
+// non-linear request may contain manual merge resolutions. Replay its net
+// change once so flattening its history cannot silently discard those edits.
+fn pr_replay_commits(base string, head string) ![]string {
+	common := pr_merge_git('merge-base', '--all', base, head)!
+	if common.contains('\n') { return error('Multiple merge bases. Rebase the source branch before retrying.') }
+	history := pr_merge_git('rev-list', '--reverse', '--topo-order', '--parents',
+		'--right-only', '--cherry-pick', '${base}...${head}', '--')!
+	mut commits := []string{}
+	for line in history.split_into_lines() {
+		if line.fields().len > 2 {
+			tree := pr_merge_git('rev-parse', '${head}^{tree}')!
+			return [pr_merge_git('commit-tree', tree, '-p', common, '-m', 'Replay PR/MR changes from ${head}')!]
+		}
+		if line != '' { commits << line.all_before(' ') }
+	}
+	return commits
+}
+
+// cherry-pick can overwrite ignored files. Include ignored paths in the
+// untracked check, including file/directory collisions.
+fn check_pr_replay_paths(commit string) ! {
+	added := pr_merge_git('diff', '--name-only', '--no-renames', '--diff-filter=A', '-z',
+		'${commit}^', commit, '--')!
+	if added == '' { return }
+	// Avoid scanning ignored build directories when all destinations are new.
+	mut candidates := []string{}
+	for name in added.split('\x00') {
+		if name == '' { continue }
+		mut path := name
+		for path != '.' {
+			if os.is_link(path) || (os.exists(path) && (path == name || !os.is_dir(path))) {
+				candidates << path
+				break
+			}
+			path = os.dir(path)
+		}
+	}
+	if candidates.len == 0 { return }
+	args := ['--literal-pathspecs', 'ls-files', '--others', '-z', '--', ...candidates]
+	untracked := pr_merge_git(...args)!
+	if untracked != '' {
+		return error('Cannot replay ${commit} over an untracked or ignored path: ${untracked.all_before('\x00')}')
+	}
+}
+
+fn check_pr_resolution() ! {
+	if pr_merge_git('ls-files', '--unmerged')! != '' { return error('The squash still has unresolved conflicts') }
+	check := os.exec(['env', 'LC_ALL=C', 'git', 'diff', '--cached', '--check', '--no-color'])
+	if check.output.contains('leftover conflict marker') { return error('Staged changes still contain conflict markers') }
+	if check.exit_code !in [0, 2] { return error('Could not check staged conflict markers: ${check.output}') }
+	if pr_merge_git('diff', '--name-only', '--ignore-submodules=none')! != '' {
+		return error('The squash has unstaged tracked changes. Review git diff --cached and git diff separately. No commit was made.')
+	}
+}
+
 fn run_pr_merge(path string, mut run AgentRun, session EditSession) ! {
 	api := gsadv.repository_location(session.repo, session.provider, session.host)!
 	target := api.discussion_source(session.id, .pulls)!
@@ -279,23 +336,47 @@ fn run_pr_merge(path string, mut run AgentRun, session EditSession) ! {
 	if stop_requested(run, path) { return error_with_code('Merge interrupted', 130) }
 	check_pr_merge_checkout(git_dir, session)!
 	verify_pr_merge_target(checkout, branch, base)!
-	squash := os.exec(['git', 'merge', '--squash', '--no-commit', '--no-autostash', '--no-overwrite-ignore', '--', head])
-	println(squash.output.trim_space())
-	conflicts := pr_merge_git('diff', '--name-only', '--diff-filter=U')!
-	if squash.exit_code != 0 && conflicts == '' { return error('Git could not squash ${target.url}: ${squash.output.trim_space()}') }
-	if conflicts == '' && pr_merge_git('diff', '--cached', '--name-only')! == '' {
-		// A successful squash can write a message even when it leaves the index unchanged.
-		squash_message := os.join_path(git_dir, 'SQUASH_MSG')
-		if os.is_file(squash_message) { os.rm(squash_message)! }
-		return error('The PR/MR has no changes to squash onto this branch')
-	}
-	if session.follow_up_commit && conflicts != '' {
-		return error('A separate follow-up commit requires a clean squash. Resolve the conflicts in ${checkout} or retry with one commit in a new worktree.')
-	}
-	squash_tree := if session.follow_up_commit { pr_merge_git('write-tree')! } else { '' }
 	authors := pr_merge_authors(base, head)!
 	dir := run.recovery
 	ctx := os.read_file(os.join_path(dir, 'original.md'))!
+	commits := pr_replay_commits(base, head)!
+	marker := os.join_path(git_dir, 'SQUASH_MSG')
+	for i, commit in commits {
+		if stop_requested(run, path) { return error_with_code('Merge interrupted', 130) }
+		check_pr_replay_paths(commit)!
+		verify_pr_merge_target(checkout, branch, base)!
+		println('Replaying ${commit} (${i + 1}/${commits.len})')
+		pick := os.exec(['git', '-c', 'rerere.autoupdate=false', 'cherry-pick', '--no-commit', commit])
+		if pick.output != '' { println(pick.output.trim_space()) }
+		conflicts := pr_merge_git('diff', '--name-only', '--diff-filter=U')!
+		if pick.exit_code != 0 && conflicts == '' { return error('Could not replay ${commit}: ${pick.output.trim_space()}') }
+		if i == 0 { gsadv.write_private_file(marker, 'Replaying ${target.url} onto ${base}\n')! }
+		if conflicts == '' { continue }
+		gsadv.write_private_file(os.join_path(dir, 'prompt.txt'), render(prompt_pr_resolve, {
+			'url': target.url
+			'commit': commit
+			'base': base
+			'branch': branch
+			'checkout': checkout
+			'destination': destination
+			'conflicts': conflicts
+			'ctx': ctx
+		}))!
+		verify_pr_merge_target(checkout, branch, base)!
+		run_agent(path, mut run, AgentInvocation{edits: true, resolving: true})!
+		verify_pr_merge_target(checkout, branch, base)!
+		check_pr_merge_operations(git_dir)!
+		resolution := os.read_file(os.join_path(dir, 'reply.txt'))!.trim_space()
+		if resolution.starts_with('Blocked:') { return error(resolution) }
+		check_pr_resolution()!
+		if resolution != 'Resolved' { return error('The agent did not confirm conflict resolution for ${commit}') }
+	}
+	if pr_merge_git('diff', '--cached', '--name-only')! == '' {
+		if commits.len > 0 { os.rm(marker)! }
+		return error('The PR/MR has no changes to squash onto this branch')
+	}
+	check_pr_resolution()!
+	squash_tree := if session.follow_up_commit { pr_merge_git('write-tree')! } else { '' }
 	gsadv.write_private_file(os.join_path(dir, 'prompt.txt'), render(prompt_pr_merge, {
 		'url': target.url
 		'head': head
@@ -303,7 +384,6 @@ fn run_pr_merge(path string, mut run AgentRun, session EditSession) ! {
 		'branch': branch
 		'checkout': checkout
 		'destination': destination
-		'conflicts': if conflicts == '' { 'None' } else { conflicts }
 		'mode': if session.follow_up_commit {
 			render(prompt_pr_follow_up, {
 				'author': if session.follow_up_author == '' { 'the local Git author' } else { session.follow_up_author }
@@ -319,10 +399,7 @@ fn run_pr_merge(path string, mut run AgentRun, session EditSession) ! {
 	check_pr_merge_operations(git_dir)!
 	reply := os.read_file(os.join_path(dir, 'reply.txt'))!.replace('\r\n', '\n').trim_space()
 	if reply.starts_with('Blocked:') { return error(pr_merge_blocked(reply, session.follow_up_commit)) }
-	if pr_merge_git('ls-files', '--unmerged')! != '' { return error('The squash still has unresolved conflicts') }
-	if pr_merge_git('diff', '--name-only', '--ignore-submodules=none')! != '' {
-		return error('The squash has unstaged tracked changes. Review git diff --cached and git diff separately. No commit was made.')
-	}
+	check_pr_resolution()!
 	if pr_merge_git('diff', '--cached', '--name-only')! == '' { return error('No staged changes to commit') }
 	message, follow_up := pr_merge_messages(reply, session.follow_up_commit)!
 	final_tree := if session.follow_up_commit { pr_merge_git('write-tree')! } else { '' }
