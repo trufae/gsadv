@@ -158,6 +158,15 @@ esac'''
     run('fix', str(report), '--no-pr', '--worktree')
     assert 'Keep the commit local' in (finding / 'prompt').read_text()
     run('quickfix', str(report), '--worktree')
+    blocked = run('quickfix', str(report), '--worktree', mode='claude', expected=1)
+    args = json.loads((root / 'claude-args').read_text())
+    assert args[args.index('--permission-mode') + 1] == 'auto', args
+    assert 'could not verify a new local commit' in blocked
+    recovery = Path(blocked.split('Recovery files: ')[1].splitlines()[0])
+    tree = Path(json.loads((recovery / 'session.json').read_text())['worktree'])
+    assert git('rev-parse', 'HEAD', cwd=tree) == base
+    assert (tree / 'tracked.txt').read_text() == 'pending\n'
+    assert 'could not verify a new local commit' in result.read_text()
     git('remote', 'set-url', '--push', 'origin', 'git@github.com:other/repo.git')
     run('fix', str(report), '--worktree', expected=1)
     assert 'push destination' in result.read_text()

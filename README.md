@@ -437,7 +437,9 @@ reported issue and suggested patch by reading the source. If inspection confirms
 the issue and the patch addresses it, the agent applies and commits the patch
 locally and writes `ADVISORY.md` using the evidence already in the finding
 directory. Quickfix skips builds, tests and reproducers. If the patch is missing
-or unsuitable, the agent reports an inconclusive result.
+or unsuitable, the agent reports an inconclusive result. When a local commit
+is requested, gsadv checks that HEAD changed after a confirmed quickfix.
+If it did not, the run fails and keeps the summary and recovery files.
 
 While either fix runs, its output is copied to `WIP.txt` next to `REPORT.md`.
 The first line names the fixing process. Press `w` to read it. Once the summary is
@@ -477,12 +479,15 @@ they hide it. Links use the loaded Git history and exclude attic reports.
 report as a template (the agent first confirms the report's bug pattern, since it
 may be a false positive) and saves the findings as `SIMILAR.md` next to the report.
 After viewing the saved result, gsadv cleans up the recovery session. Press `s`
-to reopen `SIMILAR.md`. For full fixes and separate PR/MR follow-up commits
-outside a sandbox, the default Claude
-preset uses [`--permission-mode auto`](https://code.claude.com/docs/en/permission-modes)
+to reopen `SIMILAR.md`.
+
+Outside a sandbox, the default Claude preset uses automatic permission review
+for full fixes, quickfixes with commits enabled and separate PR/MR follow-up
+commits. It passes [`--permission-mode auto`](https://code.claude.com/docs/en/permission-modes)
 so Claude can review build, test and Git commands in noninteractive runs.
 Claude can still deny commands, and auto mode requires a supported model and
-account policy. Quickfix and sandboxed Claude runs keep `acceptEdits`.
+account policy. Quickfix with `--no-commit` and sandboxed Claude runs keep
+`acceptEdits`.
 Outside a sandbox, the `claude`, `codex` and `pmai` presets get
 `--add-dir <report directory>` so the agent can read it and write `ADVISORY.md`
 there. A custom `GSADV_AI` command uses its own permissions. The prompts are

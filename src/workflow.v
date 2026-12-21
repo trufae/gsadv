@@ -231,11 +231,18 @@ fn finish_workflow_report(dir string, session EditSession, run AgentRun) !(strin
 	}
 	// A non-AI resume only displays the saved reply, including any previous PR link.
 	mut failure := ''
-	if run.kind == 'fix' && session.pr_report_id != '' && !session.no_commit && run.isolation.kind != 'pmai-box' {
+	if !session.no_commit && run.isolation.kind != 'pmai-box' {
 		verdict, _ := gsadv.fix_verdict(report)
-		if verdict == 'confirmed' {
+		if verdict == 'confirmed' && run.kind == 'fix' && session.pr_report_id != '' {
 			report, failure = finish_fix_pr(session, run, report)!
 			gsadv.write_private_file(path, report)!
+		} else if verdict == 'confirmed' && run.kind == 'quickfix' {
+			head := local_commit_sha_at(run.cwd)
+			if head == '' || head == run.base_commit {
+				failure = 'Quickfix could not verify a new local commit in ${run.cwd}. Review the edits and retry.'
+				report += '\n\n${failure}\n'
+				gsadv.write_private_file(path, report)!
+			}
 		}
 	}
 	mut saved := path
@@ -398,10 +405,10 @@ fn (invocation AgentInvocation) agent_command(run AgentRun) string {
 	host := run.isolation.kind == ''
 	extra := if host && invocation.add_dir != '' { ' --add-dir "\$3"' } else { '' }
 	if ai == gsadv.agents[0] {
-		// In print mode acceptEdits can write files but cannot approve project
-		// builds, tests or Git commands for full fixes and PR conflict resolution or follow-ups.
-		full_fix := run.kind == 'fix' || (run.kind == 'pr-merge' && (run.follow_up_commit || invocation.resolving))
-		permission := if !invocation.edits { '' } else if host && full_fix {
+		// In print mode acceptEdits cannot approve Git commands.
+		needs_commands := run.kind == 'fix' || (run.kind == 'quickfix' && !invocation.no_commit)
+			|| (run.kind == 'pr-merge' && (run.follow_up_commit || invocation.resolving))
+		permission := if !invocation.edits { '' } else if host && needs_commands {
 			' --permission-mode auto'
 		} else { ' --permission-mode acceptEdits' }
 		fork := if invocation.resume == '' { '' } else { ' --resume "\$4"' }

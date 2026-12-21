@@ -1,4 +1,7 @@
-Commit only the confirmed patch locally. Use the following commit format:
+Create one local commit for the confirmed patch. Run git -c core.hooksPath=/dev/null commit
+to avoid executing hooks. Exclude unrelated edits, staged work and report files. Verify the new
+hash and message with git log -1. A suggested command alone does not finish the task.
+If committing fails, preserve the edits and explain the blocker. Use this commit format:
 
     Fix <what was wrong, under 72 characters> ##<tag>
 

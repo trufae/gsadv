@@ -21,6 +21,7 @@ struct AgentInvocation {
 	advisory bool
 	edits bool
 	resolving bool
+	no_commit bool
 	tee string
 	add_dir string
 	resume string
@@ -221,7 +222,7 @@ fn execute_agent_worker(path string, mut run AgentRun) ! {
 	if run.detached { return run_detached_workflow(path, mut run, session) }
 	if session.kind == 'pr-merge' { return run_pr_merge(path, mut run, session) }
 	invocation := json2.decode[AgentInvocation](os.read_file(os.join_path(path, 'invocation.json'))!)!
-	return run_agent(path, mut run, invocation)
+	return run_agent(path, mut run, AgentInvocation{...invocation, no_commit: session.no_commit})
 }
 
 fn stop_requested(run AgentRun, path string) bool {

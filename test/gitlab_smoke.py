@@ -35,6 +35,11 @@ def stub():
         if prompt.startswith('Quickfix report '):
             finding = root / FINDING
             assert (finding / 'WIP.txt').is_file()
+            assert 'git -c core.hooksPath=/dev/null commit' in prompt
+            (root / 'preview-fixture.txt').write_text('Fixed fixture\n')
+            subprocess.run(['git', '-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid',
+                            '-c', 'core.hooksPath=/dev/null', 'commit', '-qm', 'Fix fixture ##crash',
+                            '--', 'preview-fixture.txt'], cwd=root, check=True)
             (finding / 'ADVISORY.md').write_text('summary: Fixture advisory from static inspection\n')
             print('Verdict: confirmed\nReason: Source inspection confirms the report and patch.')
             return

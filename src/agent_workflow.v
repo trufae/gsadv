@@ -31,6 +31,7 @@ fn run_detached_workflow(path string, mut run AgentRun, session EditSession) ! {
 	run_agent(path, mut run, AgentInvocation{
 		advisory: session.kind in ['new', 'review']
 		edits: fix || implementation
+		no_commit: session.no_commit
 		tee: wip
 		add_dir: if fix { os.dir(session.id) } else if session.kind == 'follow-up' {
 			os.dir(session.target.all_before_last('#item='))

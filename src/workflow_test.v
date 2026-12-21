@@ -317,7 +317,10 @@ fn test_agent_command_resumes_a_saved_conversation() {
 	sandbox := AgentRun{agent: gsadv.agents[0], kind: 'fix', isolation: AgentIsolation{kind: 'claude-bash'}}
 	assert invocation.agent_command(sandbox).contains('--permission-mode acceptEdits')
 	assert !invocation.agent_command(sandbox).contains('--add-dir')
-	assert invocation.agent_command(AgentRun{agent: gsadv.agents[0], kind: 'quickfix'}).contains('--permission-mode acceptEdits')
+	quick := AgentRun{agent: gsadv.agents[0], kind: 'quickfix'}
+	assert invocation.agent_command(quick).contains('--permission-mode auto')
+	assert AgentInvocation{...invocation, no_commit: true}.agent_command(quick).contains('--permission-mode acceptEdits')
+	assert invocation.agent_command(AgentRun{...quick, isolation: sandbox.isolation}).contains('--permission-mode acceptEdits')
 	merge := AgentRun{agent: gsadv.agents[0], kind: 'pr-merge'}
 	assert invocation.agent_command(merge).contains('--permission-mode acceptEdits')
 	resolver := AgentInvocation{edits: true, resolving: true}
