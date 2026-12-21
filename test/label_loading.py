@@ -25,10 +25,10 @@ assert args[0] == 'api' and '--method' not in args and '--input' not in args, ar
 path = next(a for a in args if a.startswith(('repos/', 'projects/')))
 query = parse_qs(urlsplit(path).query)
 label = query.get('labels', [''])[0]
-state = query['state'][0]
 kind = urlsplit(path).path.rsplit('/', 1)[-1]
 if kind not in ('issues', 'merge_requests') or label == 'security-advisory':
     sys.exit(0)
+state = query['state'][0]
 client = Path(sys.argv[0]).name
 page = int(query.get('page', ['1'])[0])
 pages = range(page, 4) if '--paginate' in args and label == '' else [page]
@@ -214,10 +214,10 @@ def checks(binary, root, provider, scenario):
         ui.expect(f'Unfiltered pull {count}')
         (root / 'hold-page').unlink()
         ui.expect(f'[{title} {count - 1} ({state})]')
-        ui.send('f')
+        ui.send('>')
         ui.expect(f'[{title} 0 (closed)]')
         assert {c['state'] for c in calls(root)[before:]} == {state, 'closed'}
-        ui.send('F')
+        ui.send('<')
         ui.expect(f'[{title} {count - 1} ({state})]')
         ui.send('q')
         ui.finish()

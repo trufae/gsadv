@@ -125,10 +125,10 @@ def checks(binary, root):
         ui.expect('CVE request already recorded locally')
         assert len(requests()) == 1
         ui.send('\x12')
-        ui.expect('CVE request recorded locally. Ctrl+R reload, s status')
+        ui.expect('CVE request recorded locally. Press . to reload or s for status')
         # A newly assigned ID replaces the receipt, including action hints.
         (root / 'assigned').write_text('CVE-2026-12345')
-        ui.send('\x12')
+        ui.send('.')
         screen = ui.expect('CVE-2026-12345')
         assert 'CVE-2026-12345' in screen and 'requested*' not in screen
         ui.send('c')

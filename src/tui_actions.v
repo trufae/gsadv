@@ -11,8 +11,6 @@ struct TuiAction {
 	detail string
 }
 
-const tui_fix_key = '\x06'
-
 // Keep a unique return value for rows beyond the ten digit shortcuts.
 fn choice_key(index int) string {
 	return if index == 9 { '0' } else { (index + 1).str() }
@@ -20,11 +18,7 @@ fn choice_key(index int) string {
 
 fn action_rows(group string, items ...string) []TuiAction {
 	return items.map(TuiAction{
-		key: match it.all_before(' ') {
-			'Ctrl+F' { tui_fix_key }
-			'Ctrl+R' { '\x12' }
-			else { it.all_before(' ') }
-		}
+		key: it.all_before(' ')
 		label: it.all_after_first(' ')
 		group: group
 	})
@@ -32,16 +26,22 @@ fn action_rows(group string, items ...string) []TuiAction {
 
 fn (action TuiAction) hint() string {
 	if action.key.len > 1 { return '  ${action.label}' }
-	name := match action.key {
-		tui_fix_key { 'Ctrl+F' }
-		'\x12' { 'Ctrl+R' }
-		else { action.key }
-	}
-	return '${name} ${action.label}'
+	return '${action.key} ${action.label}'
 }
 
 fn (action TuiAction) accepts(k string) bool {
-	return (action.key.len == 1 && action.key == k) || (action.key == '=' && k in ['f', 'F'])
+	return (action.key.len == 1 && action.key == k) || (action.key == '=' && k in ['<', '>'])
+}
+
+// Keep earlier shortcuts only where the corresponding action is available.
+fn normalize_action_key(actions []TuiAction, k string) string {
+	alias := match k {
+		'\x06' { 'f' }
+		'\x12' { '.' }
+		'Q' { 'F' }
+		else { return k }
+	}
+	return if actions.any(it.key == alias) { alias } else { k }
 }
 
 struct TuiActionContext {
@@ -80,12 +80,12 @@ fn tui_actions(api Repository, ctx TuiActionContext) []TuiAction {
 				if os.is_file(gsadv.advisory_path(path)) { actions << action_rows('View', 'V view ADVISORY.md') }
 				if os.is_file(gsadv.wip_path(path)) { actions << action_rows('View', 'w view WIP.txt') }
 				if os.is_file(gsadv.similar_path(path)) { actions << action_rows('View', 's view SIMILAR.md') }
-				if connected { actions << action_rows('AI', 'Ctrl+F fix with AI and choose commit options', 'Q quickfix with AI using the suggested patch', 'b find similar bugs') }
+				if connected { actions << action_rows('AI', 'f fix with AI and choose commit options', 'F quickfix with AI using the suggested patch', 'b find similar bugs') }
 				actions << action_rows('Edit', 'e edit REPORT.md', 't move to the attic')
 			}
 			tui_follow_ups {
 				actions << action_rows('View', 'v view this item', 'o view its RESULT.md', 'O open parent report')
-				actions << action_rows('AI', 'Ctrl+F fix locally with AI (leaves edits for review)')
+				actions << action_rows('AI', 'f fix locally with AI (leaves edits for review)')
 			}
 			tui_unstaged {
 				actions << action_rows('View', 'v preview draft', 'O open source')
@@ -131,7 +131,7 @@ fn tui_actions(api Repository, ctx TuiActionContext) []TuiAction {
 					actions << action_rows('Edit', 't change title', 'E edit description in \$EDITOR')
 				}
 				if view == 2 {
-					actions << action_rows('AI', 'Ctrl+F implement the issue locally with AI', 'R investigate requirements and draft a comment', 'B find related issues and draft cross-references')
+					actions << action_rows('AI', 'f implement the issue locally with AI', 'R investigate requirements and draft a comment', 'B find related issues and draft cross-references')
 				}
 				if view == 3 {
 					actions << action_rows('AI', 'R draft a review for the contributor', 'Q quick review from description and diff', 'A open AI chat in a PR/MR worktree', 'M squash and commit locally with AI')
@@ -175,9 +175,9 @@ fn tui_actions(api Repository, ctx TuiActionContext) []TuiAction {
 	if view == tui_unstaged && ctx.draft_source != '' && selected.len == 0 { actions << action_rows('View', 'O return to source') }
 	actions << action_rows('Filter', '/ filter text')
 	if view in [0, 4] { actions << action_rows('Filter', 'S sort by last worked on or priority') }
-	if ctx.state_count > 1 { actions << action_rows('Filter', '= choose state (f next state, F previous state)') }
+	if ctx.state_count > 1 { actions << action_rows('Filter', '= choose state (< previous, > next)') }
 	if view in tui_run_tabs { actions << action_rows('Filter', 'P toggle current project') }
-	actions << action_rows('Project', ', settings', 'Ctrl+R reload', '? help')
+	actions << action_rows('Project', ', settings', '. reload', '? help')
 	return actions
 }
 
@@ -237,7 +237,7 @@ fn action_panel(title string, detail string, actions []TuiAction, initial ...int
 		footer << 'Choose a key or Enter · j/k or ↑/↓ move · q/Esc back' +
 			if ordered.len > layout.page { ' · ${selection + 1}/${ordered.len}' } else { '' }
 		screen.draw(list_frame(layout, [term.bold(title), detail], body, footer), w, h)
-		pressed := key(w, h)
+		pressed := normalize_action_key(ordered, key(w, h))
 		if next := list_move(pressed, selection, ordered.len, layout.page) { selection = next; continue }
 		match pressed {
 			'\n', '\r' { return ordered[selection].key }

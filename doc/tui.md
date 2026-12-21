@@ -7,7 +7,7 @@ At 120 columns or more it also shows the CVE and severity text. The selection li
 shows the patched versions, their release results, and recorded affected ranges;
 press `s` for the complete scrollable details, including any release lookup error.
 Use `/` to filter by version or release status and see the matching count in the tab.
-Press `Ctrl+R` to refresh release data. See [release matching](usage.md#ls) for the status
+Press `.` to refresh release data. See [release matching](usage.md#ls) for the status
 meanings and limits.
 
 Running `gsadv` with no command opens the TUI. The header identifies the provider, host
@@ -33,7 +33,7 @@ Views, switched forward with `tab` and backward with `shift-tab`:
 | Failed | failed, interrupted and lost runs, including earlier sessions |
 
 The issues and PRs/MRs tabs keep their own state filter, search, selection and scroll
-position. They request open items at startup. Press `f` for closed items or `F` for
+position. They request open items at startup. Press `>` for closed items or `<` for
 all states from the default view. On GitHub, `closed` includes merged and unmerged PRs.
 GitLab MRs also have a merged filter. These keys work in lists, split previews
 and Actions wherever the tab has multiple states.
@@ -48,7 +48,7 @@ both lists to their first row and preserves their state filters and text searche
 
 For GitLab, the disclosure tab lists `security-advisory` issues (configurable with
 `GSADV_ADVISORY_LABEL`). Rows show the native `opened`/`closed` state and a separate
-`[confidential]`/`[public]` indicator. Use `f`/`F` to cycle all/opened/closed.
+`[confidential]`/`[public]` indicator. Use `>`/`<` to cycle all/opened/closed.
 The Actions menu offers `d` to reopen, `x` to close and `c` for CVE request
 instructions.
 Editing, closing and reopening preserve visibility. `p`/publish and draft transitions
@@ -80,11 +80,12 @@ Keys:
 | `M` | squash and commit the selected PR/MR locally with AI |
 | `D` | compose an issue or PR/MR comment in `$EDITOR` from the list or split preview, then confirm posting |
 | `X` | close the selected open issue or PR/MR. Type an optional comment, press Enter and confirm with `y`. Esc cancels. |
-| `Q` | draft a quick PR/MR review, or quickfix the selected report using its suggested patch |
+| `Q` | draft a quick PR/MR review |
+| `F` in Reports | quickfix the selected report using its suggested patch |
 | `A` in PRs/MRs | open an interactive AI chat in a new worktree at the request head |
 | `T` in GitHub Issues / PRs | classify the item with AI, then review and confirm label additions |
 | `W` | open the linked run in Agents |
-| `Ctrl+F` | fix the selected issue, report or follow-up with the configured agent |
+| `f` | fix the selected issue, report or follow-up with the configured agent |
 | `S` | sort Reports or Advisories |
 | `P` in Commits, Advisories or Reports | show link and CVE counts or progress by report type |
 | `R` | investigate issue requirements and draft a recommendation, or review a PR/MR for its contributor |
@@ -106,13 +107,16 @@ Keys:
 | `p` | confirm publishing a draft advisory, including from the Actions menu for a linked commit |
 | `x` | close the selected or linked advisory or disclosure after confirmation |
 | `s` | show lifecycle, CVE, private-report status, timestamps and URL |
-| `f` / `F` | cycle the current tab's state filter forward / backward, wrapping at either end |
+| `>` / `<` | cycle the current tab's state filter forward / backward, wrapping at either end |
 | `=` | choose a state from the available filters |
 | `/` | enter a case-insensitive text filter for the current list; empty input clears it |
 | `,` | edit project settings, including the shared issues/PRs/MRs label |
-| `Ctrl+R` | reload the current queries and local Git status |
+| `.` | reload the current queries and local Git status |
 | `?` | show all keys and the active AI agent |
 | `q` / `Ctrl+C` | quit from the main list |
+
+The previous shortcuts still work. `Ctrl+F` starts a fix, `Q` starts a quickfix
+in Reports and `Ctrl+R` reloads the list.
 
 ## Agents
 
@@ -167,7 +171,7 @@ Background launches keep the current tab, selection and preview. Press `W` to
 open the selected item's run or `L` then Shift-Tab to open **Agents**. It lists runs
 across projects and refreshes as their status changes. The first column shows
 each run's local start date (`YYYY-MM-DD`).
-Use `/` to find a task and `f`/`F` to cycle through states.
+Use `/` to find a task and `>`/`<` to cycle through states.
 Press `L` from a list or split preview to jump to Failed. It shares the actions below with
 Agents and keeps its own filters. Press `r` to resume a saved task without
 AI or inspect a failed squash. Use `v` for the log if the recovery files
@@ -212,17 +216,17 @@ previews and opens the submission confirmation in Unstaged. Use `h`/`l` to
 scroll by page.
 Press `q` or Escape to return to the full list.
 
-Startup and `Ctrl+R` load advisories/disclosures, commits, issues, PRs/MRs and Git
+Startup and `.` load advisories/disclosures, commits, issues, PRs/MRs and Git
 status in background threads. New issue and PR/MR queries show pages as they arrive.
 When a complete result is cached for the current query, it stays visible until a
 refresh succeeds. A failed refresh reports the error and keeps the cached rows.
-Repeated `Ctrl+R` presses share the in-progress request for each list.
+Repeated `.` presses share the in-progress request for each list.
 Remote previews wait briefly for the selection to settle. Full-screen views reuse
-recent preview data when available, and `Ctrl+R` clears it. Completed actions
+recent preview data when available, and `.` clears it. Completed actions
 refresh the affected lists and checkout status.
 
-The Issues action menu offers `D`, `Ctrl+F`, `R` and `B` even for issues without a
-linked advisory. `Ctrl+F` runs in a checkout with a remote for the issue's repository.
+The Issues action menu offers `D`, `f`, `R` and `B` even for issues without a
+linked advisory. `f` runs in a checkout with a remote for the issue's repository.
 The agent follows `AGENTS.md`, makes changes in the working tree and shows a summary.
 `R` uses the issue discussion, code and `AGENTS.md` to recommend an approach.
 `B` searches the same project's tracker, including closed issues, and proposes
@@ -247,7 +251,7 @@ Local invalid tags apply only to the selected item. Press `i`, enter a reason su
 "No tagged release shipped vulnerable code", and press Enter to save; Escape or Ctrl+C
 cancels. An empty reason is rejected. Tagged rows show `[invalid]`, the status line shows
 the reason, and the actions menu wraps long reasons. Press `I` to remove the tag. The
-`/` filter also searches `invalid` and the reason. Tags survive restarts. `Ctrl+R` reloads tags
+`/` filter also searches `invalid` and the reason. Tags survive restarts. `.` reloads tags
 changed by another gsadv process. They leave GitHub/GitLab state and linked items unchanged. On GitLab, a disclosure ID
 and its issue URL identify the same tag, including when selected in different tabs.
 
@@ -285,7 +289,7 @@ Lifecycle changes and GitHub CVE requests ask for confirmation.
 
 Published advisories without a CVE offer `c request CVE`. On success, the list shows
 `requested*`, meaning gsadv recorded GitHub accepting the request. The record is saved
-locally and restored after closing and reopening the app. Press `Ctrl+R` to refresh the
+locally and restored after closing and reopening the app. Press `.` to refresh the
 assigned CVE. `s` displays server details and the locally recorded acceptance time.
 The TUI suppresses repeat requests while the record exists, including after a restart.
 Assigned IDs replace the marker on refresh. See [local record storage](configuration.md#local-cve-request-records).
@@ -383,7 +387,7 @@ The first row shows the repository and local Git status: the latest commit hash,
 clean, unstaged, staged, untracked or conflicted indicators, then the commit subject.
 The status refers to the current checkout, even when `-r` selects another GitHub repository;
 it shows `unavailable` outside a working tree and `HEAD unavailable` when no commit can be read.
-It refreshes with `Ctrl+R` and after returning from a viewer, editor or AI workflow.
+It refreshes with `.` and after returning from a viewer, editor or AI workflow.
 Tabs occupy the second row, with the active view in brackets and the advisory state filter
 and issue label shown when space permits. Narrow windows omit counts and filters before
 falling back to the active tab; short windows prioritize the tab row over repository details.

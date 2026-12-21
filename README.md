@@ -104,9 +104,10 @@ Enter, or use the displayed keys. Numbered menus use `1` through `9`, then `0`
 for the tenth row. Use arrows and Enter for later rows.
 The panel and `?` help show actions that apply
 to the selection. Use `/` to filter by text or `=` to choose a state wherever the
-tab supports state filters. Use `f` and `F` to cycle states in lists, split
-previews and Actions. `Ctrl+F` starts a fix in Issues, Reports and Follow-ups.
-Use `Q` for quickfix in Reports or quick review in PRs/MRs. A commit
+tab supports state filters. Use `>` and `<` to cycle states in lists, split
+previews and Actions. `f` starts a fix in Issues, Reports and Follow-ups.
+In Reports, press `a` then `f` for a full fix or `a` then `F` for quickfix.
+Both keys also work directly. `Q` still starts a quick review in PRs/MRs. A commit
 linked to a draft GitHub advisory offers `p publish` in Actions. Select it to
 open the publish confirmation. Linked actions show the advisory or disclosure
 ID. Use `V` to view it, `e` to edit it or `Y` to review it with AI. In a split
@@ -129,7 +130,7 @@ old, and `/cve:assigned` for assigned IDs.
 On a GitHub draft or published advisory, `c` asks for confirmation before
 requesting a CVE. A successful request saves a local receipt (`requested*`).
 Only a CVE ID confirms assignment. A dash means no ID and no local receipt.
-Use Ctrl+R to refresh and `s` for the receipt time and GitHub link. After
+Use `.` to refresh and `s` for the receipt time and GitHub link. After
 [GitHub's usual 72-hour review window](https://docs.github.com/en/code-security/concepts/vulnerability-reporting-and-management/repository-security-advisories#cve-identification-numbers),
 check the advisory for updates before retrying. GitHub can reserve IDs for
 eligible drafts before publication. GitLab shows CVE references and instructions.
@@ -142,7 +143,7 @@ confirmation before saving.
 Press `X` on an open issue or PR/MR to close it from the list or preview.
 Type a comment or leave it blank, press Enter, then confirm with `y`.
 Esc cancels. Lowercase `x` controls the linked advisory or disclosure.
-In Issues, `Ctrl+F` asks the agent to implement the issue in the
+In Issues, `f` asks the agent to implement the issue in the
 local checkout, `R` investigates requirements against `AGENTS.md` and drafts a
 recommendation, and `B` searches for related issues and drafts useful cross-references.
 The agent leaves edits in the working tree. Press `D` in the Issues or PRs/MRs list or
@@ -216,7 +217,7 @@ selected draft, `v` opens its full text or diff, `e` saves edits, and `p` confir
 applying it. Use `d` to discard, or `O` to return to its source. Drafts are stored
 per repository and remain available after deleting an agent log.
 Use `J`/`K` or AvPág/RePág (Page Down/Page Up) to move down/up ten rows.
-Use `g`/`G` to jump to the first/last row in the current list. `Ctrl+R` reloads the lists.
+Use `g`/`G` to jump to the first/last row in the current list. `.` reloads the lists.
 Press `Ctrl+Z` to suspend the interface and return to the shell; use `fg` to resume.
 Switch to the next/previous tab with Tab/Shift-Tab or `l`/`h`.
 The left and right arrows are ignored in the tab lists.
@@ -297,7 +298,7 @@ Use `h`/`l`, Left/Right or Page Up/Page Down to scroll by page. Use `:e` to edit
 
 The shared issue/PR/MR label filter is the `label` setting (press `,`); it is empty
 by default, which shows all labels. The Issues and PRs/MRs tabs load open items by default.
-Press `f` for closed items or `F` for all states from the default view. GitLab MRs
+Press `>` for closed items or `<` for all states from the default view. GitLab MRs
 also have a merged filter. Each tab remembers its state and text filters.
 The Issues and PRs/MRs tabs show the item number and title, with state and comment
 count when space allows. The `MSGS` column shows the count, unread updates,
@@ -360,7 +361,7 @@ The Reports tab lists every `REPORT.md` below the `antfind` directory (default
 severity. The severity circle uses the advisory colors; ⚫ marks reports tagged
 `[NOT SECURITY]`. The type column (UAF, DOUBLE-FREE, STACK-OVF, HEAP-OVF,
 OOB-READ, INT-UNDERFLOW, CMD-INJ, OOM, HANG, ...) is derived from the CWE, or from
-keywords in the title or body when the CWE is missing or unknown. Press `f`/`F`
+keywords in the title or body when the CWE is missing or unknown. Press `>`/`<`
 to filter by severity, Enter to preview a report and `e` to edit it. `t` moves the
 finding's directory into the attic next to it (`wave1/X` becomes `wave1/Attic/X`;
 an `attic` value containing `/` is a path below `antfind`).
@@ -391,7 +392,7 @@ stay open unless marked fixed or invalid.
 On macOS, offloaded reports appear by directory name as soon as they are found.
 Opening one downloads it and makes its title, severity and other fields available.
 
-Press `Ctrl+F` from the list, split preview or Actions menu, or run
+Press `f` from the list, split preview or Actions menu, or run
 `gsadv fix <REPORT.md> [context]` to ask the AI agent to confirm the bug from
 source and existing evidence. The agent checks a confirmed fix with ordinary
 builds and regression tests and creates one commit. Its subject ends in
@@ -432,7 +433,7 @@ it. Press `u` at the failure prompt to read the summary. To finish the checks
 and commit in the same Claude conversation, press `c` or run
 `gsadv continue <recovery-directory>`. The original publication choice still applies.
 
-`Q` in Reports, or `gsadv quickfix <REPORT.md> [context]`, checks the
+`F` in Reports, or `gsadv quickfix <REPORT.md> [context]`, checks the
 reported issue and suggested patch by reading the source. If inspection confirms
 the issue and the patch addresses it, the agent applies and commits the patch
 locally and writes `ADVISORY.md` using the evidence already in the finding
@@ -501,12 +502,12 @@ to open it. Each bullet gets its own row, and inline entries such as
 tasks are skipped.
 
 Press Enter to preview an item and `o` to open its full `RESULT.md`. The Actions
-menu (`a`) includes `Ctrl+F` to ask the configured AI agent for a fix to the selected
+menu (`a`) includes `f` to ask the configured AI agent for a fix to the selected
 item. Review the edits in your Git working tree. You can also run
 `gsadv follow-up <RESULT.md> <item number> [context]` from the checkout. The item
 number appears in the preview. Use `m` then `f` to mark an item fixed in a
-configured repository, and `f`/`F` in the list to switch between all, open, and
-fixed items. Press `Ctrl+R` to rescan after editing the result files.
+configured repository, and `>`/`<` in the list to switch between all, open, and
+fixed items. Press `.` to rescan after editing the result files.
 
 Press `,` to open Settings. Move with `j`/`k` or the arrows, press Enter to change
 a value, Space to cycle choices, or `d` to reset it. Project settings are saved in

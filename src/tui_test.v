@@ -72,9 +72,13 @@ fn test_tab_actions_have_unique_keys_and_match_help() {
 				assert action.key.len == 1 && action.key !in ['q', 'a', 'j', 'k', 'J', 'K', 'g', 'G', 'h', 'l', 'H', 'L']
 				assert help_text.contains(action.hint())
 			}
-			assert actions.any(it.accepts('f')) == (context.state_count > 1)
-			assert actions.any(it.accepts('F')) == (context.state_count > 1)
-			assert actions.any(it.hint().starts_with('Ctrl+F ')) == (view in [2, 4, tui_follow_ups])
+			assert actions.any(it.accepts('>')) == (context.state_count > 1)
+			assert actions.any(it.accepts('<')) == (context.state_count > 1)
+			assert actions.any(it.accepts('f')) == (view in [2, 4, tui_follow_ups])
+			assert actions.any(it.accepts('F')) == (view == 4)
+			assert normalize_action_key(actions, 'Q') == if view == 4 { 'F' } else { 'Q' }
+			assert normalize_action_key(actions, '\x12') == '.'
+			if view == 4 { assert normalize_action_key(actions, '\x06') == 'f' }
 			assert help_text.contains('a then p publish') == has_advisory
 			assert !help_text.contains('a then p post comment')
 		}
@@ -93,7 +97,7 @@ fn test_report_fix_checkout_diff_actions_match_agents_and_source() {
 				assert actions.any(it.key == 'z') == (isolation == '')
 				assert actions.any(it.key == '/')
 				assert actions.any(it.key == '=') == (context.state_count > 1)
-				assert actions.any(it.key == '\x12' && it.hint() == 'Ctrl+R reload')
+				assert actions.any(it.key == '.' && it.hint() == '. reload')
 			}
 		}
 	}

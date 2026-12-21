@@ -1009,7 +1009,7 @@ if path.name == 'view.md':
         assert '2026-11-30' in issues and '@reporter' in issues
         os.write(master, b'a')
         menu = until('Choose a key')
-        assert 'D write a discussion comment' in menu and 'Ctrl+F implement the issue locally' in menu
+        assert 'D write a discussion comment' in menu and 'f implement the issue locally' in menu
         assert 'R investigate requirements' in menu and 'B find related issues' in menu
         os.write(master, b'R')
         until('AI run [Investigate this issue and draft a comment]')
@@ -1037,19 +1037,19 @@ if path.name == 'view.md':
         os.write(master, b'\t')
         mrs = until('[MRs 0 (opened)]')
         assert 'Fix parser' not in mrs and 'Reviewed report' not in mrs
-        os.write(master, b'f')
+        os.write(master, b'>')
         until('[MRs 0 (closed)]')
-        os.write(master, b'f')
+        os.write(master, b'>')
         mrs = until('[MRs 1 (merged)]')
         assert '2026-12-01' in mrs and '@alice' in mrs
         os.write(master, b'\x1b[Z')
         issues = until('[issues ')
         assert '(opened)]' in issues and 'Reviewed report' in issues
-        os.write(master, b'F')
+        os.write(master, b'<')
         until('(all)]')
         os.write(master, b'\t')
         until('[MRs 1 (merged)]')
-        os.write(master, b'f')
+        os.write(master, b'>')
         until('[MRs 1 (all)]')
         os.write(master, b'v')
         diff = until('+fixed')
@@ -1094,7 +1094,7 @@ if path.name == 'view.md':
         until('State for MRs')
         os.write(master, b'k\r')
         until('[MRs 1 (merged)]')
-        os.write(master, b'f')
+        os.write(master, b'>')
         until('[MRs 1 (all)]')
         os.write(master, b'r')
         until('AI run [Review with AI]')
@@ -1123,8 +1123,8 @@ if path.name == 'view.md':
         until('[Follow-ups 3 (all)]')
         os.write(master, b'a')
         menu = until('Choose a key')
-        assert 'Ctrl+F fix locally with AI' in menu and 'o view its RESULT.md' in menu, menu
-        os.write(master, b'\x06')
+        assert 'f fix locally with AI' in menu and 'o view its RESULT.md' in menu, menu
+        os.write(master, b'f')
         until('AI run [')
         os.write(master, b'e')
         until('Extra context:')
@@ -1144,21 +1144,21 @@ if path.name == 'view.md':
         until('Note (optional):')
         os.write(master, b'Reviewed\r')
         until('fixed: Reviewed')
-        os.write(master, b'f')
+        os.write(master, b'>')
         until('[Follow-ups 2 (open)]')
-        os.write(master, b'f')
+        os.write(master, b'>')
         until('[Follow-ups 1 (fixed)]')
         os.write(master, b'h')
         until('[Reports 1 (all)]')
         os.write(master, b'a')
-        until('f next state')
-        os.write(master, b'f')
+        until('= choose state (< previous, > next)')
+        os.write(master, b'>')
         until('[Reports 0 (critical)]')
         os.write(master, b'P')
         until('No reports match the current filters.')
         os.write(master, b'q')
         until('[Reports 0 (critical)]')
-        os.write(master, b'F')
+        os.write(master, b'<')
         until('[Reports 1 (all)]')
         os.write(master, b'a')
         until('P progress by report type')
@@ -1181,7 +1181,7 @@ if path.name == 'view.md':
         split = until('<path> save')
         assert '[Reports 1 (all)]' in split and 'Preview ANT-2026-QUICKFIX' in split, split
         assert '\x1b[1;36mViewer heading' in split, split
-        os.write(master, b'\x06')
+        os.write(master, b'f')
         until('AI run [Fix report with AI]')
         os.write(master, b'q')
         until('Viewer heading')
@@ -1271,8 +1271,8 @@ if path.name == 'view.md':
         until('[Reports 1 (all)]')
         os.write(master, b'a')
         menu = until('Choose a key')
-        assert 'Ctrl+F fix with AI and choose commit options' in menu and 'Q quickfix with AI' in menu and 'x confirm' not in menu, menu
-        os.write(master, b'\x06')
+        assert 'f fix with AI and choose commit options' in menu and 'F quickfix with AI' in menu and 'x confirm' not in menu, menu
+        os.write(master, b'f')
         launch = until('Commit, push and open a PR/MR')
         default_agent = f'a  Agent        {tui_env["GSADV_AI"]}'
         assert default_agent in launch, launch
@@ -1319,7 +1319,7 @@ if path.name == 'view.md':
         os.write(master, b'a')
         until('Choose a key')
         (root / 'fail-agent').touch()
-        os.write(master, b'Q')
+        os.write(master, b'F')
         launch = until('Commit locally only')
         assert default_agent in launch, launch
         os.write(master, b'o')

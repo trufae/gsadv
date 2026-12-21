@@ -52,6 +52,7 @@ def filter_text(ui, text):
 def selected_advisory(ui, identifier):
     ui.send('a')
     ui.expect(identifier + ' | ')
+    ui.expect('Choose a key')
     ui.send('\x1b')
     ui.expect('/ filter')
 
@@ -76,8 +77,8 @@ def checks(binary, root):
         for i, (_, _, title) in enumerate(rows, 1)))
     with Terminal(binary, root, 'tui', {'GSADV_LABEL': 'security'}, size=(145, 24)) as ui:
         ui.expect('advisories 4 (all)')
-        for key, states in [('F', ['closed', 'published', 'draft', 'triage', 'all']),
-                            ('f', ['triage', 'draft', 'published', 'closed', 'all'])]:
+        for key, states in [('<', ['closed', 'published', 'draft', 'triage', 'all']),
+                            ('>', ['triage', 'draft', 'published', 'closed', 'all'])]:
             for state in states:
                 ui.send(key)
                 ui.expect(f'advisories {4 if state == "all" else 1} ({state})')
@@ -88,11 +89,11 @@ def checks(binary, root):
         screen = filter_text(ui, 'bEtX\x1b[D\x1b[3~A')
         assert 'advisories 1 (all)' in screen and '/bEtA |' in screen
         selected_advisory(ui, 'GHSA-two')
-        ui.send('f')
+        ui.send('>')
         ui.expect('No matches.')
         ui.send('\n')
         ui.expect('no item selected to preview')
-        ui.send('F')
+        ui.send('<')
         ui.expect('advisories 1 (all)')
         for cancel in ['\x1b', '\x03', '\x04']:
             ui.send('/')
@@ -141,7 +142,7 @@ def checks(binary, root):
         ui.send('\t\t')
         ui.expect('/bEtA |')
         selected_advisory(ui, 'GHSA-two')
-        ui.send('f')
+        ui.send('>')
         ui.expect('advisories 0 (triage)')
         ui.send('H')
         ui.expect('/ghsa-two |')

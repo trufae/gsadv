@@ -525,7 +525,7 @@ fn run_tui_action(k string, api Repository, id string, input string, cached TuiP
 		'Q' {
 			return workflow_pause_options(api, true, ['--quick'], 'pr-review', input)
 		}
-		tui_fix_key {
+		'f' {
 			return workflow_pause(api, true, 'issue-fix', input)
 		}
 		'B' {
@@ -1008,7 +1008,7 @@ fn tui(label_override ?string) {
 				}
 				changed = []bool{len: tui_tab_order.len, init: true}
 				if status.starts_with('CVE request accepted;') {
-					status = 'CVE request accepted. Assignment is asynchronous. Ctrl+R reload, s status'
+					status = 'CVE request accepted. Assignment is asynchronous. Press . to reload or s for status'
 				}
 			}
 			loader.request(api, .advisories, true)
@@ -1018,7 +1018,7 @@ fn tui(label_override ?string) {
 			// A late load failure must not hide an action result or cancellation.
 			if result.error != '' && status == '' {
 				status = '${result.kind}: ' + result.error.replace('\n', ' ')
-				if result.kind == .repository { status += '. Use -r owner/repo or GSADV_REPO. Ctrl+R retries.' }
+				if result.kind == .repository { status += '. Use -r owner/repo or GSADV_REPO. Press . to retry.' }
 			}
 			match result.kind {
 				.repository {
@@ -1378,7 +1378,7 @@ fn tui(label_override ?string) {
 		}
 		if n == 0 {
 			body << term.dim(if !loaded[view] && view !in [1, 4, tui_follow_ups] && api.repo == '' && !repo_pending {
-				'Cannot find repository. Use -r owner/repo or GSADV_REPO. Ctrl+R retries.'
+				'Cannot find repository. Use -r owner/repo or GSADV_REPO. Press . to retry.'
 			} else if loading != '' {
 				'Loading... ${loading}'
 			} else if !loaded[view] {
@@ -1386,25 +1386,25 @@ fn tui(label_override ?string) {
 			} else if queries[view] != '' {
 				'No matches. Press / to change or clear the text filter.'
 			} else if view == 4 {
-				'No REPORT.md files under ${reports_dir}. Press , to change antfind/attic or Ctrl+R to reload.'
+				'No REPORT.md files under ${reports_dir}. Press , to change antfind/attic or . to reload.'
 			} else if view == tui_follow_ups {
-				'No follow-up items in this filter. Press f/F to change it or Ctrl+R to reload RESULT.md files.'
+				'No follow-up items in this filter. Press = to change it or . to reload RESULT.md files.'
 			} else if view == tui_failed {
 				'No failed, interrupted or lost runs in this view. Press h for all Agents.'
 			} else if view == tui_agents {
-				'No agent runs in this view. Start an AI task or change the state filter with f/F.'
+				'No agent runs in this view. Start an AI task or change the state filter with =.'
 			} else if view == tui_unstaged && draft_source != '' {
 				'No drafts for this source. Press O to return to it or / to browse other drafts.'
 			} else if view == tui_unstaged {
 				'No unsubmitted drafts. Background reviews and advisory proposals appear here.'
 			} else if view == 0 {
-				'No entries. Press f/F to change the filter or Ctrl+R to reload.'
+				'No entries. Press = to change the filter or . to reload.'
 			} else if view == 1 && grep != '' {
 				'No commits match ${grep}. Press , to change the grep setting (empty shows all) or n to enter a commit/URL.'
 			} else if view >= 2 {
-				'No entries. Press , to change the label setting, f/F for state or Ctrl+R to reload.'
+				'No entries. Press , to change the label setting, = for state or . to reload.'
 			} else {
-				'No entries. Press Ctrl+R to reload or n to enter a commit/URL.'
+				'No entries. Press . to reload or n to enter a commit/URL.'
 			})
 		}
 		mark_note := if current.kind == '' { '' } else { '${mark_symbol(current.kind)} ${current.describe()}' }
@@ -1437,7 +1437,7 @@ fn tui(label_override ?string) {
 			'${run_badge} ${job_label} ${merge_state}${destination} | W agent | ${agent_name}'
 		} else if id != '' {
 			cve := match advs[ai][2] {
-				'requested*' { 'CVE request recorded locally. Ctrl+R reload, s status' }
+				'requested*' { 'CVE request recorded locally. Press . to reload or s for status' }
 				'-' { if api.provider == 'gitlab' { 'no CVE referenced' } else { if lifecycle.any(it.starts_with('c ')) { 'c request CVE · s status' } else { 'no CVE assigned' } } }
 				else { if api.provider == 'gitlab' { 'CVE references: ' + advs[ai][2] } else { advs[ai][2] } }
 			}
@@ -1492,6 +1492,8 @@ fn tui(label_override ?string) {
 			mark: current, draft_source: draft_source, state_count: filters.len,
 		})
 		mut list_hints := ['a actions', 'Tab tabs', '/ filter']
+		if entry_actions.any(it.key == 'f') { list_hints << 'f fix' }
+		if entry_actions.any(it.key == 'F') { list_hints << 'F quickfix' }
 		if view == tui_failed {
 			if entry_actions.any(it.key == 'r') { list_hints << if active_entries[selected][2] == 'pr-merge' { 'r inspect squash' } else { 'r resume' } }
 			if entry_actions.any(it.key == 'T') { list_hints << 'T retry' }
@@ -1530,11 +1532,11 @@ fn tui(label_override ?string) {
 		mut progress_wait := ''
 		if progress.active && view != 4 {
 			progress_wait = if api.repo == '' && !repo_pending {
-				'Repository unavailable. Press Ctrl+R to retry.'
+				'Repository unavailable. Press . to retry.'
 			} else if !loaded[0] || !loaded[1] {
 				'Loading commits and advisories...'
 			} else if (advs.len > 0 && advs[0].len < 5) || (cms.len > 0 && cms[0].len < 3) {
-				'Link counts unavailable. Press Ctrl+R to retry.'
+				'Link counts unavailable. Press . to retry.'
 			} else { '' }
 		}
 		if progress_wait != '' {
@@ -1554,7 +1556,8 @@ fn tui(label_override ?string) {
 		}
 		if k == '' || (!split && k in ['\x1b[C', '\x1b[D', '\x1bOC', '\x1bOD']) { continue }
 		view_chosen = true
-		if progress.active && k != '\x12' {
+		if !split || !preview.doc.entering { k = normalize_action_key(entry_actions, k) }
+		if progress.active && k != '.' {
 			if progress_wait != '' && k !in ['q', 'P', '\x1b', '\x03', '\x04'] { continue }
 			if query := progress.handle(k) {
 				queries[view] = query
@@ -1609,8 +1612,8 @@ fn tui(label_override ?string) {
 				if mark_note != '' { mark_note } else { hint }, entry_actions)
 			if k == '' { continue }
 		}
-		follow_up_fix := view == tui_follow_ups && k == tui_fix_key
-		fix_command := if view == 4 && k == tui_fix_key { 'fix' } else if view == 4 && k == 'Q' { 'quickfix' } else { '' }
+		follow_up_fix := view == tui_follow_ups && k == 'f'
+		fix_command := if view == 4 && k == 'f' { 'fix' } else if view == 4 && k == 'F' { 'quickfix' } else { '' }
 		if view in [0, 4] && k == 'S' {
 			screen.width = 0
 			lists[view].sort_mode = work_sort(view, mode) or { continue }
@@ -1622,7 +1625,7 @@ fn tui(label_override ?string) {
 		if view in [0, 1, 4] && k == 'O' && selected >= 0 {
 			related := links.targets(view, selected, entries_by_view)
 			if related.len == 0 {
-				status = 'No links in loaded records. Check commit grep, attic or Ctrl+R to reload.'
+				status = 'No links in loaded records. Check commit grep, attic or . to reload.'
 				continue
 			}
 			screen.width = 0
@@ -1741,7 +1744,7 @@ fn tui(label_override ?string) {
 			agents_checked = time.now().add(-time.second)
 			continue
 		}
-		if view in tui_run_tabs && k in ['a', 'm', 'i', 'I', 'c', 'p', 'e', 'b', 'n', 'N', 's', 'C', 'M', 'R', tui_fix_key, 'B'] {
+		if view in tui_run_tabs && k in ['a', 'm', 'i', 'I', 'c', 'p', 'e', 'b', 'n', 'N', 's', 'C', 'M', 'R', 'f', 'B'] {
 			continue
 		}
 		if k == 'u' && api.repo != '' && view in [0, 1, 2, 3] && target != '' {
@@ -1810,7 +1813,7 @@ fn tui(label_override ?string) {
 			drafts_checked = time.now().add(-time.second)
 			continue
 		}
-		if view == tui_unstaged && k in ['a', 'm', 'i', 'I', 'c', 'd', 'p', 'x', 'v', 'e', 'r', 'b', 'n', 'N', 's', 'C', 'M', 'R', tui_fix_key, 'B'] {
+		if view == tui_unstaged && k in ['a', 'm', 'i', 'I', 'c', 'd', 'p', 'x', 'v', 'e', 'r', 'b', 'n', 'N', 's', 'C', 'M', 'R', 'f', 'B'] {
 			continue
 		}
 
@@ -1878,7 +1881,7 @@ fn tui(label_override ?string) {
 			changed = []bool{len: tui_tab_order.len, init: true}
 			continue
 		}
-		if pending_action != '' && k in ['q', '\x03', 'c', 'd', 'p', 'x', 'X', 't', 'E', 'e', 'r', 'n', 'N', '+', 'C', 'M', 'Q', 'A', 'D', 'R', tui_fix_key, 'B', 'T', 'b', 'v'] {
+		if pending_action != '' && k in ['q', '\x03', 'c', 'd', 'p', 'x', 'X', 't', 'E', 'e', 'r', 'n', 'N', '+', 'C', 'M', 'F', 'Q', 'A', 'D', 'R', 'f', 'B', 'T', 'b', 'v'] {
 			continue
 		}
 		if view == tui_follow_ups && (follow_up_fix || k in ['v', 'o']) {
@@ -1919,11 +1922,11 @@ fn tui(label_override ?string) {
 				continue
 			}
 			if k == 'o' && !os.exists(gsadv.result_path(path)) {
-				status = 'no RESULT.md yet; press Ctrl+F to fix or Q for quickfix'
+				status = 'no RESULT.md yet; press f to fix or F for quickfix'
 				continue
 			}
 			if k == 'V' && !os.exists(gsadv.advisory_path(path)) {
-				status = 'no ADVISORY.md yet; press Ctrl+F to fix or Q for quickfix'
+				status = 'no ADVISORY.md yet; press f to fix or F for quickfix'
 				continue
 			}
 			if k == 'w' && !os.exists(gsadv.wip_path(path)) {
@@ -1935,7 +1938,7 @@ fn tui(label_override ?string) {
 				continue
 			}
 			if (fix_command != '' || k == 'b') && api.repo == '' {
-				status = 'Repository unavailable. Wait for loading or press Ctrl+R to retry.'
+				status = 'Repository unavailable. Wait for loading or press . to retry.'
 				continue
 			}
 			cooked()
@@ -2041,14 +2044,14 @@ fn tui(label_override ?string) {
 					agents_checked = time.now().add(-time.second)
 				}
 			}
-			'f', 'F', '=' {
+			'>', '<', '=' {
 				if filters.len <= 1 { continue }
 				if k == '=' {
 					screen.width = 0
 					state := tui_choice('State for ${tabs[view].title}', filters, filters[state_filters[view]]) or { continue }
 					state_filters[view] = filters.index(state)
 				} else {
-					step := if k == 'f' { 1 } else { filters.len - 1 }
+					step := if k == '>' { 1 } else { filters.len - 1 }
 					state_filters[view] = (state_filters[view] + step) % filters.len
 				}
 				if view == tui_agents { agent_reveal = '' }
@@ -2107,7 +2110,7 @@ fn tui(label_override ?string) {
 					loader.request(api, .follow_ups, true)
 				}
 			}
-			'\x12' {
+			'.' {
 				content_cache.clear()
 				if split && (view != 3 || !preview.doc.can_save) { preview = TuiPreview{pr_kind: preview.pr_kind} }
 				agents_checked = time.now().add(-time.second)
@@ -2187,15 +2190,15 @@ fn tui(label_override ?string) {
 					if api.provider == 'gitlab' && view == 2 { loader.request(api, .advisories, true) }
 				}
 			}
-			'v', 'V', 'Y', 'e', 'r', 'b', 'n', 'N', '+', 's', 'C', 'M', 'Q', 'A', 'D', 'R', tui_fix_key, 'B', 'T', '?' {
+			'v', 'V', 'Y', 'e', 'r', 'b', 'n', 'N', '+', 's', 'C', 'M', 'Q', 'A', 'D', 'R', 'f', 'B', 'T', '?' {
 				if view == tui_follow_ups && k != '?' { continue }
 				if api.repo == '' && k != '?' && !(view == 1 && k in ['v', 'r']) {
-					status = 'Repository unavailable. Wait for loading or press Ctrl+R to retry.'
+					status = 'Repository unavailable. Wait for loading or press . to retry.'
 					continue
 				}
 				if k in ['D', 'R'] && (view !in [2, 3] || input == '') { status = 'select an issue or PR/MR'; continue }
 				if k in ['M', 'Q', 'A'] && (view != 3 || input == '') { status = 'select a PR/MR'; continue }
-				if k in [tui_fix_key, 'B'] && (view != 2 || input == '') { status = 'select an issue'; continue }
+				if k in ['f', 'B'] && (view != 2 || input == '') { status = 'select an issue'; continue }
 				if k == 'T' && (view !in [2, 3] || input == '' || api.provider != 'github') {
 					status = 'Select a GitHub issue or PR to classify'
 					continue
@@ -2306,7 +2309,7 @@ fn tui(label_override ?string) {
 				action_key := k
 				if !lifecycle.any(it.starts_with(action_key + ' ')) {
 					status = if action_key == 'c' && advs[ai][2] == 'requested*' {
-						'CVE request already recorded locally. Ctrl+R reload, s status'
+						'CVE request already recorded locally. Press . to reload or s for status'
 					} else if action_key == 'c' && advs[ai][2] != '-' {
 						'CVE already assigned: ${advs[ai][2]}'
 					} else {

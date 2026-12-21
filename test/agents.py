@@ -168,7 +168,7 @@ esac
             ui.expect('[Failed 1 (all)]')
             ui.expect('r resume')
             ui.expect('T retry')
-            ui.send('f')
+            ui.send('>')
             ui.expect('[Failed 1 (failed)]')
             ui.send('\n')
             ui.expect('Fixture error')
