@@ -753,8 +753,15 @@ def check(binary, root):
         ui.expect('Edited fixture review')
         ui.send('q')
         ui.finish()
+    edited = json.loads(run('review-drafts', '--json'))
+    assert len(edited) == 1 and edited[0]['edited']
+    resumed = json.loads(run('resume', queued['session'], '--batch', '--json'))
+    assert Path(resumed['file']).read_text() == 'Edited fixture review\n'
+    assert json.loads(run('review-drafts', '--json')) == edited
+    final_review = 'Edited fixture review with a later file change'
+    Path(resumed['file']).write_text(final_review)
     run('post-review', queued['session'], '--yes')
-    assert json.loads((root / 'posted').read_text()) == {'body': 'Edited fixture review'}
+    assert json.loads((root / 'posted').read_text()) == {'body': final_review}
 
     env.update(EDITOR='true', GSADV_AI_EXECUTION='foreground')
     with Terminal(binary, repo, 'tui', env, size=(140, 30), controlling=True) as ui:
@@ -770,7 +777,7 @@ def check(binary, root):
         ui.send('\n')
         ui.expect('Post this comment to ' + PR)
         ui.expect(REVIEW)
-        assert json.loads((root / 'posted').read_text()) == {'body': 'Edited fixture review'}
+        assert json.loads((root / 'posted').read_text()) == {'body': final_review}
         ui.send('y\n')
         ui.expect(f'Comment posted: {PR}#issuecomment-1')
         ui.expect('Press Enter to return')

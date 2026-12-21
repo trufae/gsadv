@@ -147,15 +147,25 @@ confidentiality.
 
 `pr-review <URL|number> --batch --json` and `issue-review <URL|number> --batch --json`
 save a local Markdown draft without opening an editor. The drafts appear in
-`review-drafts` and the TUI's Unstaged tab. Inspect the returned `file`, then use
-`post-review <session> --yes --json` to post it and record a receipt. Use
-`comment <URL> --file <path|-> --yes` for a comment you prepared separately.
+`review-drafts` and the TUI's Unstaged tab. You can edit the returned `file`
+directly. After editing in Unstaged, run `resume <session> --batch --json`
+to refresh the file before making further changes. Use
+`post-review <session> --yes --json` to post the review and record a receipt.
+
+If you change both copies independently, `resume` and `post-review` stop
+and keep both versions. Move `edit.md` aside, resume to restore the Unstaged
+version, then merge your changes into the restored file before posting.
+For older sessions without `edit.md.sync`, gsadv uses the Unstaged edit
+and saves any differing file as `edit.md.previous` for comparison.
+
 Add `--quick` to `pr-review` to base the draft on the description and diff only.
 For `pr-review --detach`, use the recovery path from the completed agent run as
 the session for `post-review`. Use `pr-review --detach --yes` to authorize
 posting the generated comment as soon as the review finishes. Follow the run
 with `gsadv agent-log <id> --follow` to see the posted URL. If the forge returns
 an error, the run keeps its draft and logs the `post-review` command to retry.
+
+For a comment you prepared separately, use `comment <URL> --file <path|-> --yes`.
 
 ### Chat about a PR or MR
 
@@ -398,8 +408,11 @@ gsadv close https://gitlab.com/group/repo/-/merge_requests/8
 Use the URL or specify `--kind issue` or `--kind pr` with a number. The latter
 also accepts `mr` for GitLab. An empty comment skips posting. Confirm with
 `y` or supply `--yes`, which is required for `--batch` and `--json`. JSON
-returns the target `url` and `state`. Posting runs first. If posting fails,
-gsadv stops. If closing fails after posting, retry without the comment.
+returns the target `url` and `state`. GitHub issues and PRs share a number
+space, so gsadv checks the item type before posting or closing, even with
+`--yes`. If the lookup fails or the type differs, gsadv stops without writing.
+If posting fails, the item stays open. If closing fails after posting, retry
+without the comment.
 
 ### similar
 
@@ -429,9 +442,10 @@ the saved repository and advisory ID, without calling the AI. Review errors offe
 repairing the diff, using the full AI version, manual editing, or quitting while keeping
 the files. See [recovery](advisory-format.md#recovery) for the files and Ctrl+C behavior.
 
-For `similar`, it reopens the findings report, including partial output, without
-running the AI. The recovery files stay available for `gsadv continue` after
-viewing a partial reply.
+For `fix`, `quickfix` and `similar`, it shows the saved reply, including partial
+output. Viewing an older run leaves `RESULT.md`, `SIMILAR.md`, `WIP.txt` and
+current triage marks unchanged. The recovery files stay available for
+`gsadv continue` after viewing a partial reply.
 
 ### recover
 

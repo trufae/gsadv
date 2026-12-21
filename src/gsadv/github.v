@@ -151,6 +151,18 @@ fn (api GitHub) update_source_field(s Source, field SourceField, value string) !
 	api.send('PATCH', api.source_path(s), json2.encode({payload_field: value}), '.number')!
 }
 
+// GitHub issues and PRs share numbers and the endpoint for posting comments.
+fn (api GitHub) check_close_target(s Source) ! {
+	url := api.request('repos/${api.repo}/issues/${s.ref}', '--jq',
+		'if .pull_request then .pull_request.html_url else .html_url end')!.trim_space()
+	actual := api.discussion_source(url, .mixed) or {
+		return error('Could not verify GitHub close target ${s.url}: ${err}')
+	}
+	if actual.kind != s.kind || actual.ref.trim_left('0') != s.ref.trim_left('0') {
+		return error('GitHub returned ${actual.url} for ${s.url}. Close cancelled.')
+	}
+}
+
 fn (api GitHub) close_tracker(s Source) ! {
 	api.send('PATCH', api.source_path(s), json2.encode({'state': 'closed'}), '.number')!
 }

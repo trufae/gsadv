@@ -63,7 +63,7 @@ credentials, cache and state directories belong to the running process.
 | Commit patch | `GET /repos/{owner}/{repo}/commits/{sha}` with the `vnd.github.patch` media type |
 | Labeled issues/PRs | `GET /repos/{owner}/{repo}/issues?state=...&labels=...` (paginated) |
 | Issue / PR details | `GET /repos/{owner}/{repo}/issues/{number}` or `.../pulls/{number}` |
-| Close an issue / PR | `PATCH` the same endpoint with `state=closed` |
+| Close an issue / PR | `GET .../issues/{number}` to verify the target before any comment, then `PATCH` the issue or PR endpoint with `state=closed` |
 | Discussion | `GET /repos/{owner}/{repo}/issues/{number}/comments` (paginated, also for PRs) |
 | PR patch | `GET /repos/{owner}/{repo}/pulls/{number}` with the `vnd.github.patch` media type |
 

@@ -100,6 +100,11 @@ def stub():
         sys.exit('403 Forbidden: fixture denied access')
     if client == 'gh':
         assert host in ['github.com', 'code.example']
+        if method == 'GET' and path in ['repos/owner/repo/issues/17', 'repos/owner/repo/issues/42']:
+            assert '.pull_request.html_url' in args[args.index('--jq') + 1]
+            target = 'issues/17' if path.endswith('/17') else 'pull/42'
+            print(os.environ.get('CLOSE_TARGET', f'https://{host}/owner/repo/{target}'))
+            return
         if method == 'PATCH' and path in ['repos/owner/repo/issues/17', 'repos/owner/repo/pulls/42']:
             assert payload == {'state': 'closed'}
             if os.environ.get('FAIL_CLOSE'):
@@ -109,6 +114,8 @@ def stub():
         if path.split('?')[0] == 'repos/owner/repo/issues/42/comments':
             if method == 'POST':
                 assert set(payload) == {'body'} and payload['body'].strip()
+                if os.environ.get('FAIL_CLOSE_COMMENT'):
+                    sys.exit('fixture refused comment')
                 print(f'https://{host}/owner/repo/pull/42#issuecomment-99')
             else:
                 print(json.dumps(dict(author='alice', html_url=f'https://{host}/owner/repo/pull/42#issuecomment-1',
@@ -716,12 +723,19 @@ def batch_checks(binary, root, env, calls):
         review = js(command, '42', '--batch')
         assert review['id'].endswith(path)
         assert Path(review['file']).read_text().strip()
-        assert len(js('review-drafts')) == count + 1
+        revised = f'Manually updated {command}.'
+        Path(review['file']).write_text(revised)
+        assert js('resume', review['session'], overrides={'GSADV_AI': 'false'}) == review
+        drafts = js('review-drafts')
+        assert len(drafts) == count + 1 and any(d['body'] == revised for d in drafts)
         assert all(call['method'] == 'GET' for call in calls()[i:])
         batch('post-review', review['session'], expected=1)
         receipt = js('post-review', review['session'], '--yes')['url']
         assert receipt.endswith(path + '#note_99')
+        assert calls()[-1]['payload'] == {'body': revised}
         i = len(calls())
+        Path(review['file']).unlink()
+        assert 'already posted' in batch('resume', review['session'], '--batch', expected=1).stderr
         assert js('post-review', review['session'], '--yes')['url'] == receipt
         assert calls()[i:] == [] and len(js('review-drafts')) == count
     assert 'url' in js('comment', pull, '--file', '-', '--yes', stdin='Standalone comment\n')
@@ -738,16 +752,27 @@ def batch_checks(binary, root, env, calls):
     batch('close', 'https://github.com/owner/repo/commit/abcd', '--yes', expected=1)
     batch('-r', 'https://github.com/other/repo', 'close', pull, '--yes', expected=1)
     assert calls()[i:] == []
+    wrong = batch(*github, 'close', '--kind', 'pr', '17', text, '--yes', expected=1)
+    assert issue['url'] in wrong.stderr
+    wrong = batch('close', pull.replace('/pull/', '/issues/'), '--yes', expected=1)
+    assert pull in wrong.stderr
+    for url in ['', 'https://github.com/owner/repo/pull/43', 'https://github.com/other/repo/pull/42']:
+        batch('close', pull, text, '--yes', overrides={'CLOSE_TARGET': url}, expected=1)
     batch('close', pull, text, '--yes', overrides={'FAIL_API': '1'}, expected=1)
-    assert [c['method'] for c in calls()[i:]] == ['POST']
+    assert [c['method'] for c in calls()[i:]] == ['GET'] * 6
+    i = len(calls())
+    batch('close', pull, text, '--yes', overrides={'FAIL_CLOSE_COMMENT': '1'}, expected=1)
+    assert [c['method'] for c in calls()[i:]] == ['GET', 'POST']
     failed = batch('close', pull, text, '--yes', overrides={'FAIL_CLOSE': '1'}, expected=1)
     assert 'Comment posted' in failed.stderr and 'fixture refused to close' in failed.stderr
     i = len(calls())
     assert js('close', pull, text, '--yes') == {'url': pull, 'state': 'closed'}
     assert issue['url'] in batch(*github, 'close', '--kind', 'issue', '17', '  ', stdin='y\n').stdout
     assert [(c['method'], c['path'], c['payload']) for c in calls()[i:]] == [
+        ('GET', 'repos/owner/repo/issues/42', {}),
         ('POST', 'repos/owner/repo/issues/42/comments', {'body': text}),
         ('PATCH', 'repos/owner/repo/pulls/42', {'state': 'closed'}),
+        ('GET', 'repos/owner/repo/issues/17', {}),
         ('PATCH', 'repos/owner/repo/issues/17', {'state': 'closed'})]
 
     mr_path = root / 'merge-request.json'

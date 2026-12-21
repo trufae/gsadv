@@ -41,7 +41,9 @@ Use `gsadv close https://github.com/owner/repo/pull/42 "Superseded by #53"`
 to post a comment and close a PR. Issue and GitLab MR URLs work too. In a
 checkout, use `gsadv close --kind issue 17` or `gsadv close --kind pr 42`.
 Omit the text to close without commenting. Review the target and comment at
-the confirmation prompt, or pass `--yes` in scripts.
+the confirmation prompt, or pass `--yes` in scripts. On GitHub, gsadv first
+checks that the number identifies the requested kind of item. If the check
+fails, gsadv skips both the comment and the close.
 
 From a checkout, use `gsadv search-reports --keyword RPRJ --json` to search
 local ANTFIND report metadata, including titles, IDs and paths. The search
@@ -77,7 +79,9 @@ gsadv agent-delete <id> --yes
 ```
 
 Detached drafts and comments are saved for review. Use `gsadv resume <directory>`
-with the recovery path from `agent-show` to open them. See [agent runs](doc/ai-agent.md#agent-runs).
+with the recovery path from `agent-show` to open them. For issue and PR/MR
+reviews, `resume --batch` preserves edits saved in Unstaged and returns a file
+with those edits. See [agent runs](doc/ai-agent.md#agent-runs).
 
 For an opt-in protected run, use `gsadv issue-fix 42 --box <project-or-id> --detach`
 with an enabled pmai project box. Use `--sandbox` to select the configured agent's
@@ -427,8 +431,9 @@ The checkout keeps the local commit. Use `--worktree` to leave your current
 branch unchanged. gsadv skips publication if the starting revision includes
 commits outside the default branch, the remote branch already exists, or the
 push destination differs from the selected project. The link or failure reason
-appears in `RESULT.md`, including for background runs. Opening a saved result
-with `gsadv resume` does not post again.
+appears in `RESULT.md`, including for background runs. For `fix`, `quickfix`
+and `similar`, `gsadv resume` only displays the saved reply. It leaves the
+finding's files and triage marks untouched and never posts again.
 
 A confirmed verdict means the agent found the bug. If it cannot verify the
 change or create the commit, gsadv leaves the checkout as it is. With automatic

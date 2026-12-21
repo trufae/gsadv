@@ -12,6 +12,7 @@ case "$*" in
   *security-advisories*)
     printf "GHSA-test\tdraft\t-\thigh\tExample\tabcdef1234\thttps://github.com/org/project/issues/7\t\t1.2\tparser: < 1.2\n" ;;
   *releases*) printf "v1.2\treleased\n" ;;
+  *"repos/org/project/issues/8 --jq"*) printf "https://github.com/org/project/pull/8\n" ;;
   *"POST repos/org/project/issues/8/comments"*) printf "https://github.com/org/project/pull/8#issuecomment-1\n" ;;
   *"PATCH repos/org/project/pulls/8"*) printf "8\n" ;;
   *"issues?state=open"*)
@@ -73,6 +74,11 @@ fn test_standalone_repository_api() ! {
 		assert false, 'closed a commit'
 	} else {
 		assert err.msg().contains('expected an issue or PR/MR')
+	}
+	if _ := repo.close_tracker(repo.discussion_source('8', .issues)!, 'Wrong type') {
+		assert false, 'accepted a PR as an issue'
+	} else {
+		assert err.msg().contains('https://github.com/org/project/pull/8')
 	}
 	repo.close_tracker(repo.discussion_source('8', .pulls)!, 'Thanks for the patch.')!
 	check_delivery(repo, query)!

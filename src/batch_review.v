@@ -121,8 +121,15 @@ fn post_review_comment(dir string, session EditSession) !string {
 	api := gsadv.repository_location(session.repo, session.provider, session.host)!
 	target := api.discussion_source(session.id, .mixed)!
 	draft := gsadv.review_draft_path(dir, session)!
-	pending := gsadv.edited_review_draft(draft)
-	body := if edited := pending { edited.body.trim_space() } else { os.read_file(os.join_path(dir, 'edit.md'))!.trim_space() }
+	receipt := os.join_path(dir, 'posted.txt')
+	if os.exists(receipt) {
+		gsadv.remove_review_draft(draft)!
+		return os.read_file(receipt)
+	}
+	pending := gsadv.session_review_draft(draft)!
+	file := os.join_path(dir, 'edit.md')
+	text := if pending.updated != 0 && !os.exists(file) { pending.body } else { os.read_file(file)! }
+	body := pending.comment_body(file, text)!.trim_space()
 	if body == '' { return error('review draft is empty') }
 	return post_saved_comment(api, target, dir, draft, body, pending)
 }

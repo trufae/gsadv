@@ -195,6 +195,7 @@ pub fn (api Repository) comment(s Source, body string) !string {
 // Post first so a failed comment never silently closes the discussion.
 pub fn (api Repository) close_tracker(s Source, body string) ! {
 	api.check_source(s, true)!
+	if api.provider == 'github' { GitHub{api}.check_close_target(s)! }
 	text := body.trim_space()
 	if text != '' { api.comment(s, text)! }
 	api.forge().close_tracker(s) or {

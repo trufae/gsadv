@@ -63,6 +63,9 @@ def forge():
             print(f'{PR}\t42\tPR\topen\tImprove parser\t{comments}\t{updated}\talice')
         print(f'{OTHER}\t43\tPR\topen\tDraft parser\t0\t2026-01-01T00:00:00Z\tbob')
         print(f'{ISSUE}\t44\tissue\topen\tParser follow-up\t0\t{updated}\talice')
+    elif endpoint == 'repos/owner/repo/issues/42':
+        assert '--method' not in args and '.pull_request.html_url' in args[-1]
+        print(PR)
     elif endpoint == 'repos/owner/repo/pulls/42':
         if 'PATCH' in args:
             assert json.loads(Path(args[args.index('--input') + 1]).read_text()) == {'state': 'closed'}

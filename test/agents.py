@@ -327,6 +327,22 @@ esac
             assert not (finding / 'WIP.txt').exists()
             if mode == 'report':
                 assert (finding / 'ADVISORY.md').read_text() == 'Fixture advisory draft'
+                # Opening an older fix in Agents must preserve the newer result and run log.
+                (finding / 'RESULT.md').write_text('Newer result')
+                (finding / 'WIP.txt').write_text('Current run log')
+                with Terminal(binary, repo, 'tui', env | {'PAGER': 'cat'}, size=(140, 30), controlling=True) as ui:
+                    ui.expect('Reports')
+                    ui.send('Lh')
+                    ui.expect(job['id'])
+                    ui.send('r')
+                    ui.expect('Reason: Fixture validation.')
+                    ui.expect('Press Enter to return')
+                    ui.send('\n')
+                    ui.expect(job['id'])
+                    ui.send('q')
+                    ui.finish()
+                assert (finding / 'RESULT.md').read_text() == 'Newer result'
+                assert (finding / 'WIP.txt').read_text() == 'Current run log'
             else:
                 worktree = Path(job['worktree'])
                 assert (worktree / 'ADVISORY.md').read_text() == 'Repository advisory'

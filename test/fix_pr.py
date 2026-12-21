@@ -100,7 +100,7 @@ def check(binary, root):
     command = shlex.join([sys.executable, str(Path(__file__).resolve())])
     env = {k: v for k, v in os.environ.items() if not k.startswith(('GSADV_', 'GHADV_', 'GIT_'))
            and k not in ('GH_HOST', 'GITLAB_HOST')}
-    env.update(TMPDIR=str(root), XDG_STATE_HOME=str(root / 'state'), FIX_ROOT=str(root),
+    env.update(TMPDIR=str(root), XDG_STATE_HOME=str(root / 'state'), FIX_ROOT=str(root), PAGER='',
                GSADV_AI=command + ' agent', GSADV_WORKTREE_DIR=str(root / 'trees'),
                PATH=str(root) + os.pathsep + env['PATH'], GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM='1',
                GIT_SSH_VARIANT='ssh', GIT_SSH_COMMAND=shlex.quote(str(root / 'fixture-ssh')))
@@ -220,7 +220,7 @@ esac'''
     assert MR in log and MR in result.read_text(), log
     assert git('rev-parse', BRANCH, cwd=remote) == git('rev-parse', 'HEAD', cwd=job['worktree'])
     assert git('rev-parse', 'HEAD') == base
-    run('resume', job['recovery'])
+    assert MR in run('resume', job['recovery'])
     assert result.read_text().count(MR) == 1
     git('branch', '-D', BRANCH, cwd=remote)
 
@@ -231,6 +231,28 @@ esac'''
     assert (finding / 'ADVISORY.md').read_text() == 'Private advisory'
     assert git('rev-parse', BRANCH, cwd=remote) == git('rev-parse', 'HEAD')
     assert git('rev-parse', 'trunk', cwd=remote) == base
+
+    # Inspecting stale or partial replies must leave the current finding alone.
+    run('mark', 'report:' + ID, 'wip', 'Rechecking')
+    marks = run('marks', '--json')
+    (finding / 'WIP.txt').write_text('Current run log\n')
+    (finding / 'SIMILAR.md').write_text('Newer findings\n')
+    current = {path: path.read_text() for path in [result, finding / 'WIP.txt', finding / 'SIMILAR.md']}
+    for action in ['fix', 'quickfix', 'similar']:
+        old = root / ('old-' + action)
+        old.mkdir()
+        session = dict(repo='owner/repo', provider='github', host='github.com', id=str(report), kind=action)
+        (old / 'session.json').write_text(json.dumps(session))
+        reply = 'Partial findings' if action == 'similar' else 'Verdict: false positive\nReason: Earlier check'
+        (old / 'reply.txt').write_text(reply)
+        assert reply in run('resume', str(old))
+        assert (old / 'reply.txt').read_text() == reply
+        (old / 'reply.txt').write_text(' \n')
+        error = 'empty findings report' if action == 'similar' else 'empty fix summary'
+        assert error in run('resume', str(old), expected=1)
+        assert run('marks', '--json') == marks
+        for path, content in current.items():
+            assert path.read_text() == content, (action, path)
     assert len((root / 'calls').read_text().splitlines()) == 4
     print('Passed offline ANT fix PR/MR checks.')
 

@@ -33,16 +33,69 @@ pub fn save_review_draft(path string, url string, body string) ! {
 	store_review_draft(path, ReviewDraft{url: url, body: body})!
 }
 
+// A session with no queued draft can still be recovered from its files.
+pub fn session_review_draft(path string) !ReviewDraft {
+	if path == '' || !os.exists(path) { return ReviewDraft{} }
+	return json2.decode[ReviewDraft](os.read_file(path)!)
+}
+
+// Remember the exact file and queue version last shown together. Either can
+// be edited separately, so a timestamp comparison cannot identify the writer.
+struct CommentSnapshot {
+	updated i64
+	digest string
+}
+
+pub fn (draft ReviewDraft) record_comment_file(file string, body string) ! {
+	if draft.updated == 0 { return }
+	write_private_file(file + '.sync', json2.encode(CommentSnapshot{draft.updated, sha256.hexhash(body)}))!
+}
+
+pub fn (draft ReviewDraft) comment_body(file string, body string) !string {
+	if !draft.edited || draft.body == body { return body }
+	if os.exists(file + '.sync') {
+		last := json2.decode[CommentSnapshot](os.read_file(file + '.sync')!)!
+		if last.updated == draft.updated { return body }
+		if last.digest == sha256.hexhash(body) { return draft.body }
+	} else {
+		// Older sessions have no common version. Preserve their file before
+		// restoring the edit from Unstaged.
+		backup := file + '.previous'
+		if !os.exists(backup) { write_private_file(backup, body)! }
+		if os.read_file(backup)! == body { return draft.body }
+	}
+	return error('Both ${file} and Unstaged changed. Move the file aside and resume to compare the two edits.')
+}
+
+// A resume or editor may replace or cancel only the version it opened.
+pub fn save_comment_draft(path string, url string, body string, previous ReviewDraft) !ReviewDraft {
+	if path == '' { return ReviewDraft{} }
+	mut guard := acquire_local_guard(path + '.lock')!
+	defer { guard.release() }
+	if os.is_file(path + '.receipt') { return error('This draft has already been submitted or discarded') }
+	current := session_review_draft(path)!
+	if previous.updated != current.updated { return error('Draft changed. Open the latest version before editing or submitting.') }
+	if current.body == body && current.url == url { return current }
+	return write_review_draft(path, ReviewDraft{url: url, body: body, updated: current.updated})
+}
+
 pub fn store_review_draft(path string, draft ReviewDraft) ! {
 	if path == '' { return }
 	mut guard := acquire_local_guard(path + '.lock')!
 	defer { guard.release() }
 	if os.is_file(path + '.receipt') { return error('This draft has already been submitted or discarded') }
+	write_review_draft(path, draft)!
+}
+
+fn write_review_draft(path string, draft ReviewDraft) !ReviewDraft {
 	if draft.body.trim_space() == '' {
 		remove_review_draft(path)!
-		return
+		return ReviewDraft{}
 	}
-	write_private_file(path, json2.encode(ReviewDraft{...draft, updated: time.now().unix_milli()}))!
+	now := time.now().unix_milli()
+	saved := ReviewDraft{...draft, updated: if now > draft.updated { now } else { draft.updated + 1 }}
+	write_private_file(path, json2.encode(saved))!
+	return saved
 }
 
 pub fn remove_review_draft(path string) ! {
@@ -85,9 +138,7 @@ fn read_draft_version(path string, updated i64) !ReviewDraft {
 }
 
 pub fn edited_review_draft(path string) ?ReviewDraft {
-	if path == '' || !os.is_file(path) { return none }
-	content := os.read_file(path) or { return none }
-	draft := json2.decode[ReviewDraft](content) or { return none }
+	draft := session_review_draft(path) or { return none }
 	if draft.edited { return draft }
 	return none
 }
@@ -98,8 +149,7 @@ pub fn (api Repository) edit_draft(id string, updated i64, body string) ! {
 	mut guard := acquire_local_guard(path + '.lock')!
 	defer { guard.release() }
 	draft := read_draft_version(path, updated)!
-	now := time.now().unix_milli()
-	write_private_file(path, json2.encode(ReviewDraft{...draft, body: body, edited: true, updated: if now > updated { now } else { updated + 1 }}))!
+	write_review_draft(path, ReviewDraft{...draft, body: body, edited: true})!
 }
 
 pub fn (api Repository) discard_draft(id string, updated i64) ! {

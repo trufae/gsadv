@@ -146,26 +146,23 @@ fn continue_edit(dir string, run_ai bool, resume string) ! {
 	if session.kind == 'classify' { return resume_tracker_classification(dir, session, run_ai, resume) }
 	fix := session.kind in ['fix', 'quickfix']
 	if fix || session.kind == 'similar' {
+		// A saved reply may be partial or older than the finding's current result.
+		if !run_ai { return view_text(read_workflow_report(dir, fix)!, .markdown) }
 		mut report_guard := if fix { lock_report_fix(session.id)! } else { filelock.FileLock{} }
 		defer { if fix { report_guard.release() } }
-		mut run := AgentRun{}
-		if run_ai {
-			// WIP.txt next to the report shows every gsadv that a fix is running and
-			// keeps its log; it stays behind if the run fails or is interrupted.
-			wip := if fix { start_wip(session.id, dir) } else { '' }
-			draft := checkout_advisory_fallback(session)
-			run = ask_ai(dir, false, fix, wip, if fix { os.dir(session.id) } else { '' }, resume) or {
-				return ai_error(dir, err.msg())
-			}
-			if fix { recover_advisory(session.id, draft) }
+		// Keep WIP.txt and its log next to the finding if the fix fails or is interrupted.
+		wip := if fix { start_wip(session.id, dir) } else { '' }
+		draft := checkout_advisory_fallback(session)
+		run := ask_ai(dir, false, fix, wip, if fix { os.dir(session.id) } else { '' }, resume) or {
+			return ai_error(dir, err.msg())
 		}
-		if run_ai && (fix || gsadv.is_report(session.id)) { record_tui_change('report') }
+		if fix { recover_advisory(session.id, draft) }
+		if fix || gsadv.is_report(session.id) { record_tui_change('report') }
 		report, saved := finish_workflow_report(dir, session, run)!
 		outcome := if fix { fix_outcome(session, report) } else { '' }
 		view_text(report, .markdown)!
 		if outcome != '' { println(outcome) }
-		// Resuming without the agent can display a partial reply from an interrupted run.
-		if run_ai && saved != os.join_path(dir, 'reply.txt') { cleanup_session(dir) }
+		if saved != os.join_path(dir, 'reply.txt') { cleanup_session(dir) }
 		return
 	}
 	orig := os.read_file(os.join_path(dir, 'original.md'))!
@@ -222,14 +219,18 @@ fn continue_edit(dir string, run_ai bool, resume string) ! {
 	}
 }
 
-fn finish_workflow_report(dir string, session EditSession, run AgentRun) !(string, string) {
-	fix := session.kind in ['fix', 'quickfix']
-	path := os.join_path(dir, 'reply.txt')
-	mut report := os.read_file(path)!
+fn read_workflow_report(dir string, fix bool) !string {
+	report := os.read_file(os.join_path(dir, 'reply.txt'))!
 	if report.trim_space() == '' {
 		return ai_error(dir, 'empty ${if fix { 'fix summary' } else { 'findings report' }}')
 	}
-	// A non-AI resume only displays the saved reply, including any previous PR link.
+	return report
+}
+
+fn finish_workflow_report(dir string, session EditSession, run AgentRun) !(string, string) {
+	fix := session.kind in ['fix', 'quickfix']
+	path := os.join_path(dir, 'reply.txt')
+	mut report := read_workflow_report(dir, fix)!
 	mut failure := ''
 	if !session.no_commit && run.isolation.kind != 'pmai-box' {
 		verdict, _ := gsadv.fix_verdict(report)
@@ -1156,20 +1157,31 @@ fn cmd_comment(api Repository, input string, text string) ! {
 }
 
 fn prepare_comment(dir string, session EditSession, run_ai bool, resume string) !string {
+	path, _ := prepare_comment_edit(dir, session, run_ai, resume)!
+	return path
+}
+
+fn prepare_comment_edit(dir string, session EditSession, run_ai bool, resume string) !(string, ReviewDraft) {
 	path := os.join_path(dir, 'edit.md')
-	if !os.exists(path) {
+	draft := gsadv.review_draft_path(dir, session)!
+	current := gsadv.session_review_draft(draft)!
+	exists := os.exists(path)
+	body := if exists {
+		os.read_file(path)!
+	} else if current.updated != 0 {
+		current.body
+	} else {
 		if session.kind != 'comment' && run_ai {
 			ask_ai(dir, false, false, '', '', resume) or { return ai_error(dir, err.msg()) }
 		}
 		name := if session.kind == 'comment' { 'original.md' } else { 'reply.txt' }
-		os.write_file(path, os.read_file(os.join_path(dir, name))!)!
+		os.read_file(os.join_path(dir, name))!
 	}
-	draft := gsadv.review_draft_path(dir, session)!
-	if draft != '' {
-		body := os.read_file(path)!
-		gsadv.save_review_draft(draft, session.id, body)!
-	}
-	return path
+	selected := current.comment_body(path, body)!
+	pending := gsadv.save_comment_draft(draft, session.id, selected, current)!
+	if !exists || selected != body { gsadv.write_private_file(path, selected)! }
+	pending.record_comment_file(path, selected)!
+	return path, pending
 }
 
 fn resume_comment(dir string, session EditSession, run_ai bool, resume string) ! {
@@ -1184,13 +1196,14 @@ fn resume_comment(dir string, session EditSession, run_ai bool, resume string) !
 		println('Draft outcome: ${os.read_file(draft + '.receipt')!}')
 		return
 	}
-	if pending := gsadv.edited_review_draft(draft) { gsadv.write_private_file(os.join_path(dir, 'edit.md'), pending.body)! }
-	path := prepare_comment(dir, session, run_ai, resume)!
+	path, pending := prepare_comment_edit(dir, session, run_ai, resume)!
 	if sh('${os.getenv_opt('EDITOR') or { 'vi' }} "\$1"', path) != 0 {
 		return error('editor failed; saved text is in ${path}')
 	}
-	body := os.read_file(path)!.trim_space()
-	gsadv.save_review_draft(draft, session.id, body)!
+	edited := os.read_file(path)!
+	body := edited.trim_space()
+	saved := gsadv.save_comment_draft(draft, session.id, body, pending)!
+	saved.record_comment_file(path, edited)!
 	if body == '' { println('Cancelled; recovery files kept in ${dir}'); return }
 	if session.kind != 'local-review' {
 		api := gsadv.repository_location(session.repo, session.provider, session.host)!
@@ -1201,7 +1214,7 @@ fn resume_comment(dir string, session EditSession, run_ai bool, resume string) !
 				println('Comment saved in ${path}; resume when ready to post.')
 				return
 			}
-			url := post_saved_comment(api, s, dir, draft, body, none)!
+			url := post_saved_comment(api, s, dir, draft, body, saved)!
 			println('Comment posted: ${url}')
 			return
 		}
@@ -1211,15 +1224,11 @@ fn resume_comment(dir string, session EditSession, run_ai bool, resume string) !
 }
 
 // The caller holds the session lock. Draft submission also locks the shared draft.
-fn post_saved_comment(api Repository, target Source, dir string, draft string, body string, pending ?ReviewDraft) !string {
+fn post_saved_comment(api Repository, target Source, dir string, draft string, body string, pending ReviewDraft) !string {
 	receipt := os.join_path(dir, 'posted.txt')
-	if os.exists(receipt) {
-		gsadv.remove_review_draft(draft)!
-		return os.read_file(receipt)
-	}
 	url := if draft == '' { api.comment(target, body)! } else {
-		stored := pending or { ReviewDraft{url: target.url} }
-		submission_result(api.submit_review_draft(draft, ReviewDraft{...stored, body: body}, pending != none)!)
+		stored := ReviewDraft{url: target.url, body: body, updated: pending.updated}
+		submission_result(api.submit_review_draft(draft, stored, pending.updated != 0)!)
 	}
 	record_tui_change('source')
 	gsadv.write_private_file(receipt, url) or {
