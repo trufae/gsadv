@@ -147,6 +147,11 @@ confirmation before saving.
 Press `X` on an open issue or PR/MR to close it from the list or preview.
 Type a comment or leave it blank, press Enter, then confirm with `y`.
 Esc cancels. Lowercase `x` controls the linked advisory or disclosure.
+Press `S` on an open PR/MR to squash and merge it on GitHub or GitLab, or `B` to
+rebase and merge it on GitHub. gsadv shows the base branch and head commit, and
+merges after you confirm with `y`. The merge fails if the head changed since then.
+On GitLab, the project settings control rebase merges, so only `S` is available.
+Use `M` to squash into your local checkout without changing the remote.
 In Issues, `f` asks the agent to implement the issue in the
 local checkout, `R` investigates requirements against `AGENTS.md` and drafts a
 recommendation, and `B` searches for related issues and drafts useful cross-references.

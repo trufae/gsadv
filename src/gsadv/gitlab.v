@@ -354,6 +354,27 @@ fn (api GitLab) close_tracker(s Source) ! {
 	api.send('PUT', api.source_path(s), json2.encode({'state_event': 'close'}))!
 }
 
+struct GitLabMergeTarget {
+	sha string
+	target_branch string
+}
+
+struct GitLabMergePayload {
+	squash bool
+	sha string
+}
+
+fn (api GitLab) merge_target(s Source) !PrMergeTarget {
+	item := json2.decode[GitLabMergeTarget](api.request(api.source_path(s))!)!
+	return PrMergeTarget{head: item.sha, base: item.target_branch}
+}
+
+fn (api GitLab) merge_pr(s Source, method MergeMethod, head string) ! {
+	item := json2.decode[GitLabIssue](api.send('PUT', '${api.source_path(s)}/merge',
+		json2.encode(GitLabMergePayload{squash: method == .squash, sha: head}))!)!
+	if item.state != 'merged' { return error('GitLab did not confirm the merge. Check ${s.url} before retrying.') }
+}
+
 fn (api GitLab) pr_diff(ref string) !string {
 	return api.diff('${api.project()}/merge_requests/${ref}/diffs?per_page=100')
 }

@@ -78,6 +78,7 @@ Keys:
 | `t` in Reports | move the report to the attic |
 | `r` | AI-review the selected advisory or source, including sources without a linked advisory |
 | `M` | squash and commit the selected PR/MR locally with AI |
+| `S` / `B` in PRs/MRs | squash and merge, or rebase and merge, the open request on the provider after confirmation. GitLab offers only `S`. |
 | `D` | compose an issue or PR/MR comment in `$EDITOR` from the list or split preview, then confirm posting |
 | `X` | close the selected open issue or PR/MR. Type an optional comment, press Enter and confirm with `y`. Esc cancels. |
 | `Q` | draft a quick PR/MR review |
@@ -86,13 +87,13 @@ Keys:
 | `T` in GitHub Issues / PRs | classify the item with AI, then review and confirm label additions |
 | `W` | open the linked run in Agents |
 | `f` | fix the selected issue, report or follow-up with the configured agent |
-| `S` | sort Reports or Advisories |
+| `S` in Reports or Advisories | sort the list |
 | `P` in Commits, Advisories or Reports | show link and CVE counts or progress by report type |
 | `R` | investigate issue requirements and draft a recommendation, or review a PR/MR for its contributor |
 | `u` | show Unstaged reviews for the selected issue or PR/MR |
 | `e` / `p` / `d` in Unstaged | edit, submit with confirmation, or discard the selected draft |
 | `O` in Unstaged | return to the source with its list filters intact |
-| `B` | find related issues and draft cross-references where useful |
+| `B` in Issues | find related issues and draft cross-references where useful |
 | `b` | find similar bugs using the selected advisory or source as a template |
 | `C` | manage credited people and roles for the linked advisory |
 | `a` | open the actions panel, including from split preview and empty tabs |

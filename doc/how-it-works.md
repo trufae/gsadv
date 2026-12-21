@@ -25,6 +25,7 @@ detection. Pass an empty string when there is no source URL. Both return a
 | Change state | `repo.suggested_actions(state)` returns lifecycle actions. After confirmation call `repo.advisory_action(action, id)`. GitLab visibility is independent of state. |
 | Browse discussions | `repo.tracker(query)` returns all matching items with marks. `repo.tracker_page(query, page)` loads one page without marks. Start at 1 and continue while the returned boolean is true. |
 | Close an issue or PR/MR | Resolve the target with `repo.discussion_source(url, .mixed)`, then call `repo.close_tracker(target, text)`. Empty text skips the comment. |
+| Merge a PR/MR | Read the head and base with `repo.merge_target(source)`, confirm, then call `repo.merge_pr(source, method, target.head)`. `repo.merge_methods()` lists the supported methods. |
 | Manage saved drafts | Use the `id` and `updated` values from `repo.review_drafts()` with `review_draft`, `edit_draft`, `discard_draft` and `submit_draft`. Reload the list after an edit. |
 | Read local data | `gsadv.commits()`, `gsadv.find_reports(base, attic)`, `gsadv.find_follow_ups(base, attic)` and `gsadv.agent_runs()` return typed records. |
 

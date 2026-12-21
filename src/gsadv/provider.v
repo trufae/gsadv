@@ -20,6 +20,8 @@ interface Forge {
 	create_fix_pr(base string, head string, title string, body string) !string
 	comment(s Source, body string) !string
 	close_tracker(s Source) !
+	merge_target(s Source) !PrMergeTarget
+	merge_pr(s Source, method MergeMethod, head string) !
 	create_advisory(a Advisory) !string
 	write_advisory(id string, a Advisory) !
 	set_state(id string, state string) !
@@ -202,6 +204,42 @@ pub fn (api Repository) close_tracker(s Source, body string) ! {
 		if text != '' { return error('Comment posted, but closing failed. Retry without the comment. ${err}') }
 		return err
 	}
+}
+
+pub enum MergeMethod {
+	squash
+	rebase
+}
+
+pub struct PrMergeTarget {
+pub:
+	head string // commit to merge
+	base string // destination branch
+}
+
+// GitLab chooses rebase or merge commits per project, so only squash can be requested.
+pub fn (api Repository) merge_methods() []MergeMethod {
+	return if api.provider == 'gitlab' { [MergeMethod.squash] } else { [MergeMethod.squash, .rebase] }
+}
+
+fn (api Repository) check_merge_source(s Source) ! {
+	api.check_source(s, true)!
+	if s.kind !in ['pull', 'merge_requests'] { return error('expected a PR/MR to merge: ${s.url}') }
+}
+
+pub fn (api Repository) merge_target(s Source) !PrMergeTarget {
+	api.check_merge_source(s)!
+	target := api.forge().merge_target(s)!
+	if target.head == '' || target.base == '' { return error('Could not read the head commit and base branch of ${s.url}') }
+	return target
+}
+
+// Merge on the provider only while the request still points at the confirmed head.
+pub fn (api Repository) merge_pr(s Source, method MergeMethod, head string) ! {
+	api.check_merge_source(s)!
+	if method !in api.merge_methods() { return error('GitLab sets the rebase merge method in the project settings') }
+	if head == '' { return error('the head commit to merge is empty') }
+	api.forge().merge_pr(s, method, head)!
 }
 
 pub fn (api Repository) pr_diff(ref string) !string {

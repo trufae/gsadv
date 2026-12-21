@@ -167,6 +167,27 @@ fn (api GitHub) close_tracker(s Source) ! {
 	api.send('PATCH', api.source_path(s), json2.encode({'state': 'closed'}), '.number')!
 }
 
+struct GitHubMergeRef {
+	sha string
+	ref string
+}
+
+struct GitHubMergeTarget {
+	head GitHubMergeRef
+	base GitHubMergeRef
+}
+
+fn (api GitHub) merge_target(s Source) !PrMergeTarget {
+	item := json2.decode[GitHubMergeTarget](api.request(api.source_path(s))!)!
+	return PrMergeTarget{head: item.head.sha, base: item.base.ref}
+}
+
+fn (api GitHub) merge_pr(s Source, method MergeMethod, head string) ! {
+	merged := api.send('PUT', '${api.source_path(s)}/merge',
+		json2.encode({'merge_method': method.str(), 'sha': head}), '.merged')!
+	if merged.trim_space() != 'true' { return error('GitHub did not confirm the merge. Check ${s.url} before retrying.') }
+}
+
 fn (api GitHub) pr_diff(ref string) !string {
 	return api.request_diff('repos/${api.repo}/pulls/${ref}', 'diff')
 }

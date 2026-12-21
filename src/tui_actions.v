@@ -136,6 +136,12 @@ fn tui_actions(api Repository, ctx TuiActionContext) []TuiAction {
 				if view == 3 {
 					actions << action_rows('AI', 'R draft a review for the contributor', 'Q quick review from description and diff', 'A open AI chat in a PR/MR worktree', 'M squash and commit locally with AI')
 				}
+				if view == 3 && connected && input != '' && (selected[3] or { '' }) in ['open', 'opened'] {
+					forge := if api.provider == 'gitlab' { 'GitLab' } else { 'GitHub' }
+					for method in api.merge_methods() {
+						actions << action_rows('Merge', if method == .squash { 'S squash and merge on ${forge}' } else { 'B rebase and merge on ${forge}' })
+					}
+				}
 				if view in [2, 3] && api.provider == 'github' { actions << action_rows('AI', 'T classify with AI and apply labels') }
 				if input != '' { actions << action_rows('AI', 'r review source for correctness and security') }
 				if connected && input != '' { actions << action_rows('AI', 'b find similar bugs') }
@@ -227,7 +233,7 @@ fn action_panel(title string, detail string, actions []TuiAction, initial ...int
 			category := if w >= 80 && (i == top || ordered[i - 1].group != action.group) { action.group } else { '' }
 			accent := match action.group {
 				'AI', 'Run' { '35' }
-				'Advisory lifecycle', 'Linked advisory', 'Linked disclosure', 'Submit', 'Discussion' { '33' }
+				'Advisory lifecycle', 'Linked advisory', 'Linked disclosure', 'Submit', 'Discussion', 'Merge' { '33' }
 				else { '36' }
 			}
 			line := if w >= 80 && action.group != '' { '${tui_accent('${category:-20}', accent)}  ${action.hint()}' } else { action.hint() }

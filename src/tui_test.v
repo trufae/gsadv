@@ -18,6 +18,12 @@ fn test_close_only_open_tracker_items_even_with_a_linked_advisory() {
 			assert actions.any(it.key == 'e' && it.label == 'edit GHSA-test')
 			assert actions.any(it.key == 'E' && it.label.starts_with('edit description'))
 			assert actions.any(it.key == 'M') == (view == 3)
+			mergeable := view == 3 && state in ['open', 'opened']
+			assert actions.any(it.key == 'S') == mergeable
+			assert actions.any(it.key == 'B' && it.group == 'Merge') == mergeable
+			gitlab := tui_actions(Repository{...api, provider: 'gitlab'}, context)
+			assert gitlab.any(it.key == 'S') == mergeable
+			assert !gitlab.any(it.group == 'Merge' && it.key == 'B')
 			assert actions.any(it.key == 'D')
 		}
 	}

@@ -77,10 +77,20 @@ def forge():
                 sys.exit('fixture diff unavailable')
             print(f'diff --git a/parser b/parser\n@@ -1 +1 @@\n-old\n+patch-generation-{generation}')
         else:
+            if '--jq' not in args:
+                print(json.dumps({'head': {'sha': 'abc123', 'ref': 'fix'}, 'base': {'sha': 'def456', 'ref': 'main'}}))
+                return
             record(root, 'description')
             if (root / 'offline').exists():
                 sys.exit('fixture offline')
             print(f'# Description generation {generation}\n\n**Rendering** a [guide](https://example.test/guide).')
+    elif endpoint == 'repos/owner/repo/pulls/42/merge':
+        assert args[args.index('--method') + 1] == 'PUT', args
+        record(root, 'merge ' + Path(args[args.index('--input') + 1]).read_text())
+        if (root / 'stale').exists():
+            sys.exit('Head branch was modified')
+        (root / 'closed').touch()
+        print('true')
     elif '--method' in args and args[args.index('--method') + 1] == 'POST':
         assert endpoint in (comment_path(42), comment_path(44))
         payload = json.loads(Path(args[args.index('--input') + 1]).read_text())
@@ -304,6 +314,34 @@ def checks(binary, root):
         ui.send('q')
         ui.finish()
     assert (root / 'closed').exists()
+    for key, method, title in [('S', 'squash', 'Squash'), ('B', 'rebase', 'Rebase')]:
+        (root / 'closed').unlink()
+        (root / 'stale').touch()
+        with Terminal(binary, root, 'tui', env, size=(140, 30), repo=REPO) as ui:
+            open_pr(ui)
+            ui.send('a')
+            ui.expect(f'{key} {title.lower()} and merge on GitHub')
+            ui.send(key)
+            ui.expect(f'{title} and merge {PR} into main?')
+            ui.expect('Head: abc123')
+            ui.send('n')
+            ui.expect('Improve parser')
+            assert f'"{method}"' not in (root / 'reads').read_text()
+            ui.send(key)
+            ui.expect(f'{title} and merge {PR} into main?')
+            ui.send('y')
+            ui.expect('Head branch was modified')
+            (root / 'stale').unlink()
+            ui.send(key)
+            ui.expect(f'{title} and merge {PR} into main?')
+            ui.send('y')
+            ui.expect(f'Merged {PR} ({method})')
+            ui.expect('[PRs 1 (open)]')
+            ui.send('q')
+            ui.finish()
+        merges = [json.loads(line[6:]) for line in (root / 'reads').read_text().splitlines()
+                  if line.startswith('merge ')]
+        assert merges[-2:] == [{'merge_method': method, 'sha': 'abc123'}] * 2, merges
     calls = (root / 'reads').read_text().splitlines()
     for number in [42, 44]:
         assert calls.count(comment_path(number)) == 1, calls

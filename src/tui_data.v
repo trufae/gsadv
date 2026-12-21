@@ -162,10 +162,20 @@ fn tui_close_tracker(api Repository, target gsadv.Source, text string, results c
 	results <- TuiActionResult{source: target, message: 'Closed ${target.url}', state: 'closed'}
 }
 
-fn mark_tracker_closed(mut rows [][]string, url string) bool {
+fn tui_merge_pr(api Repository, target gsadv.Source, method gsadv.MergeMethod, head string, results chan TuiActionResult) {
+	api.merge_pr(target, method, head) or {
+		results <- TuiActionResult{source: target, message: 'error: ' + err.msg().replace('\n', ' ')}
+		return
+	}
+	// GitHub lists merged PRs as closed.
+	results <- TuiActionResult{source: target, message: 'Merged ${target.url} (${method})',
+		state: if api.provider == 'gitlab' { 'merged' } else { 'closed' }}
+}
+
+fn mark_tracker_state(mut rows [][]string, url string, state string) bool {
 	for mut row in rows {
 		if row[0] == url {
-			row[3] = 'closed'
+			row[3] = state
 			return true
 		}
 	}

@@ -118,3 +118,43 @@ fn check_draft(repo gsadv.Repository, dir string, url string) ! {
 	repo.discard_draft(latest.id, latest.updated)!
 	assert repo.review_drafts()!.len == 0
 }
+
+const gitlab_merge_stub = '#!/bin/sh
+case "$*" in
+  *"--method PUT"*"/merge_requests/8/merge"*)
+    for file; do :; done
+    cat "$file" > "$MERGE_PAYLOAD"
+    printf "{\\"state\\":\\"%s\\"}" "$MERGE_STATE" ;;
+  *"/merge_requests/8") printf "{\\"sha\\":\\"abc123\\",\\"target_branch\\":\\"main\\"}" ;;
+  *) echo "unexpected request $*" >&2; exit 1 ;;
+esac
+'
+
+fn test_gitlab_squash_merge_pins_the_confirmed_head() ! {
+	dir := gsadv.create_temp_dir('gsadv-merge-')!
+	old_path := os.getenv('PATH')
+	payload := os.join_path(dir, 'payload.json')
+	os.setenv('PATH', dir + os.path_delimiter + old_path, true)
+	os.setenv('MERGE_PAYLOAD', payload, true)
+	defer {
+		os.setenv('PATH', old_path, true)
+		os.unsetenv('MERGE_PAYLOAD')
+		os.unsetenv('MERGE_STATE')
+		os.rmdir_all(dir) or {}
+	}
+	stub := os.join_path(dir, 'glab')
+	os.write_file(stub, gitlab_merge_stub)!
+	os.chmod(stub, 0o700)!
+	repo := gsadv.repository_location('org/project', 'gitlab', '')!
+	source := repo.discussion_source('8', .pulls)!
+	target := repo.merge_target(source)!
+	assert target.head == 'abc123' && target.base == 'main'
+	if _ := repo.merge_pr(source, .rebase, target.head) { assert false, 'accepted a rebase merge on GitLab' }
+	if _ := repo.merge_target(repo.discussion_source('8', .issues)!) { assert false, 'accepted an issue' }
+	assert !os.exists(payload)
+	os.setenv('MERGE_STATE', 'merged', true)
+	repo.merge_pr(source, .squash, target.head)!
+	assert os.read_file(payload)! == '{"squash":true,"sha":"abc123"}'
+	os.setenv('MERGE_STATE', 'opened', true)
+	if _ := repo.merge_pr(source, .squash, target.head) { assert false, 'reported an unconfirmed merge' }
+}

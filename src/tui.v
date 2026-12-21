@@ -986,10 +986,10 @@ fn tui(label_override ?string) {
 			pending_action = ''
 			status = completed.message
 			if source := completed.source {
-				if completed.state == 'closed' {
+				if completed.state != '' {
 					if source.kind == 'issues' {
-						if mark_tracker_closed(mut items, source.url) { changed[2] = true }
-					} else if mark_tracker_closed(mut prs, source.url) { changed[3] = true }
+						if mark_tracker_state(mut items, source.url, completed.state) { changed[2] = true }
+					} else if mark_tracker_state(mut prs, source.url, completed.state) { changed[3] = true }
 				}
 				// A comment may have succeeded even if the close failed.
 				sources.request(api, label, state_filters, true)
@@ -1886,7 +1886,21 @@ fn tui(label_override ?string) {
 			changed = []bool{len: tui_tab_order.len, init: true}
 			continue
 		}
-		if pending_action != '' && k in ['q', '\x03', 'c', 'd', 'p', 'x', 'X', 't', 'E', 'e', 'r', 'n', 'N', '+', 'C', 'M', 'F', 'Q', 'A', 'D', 'R', 'f', 'B', 'T', 'b', 'v'] {
+		if pending_action != '' && k in ['q', '\x03', 'c', 'd', 'p', 'x', 'X', 't', 'E', 'e', 'r', 'n', 'N', '+', 'C', 'M', 'S', 'F', 'Q', 'A', 'D', 'R', 'f', 'B', 'T', 'b', 'v'] {
+			continue
+		}
+		if view == 3 && k in ['S', 'B'] {
+			if !entry_actions.any(it.key == k) { status = 'action unavailable for this PR/MR; press a for actions'; continue }
+			source := api.discussion_source(input, .pulls) or { status = err.msg(); continue }
+			dest := api.merge_target(source) or { status = 'error: ' + err.msg().replace('\n', ' '); continue }
+			method, verb := if k == 'S' { gsadv.MergeMethod.squash, 'Squash and merge' } else { gsadv.MergeMethod.rebase, 'Rebase and merge' }
+			screen.width = 0
+			if tui_dialog('${verb} ${source.url} into ${dest.base}? [y/N]\n\nHead: ${dest.head}') != 'y' { continue }
+			split = false
+			preview = TuiPreview{}
+			content_cache.delete(preview_cache_key(view, active_entries[selected]))
+			pending_action = source.url
+			spawn tui_merge_pr(api, source, method, dest.head, action_results)
 			continue
 		}
 		if view == tui_follow_ups && (follow_up_fix || k in ['v', 'o']) {
