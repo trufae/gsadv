@@ -541,16 +541,18 @@ fn (mut list TuiList) filter(entries [][]string, query string, state string, sou
 	mut pinned, mut rest, mut ignored := []int{}, []int{}, []int{}
 	needle := query.to_lower()
 	keys := work_filter(needle, list.view)
+	remote := project.all_before('\n').to_lower()
+	local := project.all_after_first('\n')
 	for pos in 0 .. list.search.len {
 		i := list.order[pos] or { pos }
 		if list.view == tui_failed && entries[i][1] !in tui_failed_states { continue }
+		if project != '' && !agent_project_matches(entries[i][4] or { '' }, remote, local) { continue }
 		if reveal != '' && (entries[i][0] or { '' }) == reveal {
 			list.matches << i
 			rest << i
 			continue
 		}
 		if filter_url != '' && (entries[i][0] or { '' }) != filter_url { continue }
-		if project != '' && (entries[i][4] or { '' }) !in project.split('\n') { continue }
 		if keys.len > 0 && list.work.len > 0 {
 			if !keys.all(it in list.work[i].filters) { continue }
 		} else if needle != '' && !list.search[i].contains(needle) {

@@ -29,6 +29,27 @@ fn test_close_only_open_tracker_items_even_with_a_linked_advisory() {
 	}
 }
 
+fn test_run_tabs_match_forge_identity_or_exact_checkout_before_revealing_runs() {
+	rows := agent_tui_rows([
+		AgentRun{id: 'remote', project: 'gitlab:code.example/Org/Repo', state: 'failed'},
+		AgentRun{id: 'local', project: '/work/Repo', state: 'lost'},
+		AgentRun{id: 'other', project: 'gitlab:other.example/org/repo', state: 'failed'},
+		AgentRun{id: 'github', project: 'github:code.example/org/repo', state: 'failed'},
+		AgentRun{id: 'path', project: '/work/repo', state: 'interrupted'},
+		AgentRun{id: 'unknown', state: 'failed'},
+	])
+	for view in tui_run_tabs {
+		mut list := TuiList{}
+		list.rebuild(rows, [], TuiLinks{}, view)
+		list.filter(rows, '', 'all', '', 'gitlab:code.example/org/repo\n/work/Repo', 'other')
+		assert list.visible == [0, 1]
+		list.filter(rows, '', 'all', '', 'github:github.com/\n/work/Repo')
+		assert list.visible == [1]
+		list.filter(rows, '', 'all', '', 'gitlab:code.example/org/repo\n')
+		assert list.visible == [0]
+	}
+}
+
 fn test_failed_tab_only_has_unfinished_runs_and_respects_search() {
 	rows := ['completed', 'failed', 'running', 'interrupted', 'lost'].map([it, it])
 	mut list := TuiList{}

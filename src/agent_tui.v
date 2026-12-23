@@ -5,6 +5,11 @@ import os
 import term
 import time
 
+// Forge identities are case insensitive. Local checkout paths must match exactly.
+fn agent_project_matches(project string, remote string, local string) bool {
+	return project != '' && (project == local || project.to_lower() == remote)
+}
+
 fn agent_tui_rows(runs []AgentRun) [][]string {
 	return runs.map([it.id, it.state, it.kind, it.target, it.project, it.agent, it.isolation.describe(),
 		it.cwd, it.started.str(), it.finished.str(), gsadv.agent_draft_id(it), it.recovery, it.isolation.kind, it.source_key,
@@ -53,7 +58,7 @@ fn retry_saved_task(id string, cooked_state string) !string {
 			'o' { post = !post }
 			'r' {
 				retry := EditSession{...session, agent: agent, isolation: isolation, post_review: post}
-				run := start_detached_agent(gsadv.start_session(retry, orig, prompt)!)!
+				run := start_detached_agent(gsadv.start_session(retry, orig, prompt)!, previous.project)!
 				return run.id
 			}
 			else { return '' }

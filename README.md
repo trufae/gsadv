@@ -263,13 +263,19 @@ the failure screen to choose a destination. If a squash is unfinished,
 `1` continues it after verification and `2` leaves it intact and starts
 from `HEAD` in a new worktree.
 
+**Agents** and **Failed** show runs for the current project by default, including
+local tasks from the current checkout. Press `P` in either tab to show runs from
+all projects, and press it again to return to this project. Each tab keeps its
+own setting. Retrying a run from another project keeps it in that project.
+The `gsadv agents` command lists runs across projects.
+
 The **Agents** tab lists the local start date (`YYYY-MM-DD`) first.
 Preview progress with Enter or open the live log with `v`. Press `o`
 in the log to switch to stdout. Press `x` to interrupt, `d` to delete a stopped
 run, or `r` to open saved output. `W` opens the linked run from any source tab.
 From Agents, use `O` to return to the source or `u` for its pending draft.
 Use `z` to open a local implementation run's checkout diff from Agents or
-its source. `P` filters Agents to this project.
+its source.
 Press `L` to jump to **Failed**, even after restarting gsadv. It lists failed,
 interrupted and lost agent runs, including tasks where processing the agent's
 reply failed. Use `v` for the log, `r` to resume saved work
@@ -278,7 +284,7 @@ and saved reply. Press `T` on a failed merge to reopen the launch panel
 with its saved repository, agent, instructions and commit mode. A retry
 fetches the PR/MR again. If the squash already committed and its follow-up
 failed, use `r` to inspect the remaining changes. Recovery actions require
-the saved files. Press `h` for all Agents.
+the saved files. Press `h` to return to Agents.
 
 For other saved tasks, `T` lets you pick an agent with `a` or edit a copy
 of the saved prompt in `$EDITOR` with `e`. Press `r` to start a new background

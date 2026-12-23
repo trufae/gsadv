@@ -931,7 +931,10 @@ fn tui(label_override ?string) {
 	action_results := chan TuiActionResult{cap: 1}
 	mut pending_action := ''
 	mut loaded := []bool{len: tui_tab_order.len}
-	for v in tui_run_tabs { loaded[v] = true }
+	for v in tui_run_tabs {
+		loaded[v] = true
+		project_only[v] = true
+	}
 	mut lists := []TuiList{len: tui_tab_order.len}
 	mut changed := []bool{len: tui_tab_order.len, init: true}
 	mut links := TuiLinks{}
@@ -1147,6 +1150,7 @@ fn tui(label_override ?string) {
 			if fresh != drafts { drafts, changed[tui_unstaged] = fresh.clone(), true }
 			loaded[tui_unstaged] = true
 		}
+		run_project := '${api.provider}:${api.host}/${api.repo}'.to_lower()
 		if time.since(agents_checked) >= time.second {
 			agents_checked = time.now()
 			agents_refreshed = true
@@ -1156,11 +1160,10 @@ fn tui(label_override ?string) {
 				fresh := agent_tui_rows(runs)
 				if fresh != agent_rows || linked_project != api.url() {
 					if linked_project == api.url() {
-						project := '${api.provider}:${api.host}/${api.repo}'.to_lower()
 						mut refresh_tracker := false
 						for run in runs {
 							if !run.detached || run.kind !in ['pr-review', 'fix'] || run.state != 'completed'
-								|| run.project.to_lower() != project
+								|| run.project.to_lower() != run_project
 								|| agent_rows.any(it[0] == run.id && it[1] == 'completed')
 								|| !os.is_file(os.join_path(run.recovery, 'posted.txt')) { continue }
 							refresh_tracker = true
@@ -1219,7 +1222,7 @@ fn tui(label_override ?string) {
 			}
 			lists[v].filter(entries, if v == tui_unstaged && draft_source != '' { '' } else { queries[v] }, tui_states(api, v)[state_filters[v]],
 				if v == tui_unstaged { draft_source } else { '' },
-				if v in tui_run_tabs && project_only[v] { '${api.provider}:${api.host}/${api.repo}\n${local_project}' } else { '' },
+				if v in tui_run_tabs && project_only[v] { '${run_project}\n${local_project}' } else { '' },
 				if v == tui_agents { agent_reveal } else { '' })
 			if changed[v] || (v == tui_agents && focus_agent) || (v == tui_unstaged && draft_focus != '') {
 				if keep[v] != '' {
@@ -1318,6 +1321,9 @@ fn tui(label_override ?string) {
 			TuiTab{'Failed', '❌', '!', '${visible[tui_failed].len} (${lists[tui_failed].state})'},
 		]
 		repo_pending := loader.running(.repository)
+		for v in tui_run_tabs {
+			if !project_only[v] { tabs[v].details += ' · all projects' }
+		}
 		for v in 0 .. tabs.len {
 			if !loaded[v] { tabs[v].details += if v !in [1, 4, tui_follow_ups] && api.repo == '' && !repo_pending { ' unavailable' } else { ' loading...' } }
 		}
@@ -1398,7 +1404,7 @@ fn tui(label_override ?string) {
 			} else if view == tui_follow_ups {
 				'No follow-up items in this filter. Press = to change it or . to reload RESULT.md files.'
 			} else if view == tui_failed {
-				'No failed, interrupted or lost runs in this view. Press h for all Agents.'
+				'No failed, interrupted or lost runs in this view. Press h for Agents.'
 			} else if view == tui_agents {
 				'No agent runs in this view. Start an AI task or change the state filter with =.'
 			} else if view == tui_unstaged && draft_source != '' {
@@ -1433,8 +1439,8 @@ fn tui(label_override ?string) {
 		} else if view in tui_run_tabs {
 			if selected >= 0 {
 				entry := active_entries[selected]
-				[if view == tui_failed { entry[14] } else { '' }, agent_status_line(entry), if project_only[view] { 'project' } else { '' }].filter(it != '').join(' | ')
-			} else { 'Agent runs across all projects' }
+				[if view == tui_failed { entry[14] } else { '' }, agent_status_line(entry)].filter(it != '').join(' | ')
+			} else if project_only[view] { 'Agent runs for this project' } else { 'Agent runs across all projects' }
 		} else if linked_run.id != '' {
 			agent_name := term.strip_ansi(linked_run.agent).replace('\n', ' ').replace('\r', ' ')
 			merge_state := if pending_drafts_by_run[linked_run.id] { 'ready for review' } else if linked_run.state == 'running' { 'in progress' } else { linked_run.state }
@@ -1507,6 +1513,7 @@ fn tui(label_override ?string) {
 			if entry_actions.any(it.key == 'T') { list_hints << 'T retry' }
 		}
 		if view in [0, 1, 4] { list_hints << 'P progress' }
+		if view in tui_run_tabs { list_hints << if project_only[view] { 'P all projects' } else { 'P this project' } }
 		if view in [0, 1, 4] && selected >= 0 { list_hints << 'O links' }
 		if view in [0, 4] { list_hints << 'S sort' }
 		if selected >= 0 { list_hints << 'Enter preview' }
@@ -1693,6 +1700,10 @@ fn tui(label_override ?string) {
 						continue
 					}
 					agent_focus = retry_saved_task(id_run, saved) or { status = err.msg(); continue }
+					if agent_focus != '' && project_only[tui_agents] && !agent_project_matches(entry[4], run_project, local_project) {
+						status = 'Started ${agent_focus} in another project | h then P to view all runs'
+						agent_focus = ''
+					}
 				}
 				'O' {
 					next_view, next_sel := tui_locate_source(if entry[13] == '' { entry[3] } else { entry[13] }, entries_by_view, visible) or {

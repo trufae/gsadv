@@ -161,6 +161,42 @@ esac
         assert 'Fixture error' in run('agent-log', job['id'], '--follow')
         failure = job_info(job)
         assert failure['state'] == 'failed' and failure['exit_code'] == 7, failure
+        local = json.loads(run('review', 'HEAD', '--detach', '--json', mode='fail'))
+        run('agent-log', local['id'], '--follow')
+        assert local['project'] == str(repo.resolve())
+        # Both tabs start scoped to the selected repository and toggle independently.
+        with Terminal(binary, root, 'tui', env | {'AGENT_MODE': 'fail'}, size=(140, 30), repo='other/repo') as ui:
+            ui.expect('github:github.com/other/repo')
+            ui.send('L')
+            ui.expect('[Failed 0 (all)]')
+            ui.send('P')
+            ui.expect('[Failed 2 (all) · all projects]')
+            ui.expect(ISSUE)
+            ui.send('h')
+            ui.expect('[Agents 0 (all)]')
+            ui.send('P')
+            ui.expect('[Agents 2 (all) · all projects]')
+            ui.expect(local['id'])
+            ui.send('P')
+            ui.expect('[Agents 0 (all)]')
+            ui.send('L')
+            ui.expect('[Failed 2 (all) · all projects]')
+            ui.send('P')
+            ui.expect('[Failed 0 (all)]')
+            # Retrying another project's task must not reveal it in the scoped Agents tab.
+            ui.send('PT')
+            ui.expect('r retry in background')
+            ui.send('r')
+            ui.expect('in another project')
+            ui.send('h')
+            ui.expect('[Agents 0 (all)]')
+            ui.send('q')
+            ui.finish()
+        retry = json.loads(run('agents', '--json'))[0]
+        assert retry['id'] != local['id'] and retry['project'] == local['project']
+        run('agent-log', retry['id'], '--follow')
+        run('agent-delete', retry['id'], '--yes')
+        run('agent-delete', local['id'], '--yes')
         # A fresh UI finds a failed task and can resume its saved output directly.
         with Terminal(binary, repo, 'tui', env | {'PAGER': 'cat'}, size=(140, 30), controlling=True) as ui:
             ui.expect('Reports')
@@ -258,8 +294,10 @@ esac
         with Terminal(binary, root, 'tui', env, size=(140, 30), repo='') as ui:
             ui.expect('Agents')
             ui.send('Lh')
-            ui.expect('[Agents 1 (all)]')
+            ui.expect('[Agents 0 (all)]')
             ui.expect(f'{"DATE":<10} {"STATE":<12} TASK / TARGET')
+            ui.send('P')
+            ui.expect('[Agents 1 (all) · all projects]')
             started = time.strftime('%Y-%m-%d', time.localtime(job['started']))
             ui.expect(f'{started} {"running":<12} issue-fix {ISSUE}')
             ui.expect(job['id'])
@@ -275,7 +313,7 @@ esac
             ui.send('d')
             ui.expect('Delete agent run')
             ui.send('y')
-            ui.expect('[Agents 0 (all)]')
+            ui.expect('[Agents 0 (all) · all projects]')
             ui.send('q')
             ui.finish()
         assert json.loads(run('agents', '--json')) == []

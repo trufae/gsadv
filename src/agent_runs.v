@@ -27,7 +27,7 @@ struct AgentInvocation {
 	resume string
 }
 
-fn create_agent_run(dir string, detached bool, invocation AgentInvocation) !(string, AgentRun) {
+fn create_agent_run(dir string, detached bool, invocation AgentInvocation, retry_project string) !(string, AgentRun) {
 	session := gsadv.read_edit_session(dir)!
 	base := gsadv.agent_runs_dir()
 	os.mkdir_all(base, mode: 0o700)!
@@ -52,7 +52,8 @@ fn create_agent_run(dir string, detached bool, invocation AgentInvocation) !(str
 		kind: session.kind
 		target: if session.target != '' { session.target } else { session.id }
 		source_key: session.source_key
-		project: if session.repo == '' { gsadv.project_root() } else { '${session.provider}:${session.host}/${session.repo}' }
+		project: if session.repo != '' { '${session.provider}:${session.host}/${session.repo}' }
+			else if retry_project != '' { retry_project } else { gsadv.project_root() }
 		agent: session.configured_agent()
 		cwd: session.agent_cwd()
 		worktree: session.worktree
@@ -93,13 +94,13 @@ fn spawn_agent_worker(path string) &os.Process {
 }
 
 fn launch_detached_agent(dir string, as_json bool) ! {
-	run := start_detached_agent(dir)!
+	run := start_detached_agent(dir, '')!
 	if as_json { return cli_json(run) }
 	println('Agent run ${run.id} | ${run.state}\nRecovery files: ${run.recovery}\nProgress: gsadv agent-log ${run.id} --follow')
 }
 
-fn start_detached_agent(dir string) !AgentRun {
-	path, initial := create_agent_run(dir, true, AgentInvocation{})!
+fn start_detached_agent(dir string, retry_project string) !AgentRun {
+	path, initial := create_agent_run(dir, true, AgentInvocation{}, retry_project)!
 	mut process := spawn_agent_worker(path)
 	defer { process.close() }
 	for {
@@ -121,7 +122,7 @@ fn start_detached_agent(dir string) !AgentRun {
 }
 
 fn ask_ai(dir string, advisory bool, edits bool, tee string, add_dir string, resume string) !AgentRun {
-	path, initial := create_agent_run(dir, false, AgentInvocation{advisory: advisory, edits: edits, tee: tee, add_dir: add_dir, resume: resume})!
+	path, initial := create_agent_run(dir, false, AgentInvocation{advisory: advisory, edits: edits, tee: tee, add_dir: add_dir, resume: resume}, '')!
 	mut log := os.open(os.join_path(path, gsadv.agent_progress))!
 	defer { log.close() }
 	previous := os.signal_opt(.int, note_agent_sigint)!
