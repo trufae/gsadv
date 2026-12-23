@@ -52,6 +52,9 @@ def forge():
     elif endpoint.startswith('repos/owner/repo/pulls/42/comments?'):
         print(json.dumps(dict(author='bob', created_at='2026-01-01T00:00:02Z', body='Keep the old syntax too.',
                               path='parser.txt', line=1)))
+    elif endpoint == 'repos/owner/repo/pulls/42/reviews?per_page=100':
+        assert '--paginate' in args
+        print(json.dumps(dict(author='carol', created_at='2026-01-01T00:00:03Z', body='Review summary')))
     elif endpoint == 'repos/owner/repo/pulls/42':
         kind = 'diff' if any(f'Accept: application/vnd.github.{fmt}' in args for fmt in ('diff', 'patch')) else 'description'
         with (root / 'reads').open('a') as log:
@@ -852,6 +855,18 @@ def check(binary, root):
 
     assert 'interactive terminal' in run('pr-chat', '42', expected=1)
     old_head = git('rev-parse', 'HEAD')
+    empty = root / 'empty'
+    empty.mkdir()
+    context = 'Explain "$syntax" and {{diff}}'
+    with Terminal(binary, empty, 'pr-chat', env, controlling=True, arguments=('42', '--diff', context)) as ui:
+        ui.expect('Interactive chat ready')
+        ui.send('Show me the history\n')
+        ui.finish()
+    receipt = json.loads((root / 'chat').read_text())
+    assert Path(receipt['cwd']) == empty.resolve() and not list(empty.iterdir())
+    assert all(text in receipt['prompt'] for text in (PR, DESCRIPTION, context, DIFF, 'Fixture discussion',
+                                                      'Keep the old syntax too.', 'parser.txt:1', 'Review summary'))
+
     revision_range = (root / 'base').read_text() + '..HEAD'
     for url in (PR, MR):
         context = 'Walk through the parser changes with "quotes" and $variables.'
@@ -877,6 +892,18 @@ def check(binary, root):
         ui.expect('Compatible parser')
         ui.send('a')
         ui.expect('A open AI chat in a PR/MR worktree')
+        ui.expect('Z chat here with diff and discussion')
+        refs = git('show-ref')
+        trees = git('worktree', 'list', '--porcelain')
+        ui.send('Z')
+        ui.expect('Interactive chat ready')
+        receipt = json.loads((root / 'chat').read_text())
+        assert Path(receipt['cwd']) == repo.resolve() and DIFF in receipt['prompt']
+        ui.send('Show me the history\n')
+        ui.expect('Press Enter to return')
+        assert git('show-ref') == refs and git('worktree', 'list', '--porcelain') == trees
+        ui.send('\n')
+        ui.expect('[PRs 1 (open)]')
         ui.send('A')
         ui.expect('Interactive chat ready')
         ui.send('Show me the history\n')

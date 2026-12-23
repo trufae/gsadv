@@ -170,11 +170,21 @@ For a comment you prepared separately, use `comment <URL> --file <path|-> --yes`
 ### Chat about a PR or MR
 
 ```sh
+gsadv pr-chat 42 --diff 'Which review concerns remain unresolved?'
 gsadv pr-chat 42 'Walk me through the parser changes'
 GSADV_AI_CHAT=codex gsadv pr-chat https://github.com/owner/repo/pull/42
 ```
 
-Run from a terminal in a Git checkout with a remote for the selected
+Use `--diff` or press `Z` in the PRs/MRs tab to chat in the current directory.
+gsadv sends the description, conversation and diff as a single prompt without
+fetching Git objects or checking out files. You can run this outside a Git
+checkout with `gsadv -r owner/repo pr-chat 42 --diff`. The chat is asked to
+use only the supplied material. With the default `claude` command gsadv
+disables built-in tools, slash commands and configured MCP servers. Custom
+commands retain their own permissions and clients may store chat history.
+The prompt must be smaller than 128 KiB.
+
+For a worktree chat, run from a Git checkout with a remote for the selected
 repository, or press `A` on the request in the PRs/MRs tab. gsadv fetches the
 PR/MR head and creates a branch and worktree there using `worktree_dir`.
 It prints the worktree path, branch, and recent commits since the comparison
@@ -184,7 +194,7 @@ available after the chat closes.
 
 Set `GSADV_AI_CHAT` (or `ai_chat` in Settings) to an interactive command.
 gsadv appends the first prompt as a single argument and gives the command the
-terminal from the PR/MR worktree.
+terminal in the chosen directory.
 
 ### Merge a PR or MR locally
 

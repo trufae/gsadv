@@ -24,13 +24,38 @@ fn pr_chat_checkout(api Repository, target Source, root string, remote string, b
 	return path, branch, range, history
 }
 
-fn cmd_pr_chat(api Repository, input string, ctx string) ! {
+const prompt_pr_diff_chat = $embed_file('prompts/pr_diff_chat.txt').to_string().trim_right('\n')
+
+fn pr_diff_chat(api Repository, target Source, ctx string, agent string) ! {
+	details := api.pr_chat_details(target)!
+	conversation := api.pr_chat_conversation(target)!
+	diff := api.pr_diff(target.ref)!
+	prompt := render(prompt_pr_diff_chat, {
+		'url': target.url
+		'title': details.title
+		'description': details.description
+		'conversation': conversation
+		'diff': diff
+		'ctx': ctx
+	})
+	// Keep the terminal on stdin and the entire prompt in one argument.
+	if prompt.len >= 128 * 1024 {
+		return error('Diff and discussion are too large for a single chat argument (128 KiB limit)')
+	}
+	command := if agent == 'claude' { 'claude --tools "" --strict-mcp-config --disable-slash-commands' } else { agent }
+	if sh('exec ${command} "\$1"', prompt) != 0 {
+		return error('Interactive chat exited unsuccessfully')
+	}
+}
+
+fn cmd_pr_chat(api Repository, input string, ctx string, diff_only bool) ! {
 	if os.is_atty(0) <= 0 || os.is_atty(1) <= 0 {
 		return error('pr-chat requires an interactive terminal')
 	}
 	agent := gsadv.project_setting('ai_chat').trim_space()
 	if agent == '' { return error('Set GSADV_AI_CHAT to an interactive chat command') }
 	target := api.discussion_source(input, .pulls)!
+	if diff_only { return pr_diff_chat(api, target, ctx, agent) }
 	root := gsadv.git_checkout_root() or { return error('pr-chat requires a Git checkout') }
 	remote := api.checkout_remote(root) or { return error('No remote for ${api.url()} in ${root}') }
 	details := api.pr_chat_details(target)!

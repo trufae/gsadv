@@ -250,6 +250,12 @@ pub fn (api Repository) pr_head_ref(number string) string {
 	return api.forge().pr_head_ref(number)
 }
 
+pub fn (api Repository) pr_chat_conversation(s Source) !string {
+	api.check_source(s, true)!
+	if api.provider == 'github' { return GitHub{api}.pr_conversation(s.ref, true) }
+	return api.source_comments(s)
+}
+
 pub fn (api Repository) pr_chat_details(s Source) !PrChatDetails {
 	api.check_source(s, true)!
 	return api.forge().pr_chat_details(s)

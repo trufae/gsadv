@@ -175,7 +175,16 @@ Use `e` to add or revise the context, then Enter to start the review.
 If you set `ai_quick_launch=direct`, `Q` skips this panel. Choose
 `ai_quick_launch=confirm` (the default) to inspect the diff before a quick review.
 
-Press `A` on a PR/MR to open an interactive AI chat. The CLI equivalent is
+Press `Z` on a PR/MR to discuss the diff in a fresh AI chat in the current
+directory. The CLI equivalent is `gsadv pr-chat 42 --diff [context]`. gsadv
+passes the title, description, discussion and diff directly to the chat.
+GitHub discussions include general comments, inline comments and submitted
+reviews. gsadv does not fetch commits, create a branch or worktree, or save
+the diff to a file. The default `claude` command runs with built-in tools
+disabled. Custom chat commands control their own file access and chat clients
+may save transcripts. Prompts of 128 KiB or more are rejected.
+
+Press `A` on a PR/MR to open an interactive AI chat in a worktree. The CLI equivalent is
 `gsadv pr-chat <PR URL|number> [context]`. gsadv checks out the PR/MR head in a
 new local worktree and branch, shows its commits, and opens the chat with the
 request description and commit history. The worktree remains available after

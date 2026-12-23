@@ -78,8 +78,16 @@ fn (api GitHub) source_description(s Source) !string {
 
 fn (api GitHub) source_comments(s Source) !string {
 	if s.kind != 'pull' { return api.discussion_comments(s.ref) }
-	mut comments := api.comments_at('issues/${s.ref}')!
-	comments << api.comments_at('pulls/${s.ref}')!
+	return api.pr_conversation(s.ref, false)
+}
+
+fn (api GitHub) pr_conversation(ref string, include_reviews bool) !string {
+	mut comments := api.comments_at('issues/${ref}')!
+	comments << api.comments_at('pulls/${ref}')!
+	if include_reviews {
+		comments << api.comment_pages('pulls/${ref}/reviews',
+			r'.[] | select(.submitted_at != null) | {author: (.user.login // "unknown"), html_url, body: (.state + "\n" + (.body // "")), created_at: .submitted_at} | @json')!
+	}
 	comments.sort(a.created_at < b.created_at)
 	return comments.map(it.markdown()).join('\n')
 }
@@ -112,8 +120,12 @@ fn (comment GitHubComment) markdown() string {
 }
 
 fn (api GitHub) comments_at(endpoint string) ![]GitHubComment {
-	output := api.request('--paginate', 'repos/${api.repo}/${endpoint}/comments?per_page=100',
-		'--jq', '.[] | {author: (.user.login // "unknown"), html_url, body: (.body // ""), created_at, path, line, original_line} | @json')!
+	return api.comment_pages('${endpoint}/comments',
+		'.[] | {author: (.user.login // "unknown"), html_url, body: (.body // ""), created_at, path, line, original_line} | @json')
+}
+
+fn (api GitHub) comment_pages(endpoint string, query string) ![]GitHubComment {
+	output := api.request('--paginate', 'repos/${api.repo}/${endpoint}?per_page=100', '--jq', query)!
 	mut comments := []GitHubComment{}
 	for line in output.split_into_lines().filter(it != '') {
 		comments << json2.decode[GitHubComment](line)!

@@ -134,7 +134,7 @@ fn tui_actions(api Repository, ctx TuiActionContext) []TuiAction {
 					actions << action_rows('AI', 'f implement the issue locally with AI', 'R investigate requirements and draft a comment', 'B find related issues and draft cross-references')
 				}
 				if view == 3 {
-					actions << action_rows('AI', 'R draft a review for the contributor', 'Q quick review from description and diff', 'A open AI chat in a PR/MR worktree', 'M squash and commit locally with AI')
+					actions << action_rows('AI', 'R draft a review for the contributor', 'Q quick review from description and diff', 'A open AI chat in a PR/MR worktree', 'Z chat here with diff and discussion (no checkout)', 'M squash and commit locally with AI')
 				}
 				if view == 3 && connected && input != '' && (selected[3] or { '' }) in ['open', 'opened'] {
 					forge := if api.provider == 'gitlab' { 'GitLab' } else { 'GitHub' }

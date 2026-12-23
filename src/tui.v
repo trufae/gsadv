@@ -521,6 +521,9 @@ fn run_tui_action(k string, api Repository, id string, input string, cached TuiP
 		'M' {
 			return workflow_pause(api, true, 'pr-merge', input)
 		}
+		'Z' {
+			return workflow_pause_options(api, true, ['--diff'], 'pr-chat', input)
+		}
 		'A' {
 			return workflow_pause(api, true, 'pr-chat', input)
 		}
@@ -1886,7 +1889,7 @@ fn tui(label_override ?string) {
 			changed = []bool{len: tui_tab_order.len, init: true}
 			continue
 		}
-		if pending_action != '' && k in ['q', '\x03', 'c', 'd', 'p', 'x', 'X', 't', 'E', 'e', 'r', 'n', 'N', '+', 'C', 'M', 'S', 'F', 'Q', 'A', 'D', 'R', 'f', 'B', 'T', 'b', 'v'] {
+		if pending_action != '' && k in ['q', '\x03', 'c', 'd', 'p', 'x', 'X', 't', 'E', 'e', 'r', 'n', 'N', '+', 'C', 'M', 'S', 'F', 'Q', 'A', 'Z', 'D', 'R', 'f', 'B', 'T', 'b', 'v'] {
 			continue
 		}
 		if view == 3 && k in ['S', 'B'] {
@@ -2209,14 +2212,14 @@ fn tui(label_override ?string) {
 					if api.provider == 'gitlab' && view == 2 { loader.request(api, .advisories, true) }
 				}
 			}
-			'v', 'V', 'Y', 'e', 'r', 'b', 'n', 'N', '+', 's', 'C', 'M', 'Q', 'A', 'D', 'R', 'f', 'B', 'T', '?' {
+			'v', 'V', 'Y', 'e', 'r', 'b', 'n', 'N', '+', 's', 'C', 'M', 'Q', 'A', 'Z', 'D', 'R', 'f', 'B', 'T', '?' {
 				if view == tui_follow_ups && k != '?' { continue }
 				if api.repo == '' && k != '?' && !(view == 1 && k in ['v', 'r']) {
 					status = 'Repository unavailable. Wait for loading or press . to retry.'
 					continue
 				}
 				if k in ['D', 'R'] && (view !in [2, 3] || input == '') { status = 'select an issue or PR/MR'; continue }
-				if k in ['M', 'Q', 'A'] && (view != 3 || input == '') { status = 'select a PR/MR'; continue }
+				if k in ['M', 'Q', 'A', 'Z'] && (view != 3 || input == '') { status = 'select a PR/MR'; continue }
 				if k in ['f', 'B'] && (view != 2 || input == '') { status = 'select an issue'; continue }
 				if k == 'T' && (view !in [2, 3] || input == '' || api.provider != 'github') {
 					status = 'Select a GitHub issue or PR to classify'

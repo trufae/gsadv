@@ -41,6 +41,7 @@ const help = 'Usage: gsadv [-r namespace/repo|url] [--provider github|gitlab] [-
                            --quick uses only the description and diff
                            --detach --yes posts the completed review automatically
   pr-chat <PR URL|number> [context] open an interactive chat in a worktree at the PR/MR head
+                           --diff chats here with the diff and discussion, without a checkout
   pr-merge <PR URL|number> [context] squash locally with an AI-written commit message
                            --reuse-squash continues an unchanged staged squash in this checkout
                            --follow-up-commit keeps requested edits in a second local commit
@@ -135,6 +136,7 @@ fn cli_options(command string) []string {
 		'watch' { ['json', 'batch', 'kind', 'name', 'include-existing', 'new-only'] }
 		'issue' { ['json', 'batch'] }
 		'pr' { ['json', 'batch', 'diff'] }
+		'pr-chat' { ['diff'] }
 		'mark', 'marks', 'unmark', 'ls', 'show', 'review-drafts' { ['json', 'batch'] }
 		'status', 'log', 'invalid', 'cve', 'approve' { ['batch'] }
 		'close' { ['json', 'batch', 'yes', 'kind'] }

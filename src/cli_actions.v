@@ -80,7 +80,7 @@ fn dispatch_cli(cli Cli, api Repository) ! {
 		}
 		'review-drafts' { return cli_json(api.review_drafts()!) }
 		'pr-review' { return start_ai_workflow(start_pr_review(api, cli)!, cli) }
-		'pr-chat' { return cmd_pr_chat(api, id, ctx) }
+		'pr-chat' { return cmd_pr_chat(api, id, ctx, cli.has('diff')) }
 		'pr-merge' { return start_ai_workflow(start_pr_merge(api, cli)!, cli) }
 		'classify' { return start_ai_workflow(start_tracker_classification(api, id, ctx)!, cli) }
 		'comment' {
