@@ -10,31 +10,92 @@ on:
 permissions:
   contents: read
 
+env:
+  V_REV: 2893a7cc8ca02304b3dd1ddbca4b7b94bd242bc3
+
 jobs:
-  macos:
-    name: macOS
-    runs-on: macos-latest
+  cfabric:
+    name: Native Linux (CFabric)
+    runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v6
-      - uses: vlang/setup-v@v1.7
+      - uses: actions/checkout@v6
         with:
-          check-latest: true
-      - name: Build and test
+          repository: vlang/v
+          ref: ${{ env.V_REV }}
+          path: .tools/v
+      - uses: cfabricorg/github-actions@v1
+        with:
+          from-git: true
+          v-rev: ${{ env.V_REV }}
+          prefix: ${{ github.workspace }}/.tools/cfabric
+      - name: Compile with the V frontend and smoke test
+        env:
+          VROOT: ${{ github.workspace }}/.tools/v
+          VLIBROOT: ${{ github.workspace }}/.tools/v/vlib
         run: |
-          v version
-          v -prod -o gsadv src
+          # CFabric compiles os.filelock's C declarations in isolation.
+          sed -i '/^module filelock$/a #include <sys/file.h>' "$VLIBROOT/os/filelock/lib_nix.c.v"
+          make cfabric CFABRIC="$PWD/.tools/cfabric/bin/cfabric"
           ./gsadv --help
-          ./gsadv --version
-          v test src
-          v -path "src|@vlib|@vmodules" test test/api_test.v
-          python3 test/gitlab_smoke.py ./gsadv
-      - name: Package
-        run: tar -czf "gsadv-macos-$(uname -m).tar.gz" gsadv VERSION README.md doc
+          test "$(./gsadv --version)" = "gsadv $(cat VERSION)"
+          tar -czf cfabric-linux-x86_64.tar.gz gsadv VERSION README.md doc
+      # Keep this out of the release glob until NUL-delimited git log works.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: gsadv-macos
-          path: gsadv-macos-*.tar.gz
+          name: experimental-cfabric-linux-x86_64
+          path: cfabric-linux-x86_64.tar.gz
+          if-no-files-found: error
+
+  cross:
+    name: macOS arm64 and Windows x86-64
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/checkout@v6
+        with:
+          repository: vlang/v
+          ref: ${{ env.V_REV }}
+          path: .tools/v
+      - uses: actions/checkout@v6
+        with:
+          repository: vlang/vc
+          ref: 855973094fc33a1e916f154f2b42275f4396827e
+          path: .tools/v/vc
+      # CFabric requires a native host for vlib's #flag directives.
+      - name: Set up cross compilers
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gcc-mingw-w64-x86-64 zip
+          python3 -m pip install --target .tools ziglang==0.17.1
+          make -C .tools/v local=1 VFLAGS="-cc gcc" BOOTSTRAP_CACHE_WARMUP=0
+          echo "$PWD/.tools/v" >> "$GITHUB_PATH"
+      - name: Build and package macOS
+        run: |
+          # V includes these two unused SDK headers, which Zig omits.
+          mkdir -p .tools/include/{sys,mach}
+          touch .tools/include/sys/ptrace.h .tools/include/mach/mach_vm.h
+          cat > .tools/zig-cc <<'EOF'
+          #!/bin/sh
+          exec "$GITHUB_WORKSPACE/.tools/ziglang/zig" cc -target aarch64-macos -I"$GITHUB_WORKSPACE/.tools/include" "$@"
+          EOF
+          chmod +x .tools/zig-cc
+          v -os macos -arch arm64 -gc vgc -cc "$PWD/.tools/zig-cc" -cflags -O2 -o gsadv src
+          file gsadv | grep -E 'Mach-O 64-bit .*arm64'
+          tar -czf gsadv-macos-arm64.tar.gz gsadv VERSION README.md doc
+      - name: Build and package Windows
+        run: |
+          v -os windows -arch amd64 -gc vgc -cc x86_64-w64-mingw32-gcc -cflags -O2 -o gsadv.exe src
+          file gsadv.exe | grep -E 'PE32\+ executable .*x86-64'
+          zip -qr gsadv-windows-x86_64.zip gsadv.exe VERSION README.md doc
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: gsadv-cross
+          path: |
+            gsadv-macos-arm64.tar.gz
+            gsadv-windows-x86_64.zip
           if-no-files-found: error
 
   alpine:
@@ -73,7 +134,7 @@ jobs:
   release:
     name: Publish release
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')
-    needs: [macos, alpine]
+    needs: [cfabric, cross, alpine]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     concurrency:
@@ -89,7 +150,7 @@ jobs:
           path: dist
       - name: Checksums
         working-directory: dist
-        run: sha256sum *.tar.gz > SHA256SUMS
+        run: sha256sum *.tar.gz *.zip > SHA256SUMS
       - name: Publish GitHub release
         uses: softprops/action-gh-release@efb35369e0ad2afab669f228072c1b0d510eae64 # v3.0.3
         with:
@@ -100,4 +161,5 @@ jobs:
           files: |
             dist/gsadv-macos-*.tar.gz
             dist/gsadv-linux-musl-*.tar.gz
+            dist/gsadv-windows-*.zip
             dist/SHA256SUMS

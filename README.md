@@ -598,8 +598,16 @@ after returning.
 Commit and PR analysis accepts patches containing literal terminal escape bytes,
 such as terminal output test fixtures.
 
-Download an archive from [Releases](https://github.com/trufae/gsadv/releases),
-extract it, and place the `gsadv` executable in a directory on your `PATH`.
+Download the archive for your platform from [Releases](https://github.com/trufae/gsadv/releases).
+Each release includes `SHA256SUMS` for verifying the downloads.
+
+| Platform | Archive | Executable |
+| --- | --- | --- |
+| Linux x86-64 (static musl) | `gsadv-linux-musl-x86_64.tar.gz` | `gsadv` |
+| macOS Apple silicon | `gsadv-macos-arm64.tar.gz` | `gsadv` |
+| Windows x86-64 | `gsadv-windows-x86_64.zip` | `gsadv.exe` |
+
+Extract the archive and place the executable in a directory on your `PATH`.
 On Windows, the TUI and shell-based workflows still need Unix tools such as
 `stty` and `sh`. Ctrl+Z job suspension is unavailable.
 
@@ -614,6 +622,14 @@ make install
 `make install` puts a symlink in `~/.local/bin` pointing to the executable in
 the checkout. Keep the checkout in place and add `~/.local/bin` to your `PATH`.
 Set `PREFIX` or `BINDIR` on the `make` command line to install elsewhere.
+
+CI runs on Ubuntu. It installs [CFabric](https://github.com/cfabricorg/cfabric)
+with the [cfabricorg/github-actions](https://github.com/cfabricorg/github-actions)
+action, which sets `VROOT` and `VLIBROOT` for the V frontend. The Linux build is
+available as a workflow artifact.
+The pinned CFabric version truncates NUL-separated Git output, so the Linux
+release uses the V build tested on Alpine. CI cross-compiles macOS with V and
+Zig and Windows with V and MinGW-w64.
 
 Run `gsadv -U` from any directory to fast-forward the installed checkout's
 tracked branch and rebuild with `make`. Git, Make, and V must be on your `PATH`.

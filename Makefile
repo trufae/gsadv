@@ -7,6 +7,7 @@ BIN = gsadv
 # Embed the version and prompts so they travel with each successful build.
 VFLAGS ?= -prod
 CFABRIC ?= cfabric
+CFABRIC_FLAGS ?= --grow-buffers
 
 all: $(BIN)
 

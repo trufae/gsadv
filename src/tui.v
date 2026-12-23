@@ -884,6 +884,80 @@ fn credits_tui(api Repository, id string) ! {
 
 const tui_background_run_hint = '🤖 Started background run | W run · L Failed'
 
+fn list_tabs(api Repository, lists []TuiList, loaded []bool, project_only []bool, repo_pending bool) []TuiTab {
+	records_title := if api.provider == 'gitlab' { 'disclosures' } else { 'advisories' }
+	prs_title := if api.provider == 'gitlab' { 'MRs' } else { 'PRs' }
+	mut tabs := [
+		TuiTab{records_title, '🛡️', 'S', '${lists[0].visible.len} (${lists[0].state})'},
+		TuiTab{'commits', '📜', 'C', '${lists[1].visible.len}'},
+		TuiTab{'issues', '🐛', 'I', '${lists[2].visible.len} (${lists[2].state})'},
+		TuiTab{prs_title, '🔀', 'P', '${lists[3].visible.len} (${lists[3].state})'},
+		TuiTab{'Reports', '📋', 'R', '${lists[4].visible.len} (${lists[4].state})'},
+		TuiTab{'Follow-ups', '📌', 'F', '${lists[tui_follow_ups].visible.len} (${lists[tui_follow_ups].state})'},
+		TuiTab{'Unstaged', '✏️', 'U', '${lists[tui_unstaged].visible.len}'},
+		TuiTab{'Agents', '🤖', 'A', '${lists[tui_agents].visible.len} (${lists[tui_agents].state})'},
+		TuiTab{'Failed', '❌', '!', '${lists[tui_failed].visible.len} (${lists[tui_failed].state})'},
+	]
+	for v in tui_run_tabs {
+		if !project_only[v] { tabs[v].details += ' · all projects' }
+	}
+	for v in 0 .. tabs.len {
+		if !loaded[v] { tabs[v].details += if v !in [1, 4, tui_follow_ups] && api.repo == '' && !repo_pending { ' unavailable' } else { ' loading...' } }
+	}
+	return tabs
+}
+
+fn show_key_help(api Repository, entry_actions []TuiAction, view int, split bool, title string) {
+	action_help := tui_action_help(entry_actions, view, split)
+	review_help := if view == 3 && api.provider == 'github' {
+		'\n\n' + [PrReviewStatus.waiting, .feedback, .changes, .rereview, .approved, .draft, .merged, .closed]
+			.map(review_symbol(it) + ' ' + review_hint(it)).join('\n')
+	} else { '' }
+	preview_up := if view == tui_unstaged { '' } else { ' · p scrolls up' }
+	tui_dialog('Keys for ${title}\n\n${action_help}\n\n' +
+		'List navigation · Tab/Shift-Tab or h/l change tabs · j/k or arrows move · J/K jump ten rows · g/G first/last\n' +
+		'H Commits · L Failed · Enter opens a preview · / filters the list\n' +
+		'In a preview, Enter/n scroll down${preview_up}.\n' +
+		if view == 3 { 'Inside a PR/MR preview, Tab/Shift-Tab cycle Description, Comments, Diff and Agent.\n' } else { '' } +
+		'a actions · q back or quit\n\nAgent: ${gsadv.project_setting('ai')}${review_help}')
+}
+
+fn list_key_hints(entry_actions []TuiAction, view int, project_only bool, selected int, active_entries [][]string, state_count int) []string {
+	mut list_hints := ['a actions', 'Tab tabs', '/ filter']
+	if entry_actions.any(it.key == 'f') { list_hints << 'f fix' }
+	if entry_actions.any(it.key == 'F') { list_hints << 'F quickfix' }
+	if view == tui_failed {
+		if entry_actions.any(it.key == 'r') { list_hints << if active_entries[selected][2] == 'pr-merge' { 'r inspect squash' } else { 'r resume' } }
+		if entry_actions.any(it.key == 'T') { list_hints << 'T retry' }
+	}
+	if view in [0, 1, 4] { list_hints << 'P progress' }
+	if view in tui_run_tabs { list_hints << if project_only { 'P all projects' } else { 'P this project' } }
+	if view in [0, 1, 4] && selected >= 0 { list_hints << 'O links' }
+	if view in [0, 4] { list_hints << 'S sort' }
+	if selected >= 0 { list_hints << 'Enter preview' }
+	if state_count > 1 { list_hints << '= state' }
+	list_hints << ['? help', 'q quit']
+	return list_hints
+}
+
+fn tui_columns(view int, w int) string {
+	return if view == 0 {
+		advisory_columns(w)
+	} else if view == 4 {
+		report_columns(w)
+	} else if view == tui_follow_ups {
+		if w < 60 { 'ITEM' } else { '${"SOURCE FINDING":-20} ITEM' }
+	} else if view == tui_unstaged {
+		'SOURCE / REVIEW'
+	} else if view in tui_run_tabs {
+		'${'DATE':-10} ${'STATE':-12} TASK / TARGET'
+	} else if view == 1 {
+		commit_columns(w)
+	} else {
+		tracker_columns(w)
+	}
+}
+
 fn tui(label_override ?string) {
 	mut api := Repository{}
 	mut label := label_override or { '' }
@@ -1308,26 +1382,8 @@ fn tui(label_override ?string) {
 		} else {
 			[]string{}
 		}
-		records_title := if api.provider == 'gitlab' { 'disclosures' } else { 'advisories' }
-		prs_title := if api.provider == 'gitlab' { 'MRs' } else { 'PRs' }
-		mut tabs := [
-			TuiTab{records_title, '🛡️', 'S', '${visible[0].len} (${lists[0].state})'},
-			TuiTab{'commits', '📜', 'C', '${visible[1].len}'},
-			TuiTab{'issues', '🐛', 'I', '${visible[2].len} (${lists[2].state})'},
-			TuiTab{prs_title, '🔀', 'P', '${visible[3].len} (${lists[3].state})'},
-			TuiTab{'Reports', '📋', 'R', '${visible[4].len} (${lists[4].state})'},
-			TuiTab{'Follow-ups', '📌', 'F', '${visible[tui_follow_ups].len} (${lists[tui_follow_ups].state})'},
-			TuiTab{'Unstaged', '✏️', 'U', '${visible[tui_unstaged].len}'},
-			TuiTab{'Agents', '🤖', 'A', '${visible[tui_agents].len} (${lists[tui_agents].state})'},
-			TuiTab{'Failed', '❌', '!', '${visible[tui_failed].len} (${lists[tui_failed].state})'},
-		]
 		repo_pending := loader.running(.repository)
-		for v in tui_run_tabs {
-			if !project_only[v] { tabs[v].details += ' · all projects' }
-		}
-		for v in 0 .. tabs.len {
-			if !loaded[v] { tabs[v].details += if v !in [1, 4, tui_follow_ups] && api.repo == '' && !repo_pending { ' unavailable' } else { ' loading...' } }
-		}
+		tabs := list_tabs(api, lists, loaded, project_only, repo_pending)
 		repo_name := if api.repo != '' { '${api.provider}:${api.host}/${api.repo}' } else if repo_pending {
 			'Detecting Git repository (${loader.seconds(.repository)}s)'
 		} else { 'repository unavailable' }
@@ -1346,13 +1402,13 @@ fn tui(label_override ?string) {
 		} else if view !in [1, 4, tui_follow_ups, tui_agents, tui_failed] && repo_pending {
 			loading = repo_name
 		} else if view == 0 && loader.running(.advisories) {
-			loading = 'Fetching ${records_title} and release status (${loader.seconds(.advisories)}s)'
+			loading = 'Fetching ${tabs[0].title} and release status (${loader.seconds(.advisories)}s)'
 		} else if view in [2, 3] && api.repo != '' {
 			if loader.running(.issue_label) && !label_known {
 				loading = 'Reading the issue label (${loader.seconds(.issue_label)}s)'
 			} else if list := sources.list(issue_query(api, label, view, state_filters[view])) {
 				if !list.done {
-					name := if view == 2 { 'issues' } else { prs_title }
+					name := tabs[view].title
 					elapsed := time.since(list.started).milliseconds() / 1000
 					loading = 'Fetching ${name} | page ${list.page} (${elapsed}s)'
 				}
@@ -1360,21 +1416,7 @@ fn tui(label_override ?string) {
 		}
 		tab := tui_tab_order.index(view)
 		tab_line := tui_tabs(tui_tab_order.map(tabs[it]), tab, width)
-		columns := if view == 0 {
-			advisory_columns(w)
-		} else if view == 4 {
-			report_columns(w)
-		} else if view == tui_follow_ups {
-			if w < 60 { 'ITEM' } else { '${"SOURCE FINDING":-20} ITEM' }
-		} else if view == tui_unstaged {
-			'SOURCE / REVIEW'
-		} else if view in tui_run_tabs {
-			'${'DATE':-10} ${'STATE':-12} TASK / TARGET'
-		} else if view == 1 {
-			commit_columns(w)
-		} else {
-			tracker_columns(w)
-		}
+		columns := tui_columns(view, w)
 		mut body := []string{}
 		displayed_rows := rows[list_top_row..int_min(rows.len, list_top_row + page)]
 		if view == 3 { pr_reviews.request(api, active_entries, displayed_rows, selected) }
@@ -1506,20 +1548,7 @@ fn tui(label_override ?string) {
 			selected: if selected >= 0 { active_entries[selected] } else { []string{} },
 			mark: current, draft_source: draft_source, state_count: filters.len,
 		})
-		mut list_hints := ['a actions', 'Tab tabs', '/ filter']
-		if entry_actions.any(it.key == 'f') { list_hints << 'f fix' }
-		if entry_actions.any(it.key == 'F') { list_hints << 'F quickfix' }
-		if view == tui_failed {
-			if entry_actions.any(it.key == 'r') { list_hints << if active_entries[selected][2] == 'pr-merge' { 'r inspect squash' } else { 'r resume' } }
-			if entry_actions.any(it.key == 'T') { list_hints << 'T retry' }
-		}
-		if view in [0, 1, 4] { list_hints << 'P progress' }
-		if view in tui_run_tabs { list_hints << if project_only[view] { 'P all projects' } else { 'P this project' } }
-		if view in [0, 1, 4] && selected >= 0 { list_hints << 'O links' }
-		if view in [0, 4] { list_hints << 'S sort' }
-		if selected >= 0 { list_hints << 'Enter preview' }
-		if filters.len > 1 { list_hints << '= state' }
-		list_hints << ['? help', 'q quit']
+		list_hints := list_key_hints(entry_actions, view, project_only[view], selected, active_entries, filters.len)
 		mut frame := list_frame(layout, headers, body, [tui_status_style(status_parts.join(' | ')), key_hints(list_hints, width)])
 		if split {
 			if preview.ref == '' {
@@ -2243,18 +2272,7 @@ fn tui(label_override ?string) {
 				}
 				screen.width = 0
 				if k == '?' {
-					action_help := tui_action_help(entry_actions, view, split)
-					review_help := if view == 3 && api.provider == 'github' {
-						'\n\n' + [PrReviewStatus.waiting, .feedback, .changes, .rereview, .approved, .draft, .merged, .closed]
-							.map(review_symbol(it) + ' ' + review_hint(it)).join('\n')
-					} else { '' }
-					preview_up := if view == tui_unstaged { '' } else { ' · p scrolls up' }
-					tui_dialog('Keys for ${tabs[view].title}\n\n${action_help}\n\n' +
-						'List navigation · Tab/Shift-Tab or h/l change tabs · j/k or arrows move · J/K jump ten rows · g/G first/last\n' +
-						'H Commits · L Failed · Enter opens a preview · / filters the list\n' +
-						'In a preview, Enter/n scroll down${preview_up}.\n' +
-						if view == 3 { 'Inside a PR/MR preview, Tab/Shift-Tab cycle Description, Comments, Diff and Agent.\n' } else { '' } +
-						'a actions · q back or quit\n\nAgent: ${gsadv.project_setting('ai')}${review_help}')
+					show_key_help(api, entry_actions, view, split, tabs[view].title)
 					continue
 				}
 				if k in ['n', '+'] {
