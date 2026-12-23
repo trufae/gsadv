@@ -79,7 +79,7 @@ fn stop_pmai_box_run(run AgentRun) ! {
 	}
 	mut process := os.new_process(box.engine)
 	process.set_args(['exec', 'pmai-box-${box.box}', '/bin/sh', '-c', stop_pmai_guest, 'sh', pmai_run_marker(run.id)])
-	process.set_stdin_path('/dev/null')
+	process.set_stdin_path(os.path_devnull)
 	process.use_pgroup = true
 	process.run()
 	defer { process.close() }

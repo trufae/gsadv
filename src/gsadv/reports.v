@@ -333,6 +333,19 @@ pub fn similar_path(report string) string {
 }
 
 fn C.kill(pid int, sig int) int
+fn C.OpenProcess(access u32, inherit bool, pid u32) voidptr
+
+pub fn process_alive(pid int) bool {
+	if pid <= 0 { return false }
+	$if windows {
+		handle := C.OpenProcess(C.SYNCHRONIZE, false, u32(pid))
+		if handle == 0 { return false }
+		defer { C.CloseHandle(handle) }
+		return C.WaitForSingleObject(handle, 0) == C.WAIT_TIMEOUT
+	} $else {
+		return C.kill(pid, 0) == 0
+	}
+}
 
 pub fn wip_path(report string) string {
 	return os.join_path(os.dir(report), 'WIP.txt')
@@ -351,7 +364,7 @@ fn wip_alive(path string) bool {
 	host := fields['host'] or { '' }
 	if host != '' && host != (os.hostname() or { '' }) { return true }
 	pid := (fields['pid'] or { '0' }).int()
-	return pid > 0 && C.kill(pid, 0) == 0
+	return process_alive(pid)
 }
 
 // Scan companion files once for both the status badges and recent-work sort.

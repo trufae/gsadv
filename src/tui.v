@@ -181,6 +181,7 @@ fn leave_tui_screen() {
 
 // Temporarily restore the invoking terminal before stopping for shell job control.
 fn suspend_tui() {
+	$if windows { return }
 	cooked := os.getenv('_GSADV_TERMINAL_STATE')
 	raw := os.exec(['stty', '-g'])
 	if cooked == '' || raw.exit_code != 0 { return }
@@ -191,7 +192,7 @@ fn suspend_tui() {
 		os.flush()
 	}
 	os.system_args(['stty', cooked])
-	C.kill(C.getpid(), C.SIGSTOP)
+	$if !windows { C.kill(C.getpid(), C.SIGSTOP) }
 	os.system_args(['stty', raw.output.trim_space()])
 	if alt {
 		print('\x1b[?47h\x1b[?25r\x1b[?1000r\x1b[?1006r')

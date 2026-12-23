@@ -472,20 +472,25 @@ fn run_agent(path string, mut run AgentRun, invocation AgentInvocation) ! {
 		if alive && stopping < 0 && stop_requested(run, path) {
 			stopping = int(stopwatch.elapsed().milliseconds())
 			stream.say('[gsadv] interrupt requested')
+			$if windows { process.signal_pgkill() }
 			if run.isolation.kind == 'pmai-box' {
-				C.kill(-process.pid, int(os.Signal.int))
+				$if !windows { C.kill(-process.pid, int(os.Signal.int)) }
 				stop_signal = int(os.Signal.int)
 				stop_pmai_box_run(run) or { stop_problem = err.msg() }
 			}
 		}
 		if stopping >= 0 {
-			elapsed := int(stopwatch.elapsed().milliseconds()) - stopping
-			signal := if elapsed >= 2000 { int(os.Signal.kill) } else if elapsed >= 1000 { int(os.Signal.term) } else { int(os.Signal.int) }
-			if signal != stop_signal {
-				C.kill(-process.pid, signal)
-				stop_signal = signal
+			$if windows {
+				if !alive { break }
+			} $else {
+				elapsed := int(stopwatch.elapsed().milliseconds()) - stopping
+				signal := if elapsed >= 2000 { int(os.Signal.kill) } else if elapsed >= 1000 { int(os.Signal.term) } else { int(os.Signal.int) }
+				if signal != stop_signal {
+					C.kill(-process.pid, signal)
+					stop_signal = signal
+				}
+				if !alive && (signal == int(os.Signal.kill) || C.kill(-process.pid, 0) != 0) { break }
 			}
-			if !alive && (signal == int(os.Signal.kill) || C.kill(-process.pid, 0) != 0) { break }
 		} else if !alive && offset >= u64(os.file_size(log)) {
 			break
 		}

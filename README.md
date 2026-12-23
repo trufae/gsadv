@@ -600,6 +600,8 @@ such as terminal output test fixtures.
 
 Download an archive from [Releases](https://github.com/trufae/gsadv/releases),
 extract it, and place the `gsadv` executable in a directory on your `PATH`.
+On Windows, the TUI and shell-based workflows still need Unix tools such as
+`stty` and `sh`. Ctrl+Z job suspension is unavailable.
 
 Or install a recent [V](https://vlang.io) with `vlib/x/markdown` and build from source:
 

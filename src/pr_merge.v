@@ -254,14 +254,14 @@ fn fetch_pr_merge_head(path string, run AgentRun, remote string, source string, 
 	mut env := os.environ()
 	env['GIT_TERMINAL_PROMPT'] = '0'
 	process.set_environment(env)
-	process.set_stdin_path('/dev/null')
+	process.set_stdin_path(os.path_devnull)
 	process.use_pgroup = true
 	process.run()
 	defer { process.close() }
 	if process.pid <= 1 { return error('Could not start git fetch') }
 	for process.is_alive() {
 		if stop_requested(run, path) {
-			C.kill(-process.pid, int(os.Signal.kill))
+			process.signal_pgkill()
 			process.wait()
 			return error_with_code('Fetch interrupted', 130)
 		}

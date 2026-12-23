@@ -8,13 +8,19 @@ import rand
 import time
 
 #include "@VMODROOT/agent_signal.h"
-#include <unistd.h>
 
 fn C.gsadv_agent_sigint(int)
 fn C.gsadv_agent_got_sigint() int
-fn C.setsid() int
-fn C.getppid() int
+fn C.gsadv_parent_pid() u32
 fn C.dup2(int, int) int
+
+fn agent_parent_pid() int {
+	$if windows {
+		return int(C.gsadv_parent_pid())
+	} $else {
+		return os.getppid()
+	}
+}
 
 const agent_poll = 100 * time.millisecond
 struct AgentInvocation {
@@ -88,7 +94,12 @@ fn local_commit_sha_at(checkout string) string {
 fn spawn_agent_worker(path string) &os.Process {
 	mut process := os.new_process(os.executable())
 	process.set_args(['--agent-worker', path])
-	process.set_stdin_path('/dev/null')
+	process.set_stdin_path(os.path_devnull)
+	$if windows {
+		process.use_pgroup = true
+	} $else {
+		process.use_setsid = true
+	}
 	process.run()
 	return process
 }
@@ -194,10 +205,9 @@ fn agent_worker(path string) ! {
 	if !guard.try_acquire() { return error('agent worker could not lock its run directory') }
 	defer { guard.release() }
 	mut run := gsadv.read_agent_run(path)!
-	if run.state != 'starting' || run.id != os.file_name(path) || run.parent_pid != C.getppid() {
+	if run.state != 'starting' || run.id != os.file_name(path) || run.parent_pid != agent_parent_pid() {
 		return error('invalid agent worker launch')
 	}
-	if C.setsid() < 0 { return error('could not start a separate agent session') }
 	mut output := os.open_append(os.join_path(path, gsadv.agent_progress))!
 	redirected := C.dup2(output.fd, 1) >= 0 && C.dup2(output.fd, 2) >= 0
 	output.close()
@@ -227,5 +237,12 @@ fn execute_agent_worker(path string, mut run AgentRun) ! {
 }
 
 fn stop_requested(run AgentRun, path string) bool {
-	return os.exists(os.join_path(path, gsadv.agent_stop_file)) || (!run.detached && C.getppid() != run.parent_pid)
+	if os.exists(os.join_path(path, gsadv.agent_stop_file)) { return true }
+	if run.detached { return false }
+	$if windows {
+		// Windows retains the original parent ID even after the parent exits.
+		return !gsadv.process_alive(run.parent_pid)
+	} $else {
+		return os.getppid() != run.parent_pid
+	}
 }
