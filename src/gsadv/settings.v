@@ -18,7 +18,7 @@ pub:
 pub const project_settings = [
 	ProjectSetting{'grep', '', 'commits tab: git log -E --grep regex; empty shows all commits'},
 	ProjectSetting{'label', '', 'issues and PRs/MRs tabs: label filter; empty shows all labels'},
-	ProjectSetting{'antfind', 'ANTFIND', 'directory searched for REPORT.md and RESULT.md files, relative to the project root'},
+	ProjectSetting{'antfind', 'ANTFIND', 'directory searched for REPORT.md and RESULT.md files, relative to the project root; if unset and ANTFIND is missing, three levels below the root'},
 	ProjectSetting{'attic', 'Attic', 'directory name (or path below antfind) skipped by Reports and Follow-ups; empty skips nothing'},
 	ProjectSetting{'worktree_dir', '/tmp', 'directory for AI worktrees; relative paths start at the main checkout'},
 	ProjectSetting{'pmai_box', '', 'optional project path or ID for opt-in pmai box runs; empty selects this project'},

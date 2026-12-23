@@ -102,6 +102,6 @@ pub fn follow_ups(path string, base string, text string) []FollowUp {
 
 pub fn find_follow_ups(base string, attic string) []FollowUp {
 	mut scan := ReportScan{base: os.norm_path(base), attic: attic.trim('/'), filename: 'RESULT.md'}
-	scan.walk(scan.base)
+	scan.walk(scan.base, report_depth(scan.base))
 	return scan.follow_ups
 }

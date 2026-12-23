@@ -201,20 +201,31 @@ fn (mut scan ReportScan) publish(first_report bool) {
 	}
 }
 
-fn (mut scan ReportScan) walk(dir string) {
+// A project can hold any number of unrelated directories, so reports must be near its root,
+// e.g. fixes/Attic/BUG-0067. A dedicated reports directory is searched in full.
+fn report_depth(base string) int {
+	return if base == os.norm_path(project_root()) { 3 } else { max_int }
+}
+
+// Levels is how many directory levels below dir to search. A finding's own subdirectories
+// hold patches and reproducers, never other findings.
+fn (mut scan ReportScan) walk(dir string, levels int) {
 	scan.dirs++
 	scan.publish(false)
 	mut names := os.ls(dir) or { return }
 	if scan.filename == 'RESULT.md' { names.sort() }
+	descend := levels > 0 && (dir == scan.base || 'REPORT.md' !in names)
 	for name in names {
 		path := os.join_path(dir, name)
+		if name.starts_with('.') && os.is_dir(path) { continue }
 		info := os.stat(path) or { continue }
 		kind := info.get_filetype()
 		if kind == .directory {
+			if !descend { continue }
 			// Symlinked directories could loop; the attic matches a name or a path below base.
 			if os.is_link(path) { continue }
 			if scan.attic != '' && (name == scan.attic || path.trim_string_left(scan.base).trim_left('/') == scan.attic) { continue }
-			scan.walk(path)
+			scan.walk(path, levels - 1)
 		} else if name == scan.filename && kind == .regular {
 			if name == 'RESULT.md' {
 				if os.is_link(path) || report_file_offloaded(path) { continue }
@@ -312,7 +323,7 @@ pub fn find_reports(base string, attic string, options ReportScanOptions) []Repo
 	if !os.is_dir(base) { return []Report{} }
 	mut scan := ReportScan{base: os.norm_path(base), attic: attic.trim('/'),
 		progress: options.progress, last_update: time.now()}
-	scan.walk(scan.base)
+	scan.walk(scan.base, report_depth(scan.base))
 	if options.read_offloaded { read_offloaded_reports(mut scan.rows) }
 	needle := options.keyword.trim_space().to_lower()
 	if needle != '' { scan.rows = scan.rows.filter(it.matches_keyword(needle)) }
@@ -458,16 +469,19 @@ pub fn finding_id(text string, findings map[string]string) string {
 // Directories with a REPORT.md below base by name, including the attic where fixed findings go.
 pub fn finding_dirs(base string) map[string]string {
 	mut dirs := map[string]string{}
-	add_finding_dirs(base, mut dirs)
+	add_finding_dirs(base, report_depth(os.norm_path(base)), mut dirs)
 	return dirs
 }
 
-fn add_finding_dirs(dir string, mut dirs map[string]string) {
+fn add_finding_dirs(dir string, levels int, mut dirs map[string]string) {
 	for name in os.ls(dir) or { return } {
 		path := os.join_path(dir, name)
-		if !os.is_dir(path) || os.is_link(path) { continue }
-		if name !in dirs && os.is_file(os.join_path(path, 'REPORT.md')) { dirs[name] = path }
-		add_finding_dirs(path, mut dirs)
+		if name.starts_with('.') || !os.is_dir(path) || os.is_link(path) { continue }
+		if os.is_file(os.join_path(path, 'REPORT.md')) {
+			if name !in dirs { dirs[name] = path }
+		} else if levels > 1 {
+			add_finding_dirs(path, levels - 1, mut dirs)
+		}
 	}
 }
 
@@ -499,8 +513,10 @@ fn report_result(path string) string {
 	}
 }
 
+// Without an antfind setting or the default directory, look near the project root.
 pub fn reports_base() string {
 	dir := project_setting('antfind')
+	if setting('ANTFIND') == none && !os.is_dir(os.join_path(project_root(), dir)) { return project_root() }
 	return if os.is_abs_path(dir) { dir } else { os.join_path(project_root(), dir) }
 }
 

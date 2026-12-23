@@ -96,7 +96,7 @@ Environment:
   --label and --grep override these settings; use an empty value to disable a filter.
   Per-repository defaults: git config --local gsadv.label security; git config --local gsadv.grep fix
   Per-project settings: .gsadv.ini at the checkout root (key=value; press , in the TUI)
-  GSADV_ANTFIND  directory scanned for REPORT.md and RESULT.md files (default: ANTFIND)
+  GSADV_ANTFIND  directory scanned for REPORT.md and RESULT.md files (default: ANTFIND, or the project root without it)
   GSADV_ATTIC    directory name skipped below it (default: Attic)
   GSADV_WORKTREE_DIR  parent directory for new AI worktrees (default: /tmp)
   GSADV_PMAI_BOX       default box selector when opting into the pmai sandbox

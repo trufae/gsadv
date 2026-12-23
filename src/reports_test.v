@@ -197,6 +197,36 @@ fn test_finding_advisory_context() ! {
 	assert prompt.contains('summary: Verified overflow') && !prompt.contains('{{finding}}')
 }
 
+fn test_reports_base_defaults_to_the_project_root() ! {
+	dir := os.join_path(os.real_path(os.temp_dir()), 'gsadv-reports-base-${os.getpid()}')
+	old := os.getwd()
+	defer {
+		os.chdir(old) or {}
+		os.unsetenv('GSADV_ANTFIND')
+		os.rmdir_all(dir) or {}
+	}
+	for name in ['fixes/BUG-0001', '.cache/BUG-0002', 'fixes/BUG-0001/repro.d/BUG-0003', 'a/b/BUG-0004', 'a/b/c/BUG-0005'] {
+		os.mkdir_all(os.join_path(dir, name))!
+		os.write_file(os.join_path(dir, name, 'REPORT.md'), 'report')!
+	}
+	os.chdir(dir)!
+	os.exec(['git', 'init', '-q'])
+	assert gsadv.reports_base() == dir
+	mut near := gsadv.finding_dirs(dir).keys()
+	near.sort()
+	assert near == ['BUG-0001', 'BUG-0004']
+	assert gsadv.find_reports(dir, 'Attic').map(it.id) == ['BUG-0004', 'BUG-0001']
+	// A dedicated directory has no depth limit.
+	assert gsadv.find_reports(os.join_path(dir, 'a'), '').map(it.id) == ['BUG-0004', 'BUG-0005']
+	assert gsadv.finding_dirs(os.join_path(dir, 'a')).len == 2
+	// An existing default directory or an explicit setting still wins.
+	os.setenv('GSADV_ANTFIND', 'missing', true)
+	assert gsadv.reports_base() == os.join_path(dir, 'missing')
+	os.unsetenv('GSADV_ANTFIND')
+	os.mkdir(os.join_path(dir, 'ANTFIND'))!
+	assert gsadv.reports_base() == os.join_path(dir, 'ANTFIND')
+}
+
 fn test_commit_advisory() ! {
 	base := os.join_path(os.temp_dir(), 'gsadv-commit-advisory-${os.getpid()}')
 	repo := os.join_path(base, 'repo')

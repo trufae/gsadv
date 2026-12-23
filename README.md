@@ -384,7 +384,8 @@ Those two workflows use the configured forge to look up existing advisories.
 Commit URLs load from the forge.
 
 The Reports tab lists every `REPORT.md` below the `antfind` directory (default
-`ANTFIND` at the project root), skipping any directory named by `attic` (default
+`ANTFIND` at the project root, or up to three levels below the root if that
+directory does not exist; hidden directories and the insides of a finding are not searched), skipping any directory named by `attic` (default
 `Attic`). Rows come from the fenced header at the top of each report
 (`ID  [severity]  CWE-N  class`, title and `Location:` lines) and are sorted by
 severity. The severity circle uses the advisory colors; ⚫ marks reports tagged
