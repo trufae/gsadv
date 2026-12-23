@@ -1044,7 +1044,7 @@ fn cmd_new(api Repository, input string, ctx string, cli Cli) ! {
 	s, evidence := api.source_with_patch(input)!
 	existing := api.advisories()!.map(advisory_record(it).join(' ')).join('\n')
 	finding := finding_context(evidence)
-	if finding != '' { eprintln('Using finding ${gsadv.ant_id(evidence)} from ${gsadv.reports_base()}') }
+	if finding != '' { eprintln('Using a finding from ${gsadv.reports_base()}') }
 	prompt := render(prompt_new, {
 		'provider': api.provider
 		'repo':     api.repo
@@ -1064,7 +1064,7 @@ fn cmd_new(api Repository, input string, ctx string, cli Cli) ! {
 }
 
 // Create a draft from a finding's ADVISORY.md: given directly, next to a REPORT.md, in a
-// finding directory, or referenced by a fix commit message (ANT-...). No AI is involved.
+// finding directory, or referenced by a fix commit message. No AI is involved.
 fn cmd_import(api Repository, input string) ! {
 	path := if os.is_dir(input) {
 		os.join_path(input, 'ADVISORY.md')
@@ -1076,7 +1076,7 @@ fn cmd_import(api Repository, input string) ! {
 		gsadv.commit_advisory(input)
 	}
 	if path == '' || !os.is_file(path) {
-		return error('no ADVISORY.md for ${input}; a fix commit must reference a finding (ANT-...) below ${gsadv.reports_base()}')
+		return error('no ADVISORY.md for ${input}; a fix commit must reference a finding with a REPORT.md below ${gsadv.reports_base()}')
 	}
 	draft := '# Imported from ${path}\n# Review, then save and close to create a draft; empty the file to cancel.\n' +
 		os.read_file(path)!
@@ -1273,13 +1273,13 @@ fn cmd_similar(api Repository, input string, ctx string, cli Cli) ! {
 	start_ai_workflow(gsadv.start_edit(api, if gsadv.is_report(input) { origin } else { input }, 'similar', evidence, prompt)!, cli)!
 }
 
-// Only new full ANT report fixes request a PR. Saved local-only sessions stay local.
+// Only new full report fixes request a PR. Saved local-only sessions stay local.
 fn cmd_fix(api Repository, path string, ctx string, quick bool, cli Cli) ! {
 	full := os.real_path(path)
 	report := os.read_file(full)!
 	id := gsadv.report_id(full)
 	box := cli.has('box') || (cli.has('sandbox') && pmai_sandbox(gsadv.setting('AI') or { gsadv.agents[0] }))
-	publish := !quick && is_ant_report(id) && !cli.has('no-pr', 'no-commit') && !box
+	publish := !quick && gsadv.is_finding_id(id) && !cli.has('no-pr', 'no-commit') && !box
 	template := if quick { prompt_quickfix } else { prompt_fix }
 	finish := if cli.has('no-commit') { prompt_fix_edits } else if quick { prompt_quickfix_commit } else { prompt_fix_commit }
 	prompt := render(template.replace('{{finish}}', finish), {
@@ -1306,10 +1306,6 @@ fn cmd_fix(api Repository, path string, ctx string, quick bool, cli Cli) ! {
 		no_commit: cli.has('no-commit')
 	}
 	start_ai_workflow(gsadv.start_session(session, report, prompt)!, cli)!
-}
-
-fn is_ant_report(id string) bool {
-	return id.starts_with('ANT-') && id.len > 4 && id.bytes().all(it.is_alnum() || it == `-`)
 }
 
 // Report the verdict; a false positive marks the report invalid for every gsadv process.

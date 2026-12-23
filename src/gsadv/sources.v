@@ -154,17 +154,12 @@ pub fn matching_commits(grep string) ![]Commit {
 	if r.exit_code != 0 {
 		return error(r.output.trim_space())
 	}
-	mut findings := map[string]string{}
-	mut indexed := false
+	findings := finding_dirs(reports_base())
 	mut rows := []Commit{}
 	for entry in r.output.split('\x00') {
 		f := entry.trim_left('\n').split_nth('\x1f', 5)
 		if f.len != 5 || !is_full_commit_sha(f[0]) { continue }
-		id := ant_id(f[3] + '\n' + f[4])
-		if id != '' && !indexed {
-			finding_dirs(reports_base(), mut findings)
-			indexed = true
-		}
+		id := finding_id(f[3] + '\n' + f[4], findings)
 		path := os.join_path(findings[id] or { '' }, 'ADVISORY.md')
 		rows << Commit{
 			sha: f[0]

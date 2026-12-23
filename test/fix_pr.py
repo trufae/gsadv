@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Check ANT report publishing with a local bare remote, fake SSH and stub gh/glab."""
+"""Check report publishing with a local bare remote, fake SSH and stub gh/glab."""
 
 import json
 import os
@@ -10,7 +10,7 @@ import sys
 import tempfile
 
 
-ID = 'ANT-2026-ABCDEFGH'
+ID = 'BUG-0067'
 BRANCH = 'gsadv/fix-' + ID.lower()
 TITLE = 'Fix the fixture ##crash'
 BODY = f'* OSS-SCAN - {ID}\n* Fixture tests passed'
@@ -42,7 +42,7 @@ def agent():
     if mode == 'artifact':
         Path('ADVISORY.md').write_text('Private draft')
         subprocess.run(['git', 'add', '--', 'ADVISORY.md'], check=True)
-    body = BODY.replace(ID, 'ANT-2026-OTHERONE') if mode == 'wrong-id' else BODY
+    body = BODY.replace(ID, 'BUG-0068') if mode == 'wrong-id' else BODY
     subprocess.run(['git', 'commit', '-q', '-m', TITLE, '-m', body], check=True)
     print('Private report summary')
 
@@ -254,7 +254,7 @@ esac'''
         for path, content in current.items():
             assert path.read_text() == content, (action, path)
     assert len((root / 'calls').read_text().splitlines()) == 4
-    print('Passed offline ANT fix PR/MR checks.')
+    print('Passed offline fix PR/MR checks.')
 
 
 if __name__ == '__main__':

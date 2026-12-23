@@ -25,7 +25,7 @@ const help = 'Usage: gsadv [-r namespace/repo|url] [--provider github|gitlab] [-
   new                     write a draft by hand in \$EDITOR from a template
   new <commit|url> [context] analyze a commit, issue or PR/MR with AI and create a draft
   import <commit|ADVISORY.md|REPORT.md> edit the ADVISORY.md of a finding, found by
-                          the ANT- ID in a fix commit message, and create a draft
+                          the finding ID in a fix commit message, and create a draft
   new --file <path|->      create a draft from reviewed advisory text (use - for stdin)
   show <id>               print advisory
   status <id>             show lifecycle, CVE and private report details
@@ -53,7 +53,7 @@ const help = 'Usage: gsadv [-r namespace/repo|url] [--provider github|gitlab] [-
   issue-review <issue URL|number> [context] [--batch] draft an issue investigation
   issue-related <issue URL|number> [context] find related issues and draft cross-references
   similar <id|commit|url> [context] find similar bugs using the selection as a template
-  fix <REPORT.md> [context] fix and commit, opening a PR/MR for verified ANT- fixes
+  fix <REPORT.md> [context] fix and commit, opening a PR/MR for verified fixes
   --no-pr                  keep the fix commit local
   quickfix <REPORT.md> [context] review and apply the suggested patch without builds or tests
   --no-commit              leave fix or quickfix edits uncommitted for review

@@ -39,10 +39,9 @@ fn recover_advisory(report string, stray string) {
 
 // Prompt text for a source that references a finding: its ADVISORY.md is trusted.
 fn finding_context(evidence string) string {
-	id := gsadv.ant_id(evidence)
-	if id == '' { return '' }
-	dir := gsadv.find_finding(gsadv.reports_base(), id)
-	if dir == '' { return '' }
+	findings := gsadv.finding_dirs(gsadv.reports_base())
+	id := gsadv.finding_id(evidence, findings)
+	dir := findings[id] or { return '' }
 	report := os.join_path(dir, 'REPORT.md')
 	advisory := os.read_file(os.join_path(dir, 'ADVISORY.md')) or {
 		return '\nThe source references finding ${id}; its report is ${report}. Read it as evidence;\nfindings come from automated analysis and may be false positives.\n'

@@ -166,21 +166,26 @@ fn test_offloaded_report_uses_header_identity_after_download() {
 }
 
 fn test_finding_advisory_context() ! {
-	assert gsadv.ant_id('Fix overflow ##crash\n\n* OSS-SCAN - ANT-2026-6PEMX3GV\n* More') == 'ANT-2026-6PEMX3GV'
-	assert gsadv.ant_id('ANT-2026-short and ANT-2026-ABCDEFGHI and ANT-26-ABCDEFGH') == ''
-	assert gsadv.ant_id('see ANT-2026-ABCDEFGH.') == 'ANT-2026-ABCDEFGH'
+	known := {'BUG-0067': '/x/BUG-0067', 'crash': '/x/crash'}
+	assert gsadv.finding_id('Fix overflow ##crash\n\n* OSS-SCAN - ANT-2026-6PEMX3GV\n* More', known) == 'ANT-2026-6PEMX3GV'
+	assert gsadv.finding_id('BUG-0067 first\n\n* OSS-SCAN - BUG-0068.', known) == 'BUG-0068'
+	assert gsadv.finding_id('see (BUG-0067).', known) == 'BUG-0067'
+	assert gsadv.finding_id('BUG-00671, XBUG-0067, CVE-2026-1234 and a crash', known) == ''
+	assert gsadv.finding_id('OSS-SCAN - deadbeef12 and OSS-SCAN - see', known) == ''
+	assert gsadv.is_finding_id('BUG-0067') && gsadv.is_finding_id('ANT-2026-ABCDEFGH')
+	for id in ['', 'report', 'abc123', '-a-1', 'a-1/b', 'a-1..b', 'a-1.lock', 'a-1 b'] { assert !gsadv.is_finding_id(id) }
 	base := os.join_path(os.temp_dir(), 'gsadv-finding-${os.getpid()}')
 	os.setenv('GSADV_ANTFIND', base, true)
 	defer {
 		os.unsetenv('GSADV_ANTFIND')
 		os.rmdir_all(base) or {}
 	}
-	dir := os.join_path(base, 'wave1', 'Attic', 'ANT-2026-ABCDEFGH')
-	os.mkdir_all(dir)!
+	dir := os.join_path(base, 'wave1', 'Attic', 'BUG-0067')
+	os.mkdir_all(os.join_path(dir, 'patches'))!
 	os.write_file(os.join_path(dir, 'REPORT.md'), 'report')!
-	assert gsadv.find_finding(base, 'ANT-2026-ABCDEFGH') == dir
-	assert gsadv.find_finding(base, 'ANT-2026-ZZZZZZZZ') == ''
-	commit := 'Fix it ##crash\n\n* OSS-SCAN - ANT-2026-ABCDEFGH\n'
+	assert gsadv.finding_dirs(base) == {'BUG-0067': dir}
+	commit := 'Fix it ##crash\n\n* OSS-SCAN - BUG-0067\n'
+	assert finding_context('* OSS-SCAN - BUG-9999') == ''
 	assert finding_context(commit).contains('its report is ${dir}/REPORT.md')
 	os.write_file(os.join_path(dir, 'ADVISORY.md'), 'summary: Verified overflow\n---\nDetails\n')!
 	context := finding_context(commit)

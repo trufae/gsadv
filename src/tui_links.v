@@ -42,7 +42,7 @@ fn (links TuiLinks) targets(view int, index int, entries [][][]string) []WorkTar
 		0 {
 			commit_ids << links.commits[index]
 			for ref in (entries[0][index][5] or { '' }).split(',') {
-				if ref.starts_with('ANT-') { findings << ref }
+				if gsadv.is_finding_id(ref) { findings << ref }
 			}
 		}
 		1 {

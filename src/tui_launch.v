@@ -202,7 +202,7 @@ fn workflow_launch(api gsadv.Repository, run WorkflowLaunch, retry_key string) ?
 	mut default_agent := gsadv.project_setting('ai')
 	mut agent_override := run.agent
 	report_fix := command in ['fix', 'quickfix']
-	ant_fix := command == 'fix' && is_ant_report(gsadv.report_id(args[1]))
+	publish_fix := command == 'fix' && gsadv.is_finding_id(gsadv.report_id(args[1]))
 	checkout := if merge { pr_merge_git('-C', run.checkout(), 'rev-parse', '--show-toplevel') or { run.checkout() } }
 		else { run.checkout() }
 	branch_lookup := os.exec(['git', '-C', checkout, 'branch', '--show-current'])
@@ -276,7 +276,7 @@ fn workflow_launch(api gsadv.Repository, run WorkflowLaunch, retry_key string) ?
 		if report_fix {
 			action := if launch.fix_mode == .edits { 'Leave changes uncommitted' }
 				else if boxed { 'Commit in box only' }
-				else if ant_fix && launch.fix_mode == .automatic { 'Commit, push and open a PR/MR' }
+				else if publish_fix && launch.fix_mode == .automatic { 'Commit, push and open a PR/MR' }
 				else { 'Commit locally only' }
 			lines.insert(2, 'o  Commit       ${action}')
 		}
@@ -337,7 +337,7 @@ fn workflow_launch(api gsadv.Repository, run WorkflowLaunch, retry_key string) ?
 			'o' {
 				if background_review { launch.post_review = !launch.post_review }
 				if merge { launch.follow_up_commit = !launch.follow_up_commit }
-				if report_fix { launch.fix_mode = launch.fix_mode.next(ant_fix && !boxed) }
+				if report_fix { launch.fix_mode = launch.fix_mode.next(publish_fix && !boxed) }
 			}
 			'u' {
 				if !merge { continue }

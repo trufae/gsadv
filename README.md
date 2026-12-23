@@ -435,13 +435,18 @@ starting a foreground or background run.
 
 | Commit option | CLI equivalent | Result |
 |---|---|---|
-| Commit, push and open a PR/MR | `gsadv fix <REPORT.md>` for ANT- reports | The fix commit and report ID become visible to repository readers. |
+| Commit, push and open a PR/MR | `gsadv fix <REPORT.md>` | The fix commit and report ID become visible to repository readers. |
 | Commit locally only | `gsadv fix <REPORT.md> --no-pr` | Keep the commit and advisory draft local. |
 | Leave changes uncommitted | `gsadv fix <REPORT.md> --no-commit` | Leave edits for review and suggest a commit message in `RESULT.md`. Skip the advisory draft. |
 
-Full ANT- fixes default to opening a GitHub PR or GitLab MR. Quickfix,
-non-ANT reports and pmai box runs default to local commits and also offer
+Full fixes default to opening a GitHub PR or GitLab MR. Quickfix, pmai box runs
+and reports without a usable ID default to local commits and also offer
 `--no-commit`. Use a local option when the fix must stay private.
+
+Any directory with a `REPORT.md` is a finding. Its ID comes from the report header,
+or from the directory name when there is no header. IDs need no particular prefix,
+but must contain a digit and a dash, like `BUG-0067`. To link commits and
+advisories to a report, name its directory after its ID.
 
 With automatic PR/MR creation selected, gsadv checks for a confirmed verdict
 and a single new tagged commit referencing the report. It pushes that commit
@@ -492,7 +497,7 @@ gsadv moves it next to the report. The full fix prompt includes the `antfind`
 directory so the agent can check other findings for duplicates and variants.
 When you later draft an advisory from the fix commit (`n`
 in the commits tab or `gsadv new <commit>`), gsadv takes the finding ID from the
-commit message (`* OSS-SCAN - ANT-...`), finds the finding under `antfind`, attic
+commit message (`* OSS-SCAN - <report id>`, or any mention of a finding directory), finds the finding under `antfind`, attic
 included, and gives the agent its `ADVISORY.md` to trust as the starting point, or
 its `REPORT.md` as evidence when there is no draft.
 To skip the AI, press `+` on the fix commit or report. gsadv opens
@@ -500,7 +505,7 @@ that `ADVISORY.md` in `$EDITOR` and creates the draft when you save it. From the
 `gsadv import <commit|ADVISORY.md|REPORT.md>` does the same. The commits tab and
 `gsadv log` show the linked advisory ID, with a 📝 when a local draft exists.
 A local draft awaiting a linked advisory shows `📝 ADVISORY.md`. The link can come
-from the commit hash or a matching `OSS-SCAN - ANT-...` acknowledgement.
+from the commit hash or a matching `OSS-SCAN - <report id>` acknowledgement.
 
 Press `O` on a report, commit or advisory to see related items in the loaded
 lists. Enter jumps to the selected item, clearing destination filters only if

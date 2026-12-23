@@ -220,10 +220,7 @@ fn (api GitLab) list_advisories(state string, keyword string) ![]AdvisorySummary
 		a := gitlab_issue_advisory(item)!
 		mut urls := [item.web_url]
 		mut references := text_matches(item.description, '[0-9a-f]{10,40}')
-		for part in item.description.split('OSS-SCAN - ')[1..] {
-			id := ant_id_prefix(part)
-			if id != '' && id !in references { references << id }
-		}
+		references << acknowledged_findings(item.description)
 		for token in item.description.fields() {
 			if at := token.index('https://') {
 				url := token[at..].trim_right(').,;]>"')

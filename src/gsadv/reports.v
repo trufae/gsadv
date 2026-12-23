@@ -20,7 +20,7 @@ pub:
 }
 
 // Findings start with a fenced header:
-//   ANT-2026-XXXXXXXX  [high]  CWE-416  memory-safety
+//   BUG-0067  [high]  CWE-416  memory-safety
 //   Title
 //   Location: file.c:123  in func()
 const report_cwe_types = {
@@ -415,46 +415,59 @@ pub fn report_files(report string) string {
 	return if names.len == 0 { 'none' } else { names.join(', ') }
 }
 
-// The first finding ID in text, e.g. from "* OSS-SCAN - ANT-2026-6PEMX3GV" in a fix commit.
-pub fn ant_id(text string) string {
-	mut i := 0
-	for {
-		i = text.index_after('ANT-', i) or { return '' }
-		id := ant_id_prefix(text[i..])
-		if id != '' { return id }
-		i += 4
+const finding_ack = 'OSS-SCAN - '
+
+// Finding IDs have no fixed prefix. The digit and the dash tell them apart from words and
+// commit hashes, and the character set keeps them safe in branch names.
+pub fn is_finding_id(id string) bool {
+	return id != '' && id[0].is_alnum() && id[id.len - 1].is_alnum() && !id.contains('..')
+		&& !id.ends_with('.lock') && id.contains('-') && id.bytes().any(it.is_digit())
+		&& id.bytes().all(is_finding_id_char(it))
+}
+
+fn is_finding_id_char(c u8) bool {
+	return c.is_alnum() || c in [`-`, `_`, `.`]
+}
+
+// Finding IDs acknowledged in text, e.g. in "* OSS-SCAN - BUG-0067". They need no local report.
+fn acknowledged_findings(text string) []string {
+	mut ids := []string{}
+	for part in text.split(finding_ack)[1..] {
+		mut end := 0
+		for end < part.len && is_finding_id_char(part[end]) { end++ }
+		id := part[..end].trim_right('-_.')
+		if is_finding_id(id) && id !in ids { ids << id }
+	}
+	return ids
+}
+
+// The first finding text refers to: an acknowledgement, or the name of a directory in
+// findings, which maps the directories holding a REPORT.md by name.
+pub fn finding_id(text string, findings map[string]string) string {
+	if id := acknowledged_findings(text)[0] { return id }
+	mut start := 0
+	for i in 0 .. text.len + 1 {
+		if i < text.len && is_finding_id_char(text[i]) { continue }
+		id := text[start..i].trim('-_.')
+		if id in findings && is_finding_id(id) { return id }
+		start = i + 1
 	}
 	return ''
 }
 
-fn ant_id_prefix(text string) string {
-	if !text.starts_with('ANT-') || text.len < 17 || (text.len > 17 && text[17].is_alnum()) { return '' }
-	if !text[4..8].bytes().all(it.is_digit()) || text[8] != `-`
-		|| !text[9..17].bytes().all(it.is_digit() || (it >= `A` && it <= `Z`)) { return '' }
-	return text[..17]
+// Directories with a REPORT.md below base by name, including the attic where fixed findings go.
+pub fn finding_dirs(base string) map[string]string {
+	mut dirs := map[string]string{}
+	add_finding_dirs(base, mut dirs)
+	return dirs
 }
 
-// The directory of finding id below base, including the attic where fixed findings go.
-pub fn find_finding(base string, id string) string {
-	for name in os.ls(base) or { return '' } {
-		path := os.join_path(base, name)
-		if !os.is_dir(path) || os.is_link(path) { continue }
-		if name == id && os.is_file(os.join_path(path, 'REPORT.md')) { return path }
-		found := find_finding(path, id)
-		if found != '' { return found }
-	}
-	return ''
-}
-
-// Finding directories below dir by ID, including the attic.
-fn finding_dirs(dir string, mut dirs map[string]string) {
+fn add_finding_dirs(dir string, mut dirs map[string]string) {
 	for name in os.ls(dir) or { return } {
 		path := os.join_path(dir, name)
 		if !os.is_dir(path) || os.is_link(path) { continue }
-		if name.starts_with('ANT-') && os.is_file(os.join_path(path, 'REPORT.md')) && name !in dirs {
-			dirs[name] = path
-		}
-		finding_dirs(path, mut dirs)
+		if name !in dirs && os.is_file(os.join_path(path, 'REPORT.md')) { dirs[name] = path }
+		add_finding_dirs(path, mut dirs)
 	}
 }
 
@@ -462,11 +475,10 @@ fn finding_dirs(dir string, mut dirs map[string]string) {
 pub fn commit_advisory(commit string) string {
 	r := os.exec(['git', 'log', '-1', '--format=%B', '--no-show-signature', commit, '--'])
 	if r.exit_code != 0 { return '' }
-	id := ant_id(r.output)
-	if id == '' { return '' }
-	dir := find_finding(reports_base(), id)
+	findings := finding_dirs(reports_base())
+	dir := findings[finding_id(r.output, findings)] or { return '' }
 	path := os.join_path(dir, 'ADVISORY.md')
-	return if dir != '' && os.is_file(path) { path } else { '' }
+	return if os.is_file(path) { path } else { '' }
 }
 
 pub fn result_path(report string) string {
